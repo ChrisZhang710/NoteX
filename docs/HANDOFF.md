@@ -1,6 +1,6 @@
 # 交接說明（接手的 Claude 先讀這份）
 
-最後更新：2026-12-18，v1 第一批（搜尋、紙色、還原、匯出、連結）完成時。
+最後更新：2026-12-18，v1 除了觸控筆與內建 AI 面板以外都完成時。
 
 ## 這是什麼
 NoteX：Windows 原生的擬物化電子教科書閱讀器，給讀工程的學生用。
@@ -22,7 +22,7 @@ NoteX：Windows 原生的擬物化電子教科書閱讀器，給讀工程的學�
 ## 開發環境
 ```powershell
 cd C:\Users\0710r\Desktop\NoteX
-.venv\Scripts\python -m pytest -q                  # 全部測試（約 40 秒）
+.venv\Scripts\python -m pytest -q                  # 全部測試（約 80 秒）
 .venv\Scripts\python -m notex                      # 開程式
 .venv\Scripts\python -m notex samples\engineering_math.pdf
 .venv\Scripts\python -m notex --selftest           # 無視窗自我檢查
@@ -49,7 +49,8 @@ ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Se
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 144 項（`pytest`），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（v1 第一批時打包）。
+- 測試 198 項（197 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+  `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
   （ui/notes.py、ui/annotate.py、ui/ink.py）、一鍵截圖（ui/snip.py）、自動存檔與復原重做（core/annotations.py，schema v3）、
@@ -62,12 +63,14 @@ ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Se
 - **UI 美化完成（2026-12-18）**：亞麻桌面與書頁厚度（skin.paint_desk）、木紋皮紋重做、固定淺色主題（ui/theme.py）。
 - **M5（2026-12-18）**：驗收情境 8 步全過、EXE 自檢通過；安裝檔只有腳本。
 - **v1 第一批（2026-12-18）**：書櫃搜尋與還原移除的書、書內搜尋（Ctrl+F）、筆記清單、紙張顏色、翻頁速度、Shift 直線、匯出含劃記的 PDF、書內連結與返回。
+- **v1 第二到四批（2026-12-18）**：圖形工具、套索、局部擦除；截圖標註書名頁碼、錯題本、圖表貼到書頁；
+  清單檢視、.notex 打包檔、參考小窗、裁掉白邊、便利貼「+N」、頁邊延伸計算區。截圖：`spikes\batch4_preview.py`。
 
 ## 下一步
 1. M5 收尾：問使用者要不要裝 Inno Setup 6，裝了就編譯 packaging\notex.iss 並實際安裝一次（還沒編譯過）。
-2. v1 其餘功能（ROADMAP 沒打勾的）。建議順序：自動裁白邊、套索與局部擦除、釘選參考頁、錯題本。
+2. v1 只剩觸控筆壓感與防誤觸（要有筆的裝置才能實測）和內建 AI 面板。
 3. 內建 AI 面板與 M6 手寫辨識要使用者先決定（金鑰、費用、模型下載）。
-已知小問題（M3 留下的）：便利貼同側太多時還沒有疊成「+3」。
+4. 請使用者拿真實的（最好是掃描版）教科書用一陣子，依回饋修。目前所有測試都用產生的假教科書。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。
@@ -78,7 +81,9 @@ ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Se
 - 新增依賴：裝進 .venv、加到 pyproject.toml、重新 `pip freeze > requirements.lock.txt`，打包有資料檔的套件要加進 packaging/notex.spec 的 collect_all 清單。
 
 ## 已知問題／待辦
-- 書櫃還沒有清單檢視（v1）。
+- 頁邊延伸的開關不在復原（Ctrl+Z）裡；收掉之後再復原延伸區的筆跡，要重新打開延伸區才看得到。
+- 參考小窗是釘選當下的快照，之後在那頁新寫的東西不會出現。
+- 改了匯出工作（render/export.py 的 job）的欄位時，notex/selftest.py 裡手寫的那份也要改。
 - 2026-12-18 以前刪掉的書（trash 裡沒有 notex-data.json）不會出現在還原選單，只能手動重新匯入 original 檔。
 - 開大檔時 ReaderWindow.open_book 會在主執行緒等渲染行程開檔（含讀每頁頁碼標籤），上千頁的書可能停頓約 1 秒；之後可改成非同步。
 - 捲頁：翻到後段紙張會疊到書脊左邊（像攤開的雙頁）並略超出頁面下緣；單頁模式時考慮淡出，或做雙頁模式。

@@ -94,7 +94,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | 資料表 | 主要欄位 | 說明 |
 | --- | --- | --- |
 | books | id、title、author、shelf、file_name、sha1、page_count、status（importing/ready/error）、error、added_at、last_opened_at、last_page_key、zoom、progress、page_offset、cover_kind、cover_meta、cover_rev | **已實作（schema v1，見 notex/core/library.py）**。page_offset：PDF 沒有頁碼標籤時，印刷頁碼 = 實體頁序 + 1 − page_offset |
-| pages | book_id、page_key、ord（REAL，方便插入）、kind（pdf / grid / blank）、source_page | **已實作**。閱讀順序；插入的方格紙頁也是一頁。page_key 是固定字串（原書頁用 `p<index>`，插入頁用 uuid），插頁後舊劃記不會錯位 |
+| pages | book_id、page_key、ord（REAL，方便插入）、kind（pdf / grid / blank）、source_page、ext_right、ext_bottom（頁邊延伸，schema v7） | **已實作**。閱讀順序；插入的方格紙頁也是一頁。page_key 是固定字串（原書頁用 `p<index>`，插入頁用 uuid），插頁後舊劃記不會錯位 |
 | strokes | id、page_key、tool、color、width、points（blob）、bbox、created_at | points = 每點 (x, y, pressure) 的 float32 little-endian；座標是 PDF 頁面單位（point） |
 | notes | id、page_key、kind（sticky / textbox）、x、y、w、body、color、edge、pinned | body 是含 LaTeX 的原始文字，標題取第一行；edge = 標籤貼在哪一側頁緣 |
 | bookmarks | book_id、page_key、title、created_at | **已實作（schema v2）**。title 預設「第 237 頁」 |

@@ -90,11 +90,13 @@ def run_selftest() -> int:
 
         path = Path(tempfile.gettempdir()) / "notex_selftest.pdf"
         dest = path.with_name("notex_selftest_out.pdf")
-        page = {"source": 0, "size": (595, 842), "label": "", "notes": [], "images": [],
+        page = {"source": 0, "size": (595, 842), "label": "", "notes": [], "images": [], "extend": (200, 0),
                 "strokes": [{"tool": "pen", "color": "#1A3C8B", "width": 2, "points": [(50, 50), (90, 60)]}]}
+        job = {"src": str(path), "dest": str(dest), "pages": [page],
+               "grid": {"step": 14.2, "paper": "#F0F8EC", "minor": "#B0D8A8", "major": "#80C078"}}
         ctx = mp.get_context("spawn")
         q = ctx.Queue()
-        proc = ctx.Process(target=export_main, args=({"src": str(path), "dest": str(dest), "pages": [page]}, q))
+        proc = ctx.Process(target=export_main, args=(job, q))
         proc.start()
         try:
             while (msg := q.get(timeout=60))[0] == "progress":
