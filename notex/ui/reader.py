@@ -56,6 +56,7 @@ SNIP_MAX_PIXELS = 16_000_000
 TURN_SPEEDS = {"慢": 0.8, "標準": 0.45, "快": 0.25, "不要動畫": 0.0}  # 秒
 TOOL_CURSORS = {"hand": Qt.CursorShape.OpenHandCursor, "pen": Qt.CursorShape.CrossCursor,
                 "highlighter": Qt.CursorShape.CrossCursor, "eraser": Qt.CursorShape.BlankCursor,
+                "shape": Qt.CursorShape.CrossCursor, "lasso": Qt.CursorShape.CrossCursor,
                 "text": Qt.CursorShape.IBeamCursor, "sticky": Qt.CursorShape.PointingHandCursor}
 
 
@@ -460,6 +461,7 @@ class ReaderWindow(QWidget):
             ("End", lambda: self.go_to(self.page_count() - 1)),
             ("V", lambda: self.pencil.set_tool("hand")), ("P", lambda: self.pencil.set_tool("pen")),
             ("H", lambda: self.pencil.set_tool("highlighter")), ("E", lambda: self.pencil.set_tool("eraser")),
+            ("S", lambda: self.pencil.set_tool("shape")), ("L", lambda: self.pencil.set_tool("lasso")),
             ("T", lambda: self.pencil.set_tool("text")), ("N", self.new_sticky_at_cursor),
             ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+Shift+S", self.start_snip), ("Ctrl+Shift+N", self.toggle_all_notes),
@@ -785,6 +787,8 @@ class ReaderWindow(QWidget):
         self._relayout_cards()
 
     def _after_page_change(self, show: bool = True) -> None:
+        if self.annot is not None:
+            self.annot.lasso.clear()
         self._request_around()
         if show:
             if self.mode == "curl":
@@ -1159,8 +1163,12 @@ class ReaderWindow(QWidget):
             self.next_page()
         elif key in (Qt.Key.Key_Left, Qt.Key.Key_PageUp, Qt.Key.Key_Up):
             self.prev_page()
+        elif key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.annot is not None and self.annot.lasso.delete():
+            pass
         elif key == Qt.Key.Key_Escape:
-            if self.pencil.tool != "hand":
+            if self.annot is not None and self.annot.lasso.active():
+                self.annot.lasso.clear()  # 先取消選取，再按一次才放下工具
+            elif self.pencil.tool != "hand":
                 self.pencil.set_tool("hand")  # 先放下筆
             elif self.mode == "canvas" and self.curl_ok:
                 self.zoom_fit_page()
@@ -1325,13 +1333,15 @@ class ReaderWindow(QWidget):
     def _tool_changed(self, tool: str) -> None:
         if self.annot is not None:
             self.annot.leave()  # 收掉橡皮擦游標
+            self.annot.lasso.clear()
         if tool != "hand" and self.mode == "curl" and self.doc:
             # 書寫要用 PageCanvas：維持「適合頁面」的大小，只是換成可書寫的檢視
             self.zoom_fit_page()
         elif tool == "hand" and self.mode == "canvas" and self.doc and self.zoom <= self._fit_page_zoom() * 1.001:
             self.zoom_fit_page()  # 放下筆、又是適合頁面大小：回到捲頁檢視
         self.canvas.setCursor(TOOL_CURSORS.get(tool, Qt.CursorShape.ArrowCursor))
-        names = {"hand": "手形", "pen": "鋼筆", "highlighter": "螢光筆", "eraser": "橡皮擦", "text": "文字方塊",
+        names = {"hand": "手形", "pen": "鋼筆", "highlighter": "螢光筆", "eraser": "橡皮擦", "shape": "圖形",
+                 "lasso": "套索", "text": "文字方塊",
                  "sticky": "便利貼"}
         if self.doc:
             show_toast(self, names.get(tool, tool), 700)
@@ -1351,6 +1361,7 @@ class ReaderWindow(QWidget):
     def undo(self) -> None:
         if self.annot is None:
             return
+        self.annot.lasso.clear()  # 選取的東西可能正要被改掉
         cmd = self.annot.undo.undo()
         if cmd is None:
             show_toast(self, "沒有可以復原的動作", 1000)
@@ -1360,6 +1371,7 @@ class ReaderWindow(QWidget):
     def redo(self) -> None:
         if self.annot is None:
             return
+        self.annot.lasso.clear()
         cmd = self.annot.undo.redo()
         if cmd is None:
             show_toast(self, "沒有可以重做的動作", 1000)

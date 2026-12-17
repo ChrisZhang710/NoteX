@@ -1,8 +1,9 @@
 """鉛筆盒：閱讀器左側的直立工具盤，工具畫成實物（UI_SPEC「鉛筆盒」）。
 
-由上到下：手形、鋼筆、螢光筆、橡皮擦、文字、便利貼、截圖（剪刀，按了是動作不是工具）。
-每樣工具躺在一道凹槽裡，選中的往右抽出 12 px、凹槽亮起來。下方是目前工具的顏色圓點（鋼筆／螢光筆／文字）。
-快捷鍵在 ReaderWindow 註冊（V P H E T N、Ctrl+Shift+S）。
+由上到下：手形、鋼筆、螢光筆、圖形、橡皮擦、套索、文字、便利貼、截圖（剪刀，按了是動作不是工具）。
+每樣工具躺在一道凹槽裡，選中的往右抽出 12 px、凹槽亮起來。下方是目前工具的顏色圓點，再下面是選項（哪種圖形、整筆或局部擦除）。
+視窗矮的時候凹槽會縮短、圓點與選項排成兩欄，讓下面的圓點與選項放得下。
+快捷鍵在 ReaderWindow 註冊（V P H S E L T N、Ctrl+Shift+S）。
 """
 
 from __future__ import annotations
@@ -11,18 +12,25 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..core.geometry import SHAPES
 from . import ink, skin
 
 TOOLS = [
     ("hand", "手形：拖曳平移、翻頁（V）"),
     ("pen", "鋼筆（P）"),
     ("highlighter", "螢光筆（H）"),
-    ("eraser", "橡皮擦：整筆擦掉（E）"),
+    ("shape", "圖形：直線、箭頭、方框、橢圓；按住 Shift 對齊 45 度或畫正方形、正圓（S）"),
+    ("eraser", "橡皮擦：整筆或局部（E）"),
+    ("lasso", "套索：圈選筆跡與文字，拖曳移動、拉右下角縮放、Delete 刪除（L）"),
     ("text", "文字方塊：點頁面打字（T）"),
     ("sticky", "便利貼：點要註解的位置（N）"),
     ("snip", "截圖：拖框複製到剪貼簿（Ctrl+Shift+S）"),
 ]
+OPTIONS = {"shape": list(SHAPES.items()), "eraser": [("stroke", "整筆"), ("part", "局部")]}
 SLOT_H = 50
+MIN_SLOT_H = 34
+OPTION_H = 24
+COMPACT_H = 600
 WIDTH = 74
 PULL = 12
 DOT_R = 8
@@ -38,7 +46,9 @@ class PencilCase(QWidget):
         self.setFixedWidth(WIDTH)
         self.setMouseTracking(True)
         self.tool = "hand"
-        self.colors = {"pen": ink.PEN_COLORS[0], "highlighter": ink.HIGHLIGHT_COLORS[0], "text": ink.PEN_COLORS[0]}
+        self.colors = {"pen": ink.PEN_COLORS[0], "highlighter": ink.HIGHLIGHT_COLORS[0], "text": ink.PEN_COLORS[0],
+                       "shape": ink.PEN_COLORS[2]}
+        self.options = {"shape": "arrow", "eraser": "stroke"}
         self._hover: str | None = None
 
     # ---- 狀態 -----------------------------------------------------------
@@ -54,20 +64,43 @@ class PencilCase(QWidget):
     def color(self, tool: str | None = None) -> str:
         return self.colors.get(tool or self.tool, ink.PEN_COLORS[0])
 
+    def option(self, tool: str) -> str:
+        return self.options[tool]
+
     def _palette(self) -> list[str]:
         if self.tool == "highlighter":
             return ink.HIGHLIGHT_COLORS
-        if self.tool in ("pen", "text"):
+        if self.tool in ("pen", "text", "shape"):
             return ink.PEN_COLORS
         return []
 
     # ---- 幾何 -----------------------------------------------------------
     def _slot_rect(self, i: int) -> QRectF:
-        return QRectF(0, 10 + i * SLOT_H, WIDTH, SLOT_H)
+        h = self._slot_h()
+        return QRectF(0, 10 + i * h, WIDTH, h)
+
+    def _slot_h(self) -> float:
+        rows = 4 / self._columns()  # 最多四個顏色加四個選項
+        below = rows * (2 * DOT_R + 10) + rows * OPTION_H + 40
+        return max(MIN_SLOT_H, min(SLOT_H, (self.height() - below) / len(TOOLS)))
+
+    def _columns(self) -> int:
+        """視窗矮的時候圓點與選項排成兩欄。"""
+        return 2 if self.height() < COMPACT_H else 1
+
+    def _option_rects(self) -> list[tuple[str, str, QRectF]]:
+        dots = self._dot_centers()
+        top = dots[-1].y() + DOT_R + 12 if dots else 10 + len(TOOLS) * self._slot_h() + 10
+        cols = self._columns()
+        w = (WIDTH - 12) / cols
+        return [(value, name, QRectF(4 + i % cols * w, top + i // cols * OPTION_H, w - 2, OPTION_H - 4))
+                for i, (value, name) in enumerate(OPTIONS.get(self.tool, []))]
 
     def _dot_centers(self) -> list[QPointF]:
-        top = 10 + len(TOOLS) * SLOT_H + 18
-        return [QPointF(WIDTH / 2, top + i * (2 * DOT_R + 10)) for i in range(len(self._palette()))]
+        top = 10 + len(TOOLS) * self._slot_h() + 18
+        cols = self._columns()
+        return [QPointF(WIDTH / 2 + (i % cols - (cols - 1) / 2) * 30, top + i // cols * (2 * DOT_R + 10))
+                for i in range(len(self._palette()))]
 
     def _hit(self, pos: QPointF) -> tuple[str, str] | None:
         for i, (name, _) in enumerate(TOOLS):
@@ -76,6 +109,9 @@ class PencilCase(QWidget):
         for c, center in zip(self._palette(), self._dot_centers(), strict=False):
             if (pos - center).manhattanLength() <= DOT_R * 1.6:
                 return ("color", c)
+        for value, _, r in self._option_rects():
+            if r.contains(pos):
+                return ("option", value)
         return None
 
     def mouseMoveEvent(self, ev) -> None:
@@ -97,6 +133,9 @@ class PencilCase(QWidget):
             return
         if hit[0] == "tool":
             self.set_tool(hit[1])
+        elif hit[0] == "option":
+            self.options[self.tool] = hit[1]
+            self.update()
         else:
             self.colors[self.tool] = hit[1]
             self.update()
@@ -120,7 +159,7 @@ class PencilCase(QWidget):
         for i, (name, _) in enumerate(TOOLS):
             r = self._slot_rect(i)
             dx = PULL if name == self.tool else (4 if name == self._hover else 0)
-            self._groove(p, QRectF(-8, r.top() + 5, WIDTH - 1, SLOT_H - 10), name == self.tool, name == self._hover)
+            self._groove(p, QRectF(-8, r.top() + 4, WIDTH - 1, r.height() - 8), name == self.tool, name == self._hover)
             p.save()
             p.translate(dx - 6, r.center().y())
             p.setPen(Qt.PenStyle.NoPen)
@@ -141,6 +180,14 @@ class PencilCase(QWidget):
                 p.setPen(QPen(QColor("white"), 2))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawEllipse(center, DOT_R + 3, DOT_R + 3)
+        p.setFont(skin.ui_font(9))
+        for value, name, r in self._option_rects():
+            on = value == self.options[self.tool]
+            p.setPen(QPen(QColor(0, 0, 0, 120), 1))
+            p.setBrush(QColor(244, 238, 220, 235) if on else QColor(0, 0, 0, 60))
+            p.drawRoundedRect(r, 9, 9)
+            p.setPen(QColor("#2B2117") if on else QColor(255, 255, 255, 190))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, name)
 
     @staticmethod
     def _groove(p: QPainter, r: QRectF, selected: bool, hovered: bool) -> None:
@@ -222,6 +269,39 @@ class PencilCase(QWidget):
         p.setPen(QPen(QColor(255, 255, 255, 150), 1))
         for x in (20, 26, 32):  # 紙套上的壓紋
             p.drawLine(QPointF(x, -6), QPointF(x, 6))
+
+    def _draw_shape(self, p: QPainter) -> None:
+        """一把三角板。"""
+        tri = QPainterPath()
+        tri.moveTo(8, 11)
+        tri.lineTo(56, 11)
+        tri.lineTo(56, -11)
+        tri.closeSubpath()
+        hole = QPainterPath()
+        hole.moveTo(32, 6)
+        hole.lineTo(50, 6)
+        hole.lineTo(50, -2)
+        hole.closeSubpath()
+        p.setBrush(QColor(205, 225, 235, 225))
+        p.setPen(QPen(QColor(40, 70, 90, 200), 0.9))
+        p.drawPath(tri.subtracted(hole))
+        p.setPen(QPen(QColor(self.colors["shape"]), 1))
+        for x in range(14, 54, 4):
+            p.drawLine(QPointF(x, 11), QPointF(x, 8.5))
+
+    def _draw_lasso(self, p: QPainter) -> None:
+        """一圈繩子。"""
+        rope = QPainterPath()
+        rope.addEllipse(QRectF(22, -10, 32, 17))
+        rope.moveTo(24, 3)
+        rope.cubicTo(16, 8, 12, 2, 2, 9)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor("#7A5A2C"), 4))
+        p.drawPath(rope)
+        pen = QPen(QColor("#E2C48A"), 2.4)
+        pen.setDashPattern([1.6, 0.9])
+        p.setPen(pen)
+        p.drawPath(rope)
 
     def _draw_text(self, p: QPainter) -> None:
         self._body(p, QRectF(8, -12, 44, 24), "#F4EEDC", "#CFC5A8", 3)

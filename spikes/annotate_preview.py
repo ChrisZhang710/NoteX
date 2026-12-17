@@ -84,6 +84,20 @@ def main() -> None:
         a.undo.push(AddStroke(Stroke.new(k, "pen", ink.PEN_COLORS[2], ink.PEN_WIDTH,
                                          [(60, 200), (120, 205), (200, 202), (300, 206)])))
 
+    def shapes_and_lasso():
+        from notex.core.geometry import shape_points
+
+        k = r.page_key()
+        for kind, x in (("arrow", 60), ("box", 170), ("ellipse", 280)):
+            r.annot.undo.push(AddStroke(Stroke.new(k, "pen", ink.PEN_COLORS[2], ink.PEN_WIDTH,
+                                                   shape_points(kind, (x, 600), (x + 80, 650)))))
+        r.pencil.set_tool("lasso")
+        lasso = r.annot.lasso
+        lasso.press(QPointF(150, 580), 1)
+        for pt in ((390, 575), (395, 670), (155, 672)):
+            lasso.move(QPointF(*pt))
+        lasso.release(1)
+
     def hover_first():
         a = r.annot
         n = next(n for n in a.store.notes(f"p{r.page}") if n.body.startswith("例題"))
@@ -107,7 +121,11 @@ def main() -> None:
         (10, lambda: r.zoom_fit_page()),
         (10, snip),
         (1500, lambda: r.last_snip and r.last_snip.save(str(OUT / "annot_snip.png"))),
-        (10, lambda: r.pencil.set_tool("hand")),
+        (10, shapes_and_lasso),
+        (700, lambda: shot("lasso")),
+        (10, lambda: (r.pencil.set_tool("shape"), r.resize(1400, 560))),
+        (900, lambda: shot("small_window")),
+        (10, lambda: (r.resize(1400, 900), r.pencil.set_tool("hand"))),
         # 紙張顏色、筆記清單、搜尋
         (10, lambda: r.set_page_tint("night")),
         (500, lambda: shot("night_curl")),

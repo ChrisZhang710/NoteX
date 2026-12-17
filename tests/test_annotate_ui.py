@@ -305,3 +305,104 @@ def test_turn_duration_is_remembered(reader):
         assert reader.library.setting("turn_duration", 1) == 0.0
     finally:
         reader.set_turn_duration(TURN_SPEEDS["標準"])
+
+
+# ---- 圖形、局部擦除、套索 --------------------------------------------------------
+def drag(r, *pts, mods=Qt.KeyboardModifier.NoModifier):
+    """用真的滑鼠事件在畫布上拖曳（頁面 point）。"""
+    ps = [canvas_point(r, p) for p in pts]
+    QTest.mousePress(r.canvas, Qt.MouseButton.LeftButton, mods, ps[0])
+    for p in ps[1:]:
+        r.annot.move(r.pencil.tool, QPointF(p), r.canvas.page_rect().topLeft(), r.zoom,
+                     straight=bool(mods & Qt.KeyboardModifier.ShiftModifier))
+    QTest.mouseRelease(r.canvas, Qt.MouseButton.LeftButton, mods, ps[-1])
+
+
+def strokes_of(r):
+    return r.annot.store.strokes(f"p{r.page}")
+
+
+def test_shape_tool_draws_one_stroke(reader):
+    reader.pencil.set_tool("shape")
+    for kind in ("line", "arrow", "box", "ellipse"):
+        reader.pencil.options["shape"] = kind
+        drag(reader, (100, 600), (150, 620), (200, 660))
+    drag(reader, (300, 600), (300, 600))  # 沒拉開：不留東西
+    got = strokes_of(reader)
+    assert len(got) == 4 and {s.tool for s in got} == {"pen"}
+    x0, y0, x1, y1 = got[2].bbox()
+    assert abs(x0 - 100) < 3 and abs(y0 - 600) < 3 and abs(x1 - 200) < 3 and abs(y1 - 660) < 3
+
+
+def test_partial_eraser_splits_and_undoes(reader):
+    reader.pencil.set_tool("pen")
+    drag(reader, (100, 600), (300, 600), mods=Qt.KeyboardModifier.ShiftModifier)
+    original, = strokes_of(reader)
+    reader.pencil.set_tool("eraser")
+    reader.pencil.options["eraser"] = "part"
+    try:
+        drag(reader, (200, 570), (200, 600), (200, 630))
+        left, right = sorted(strokes_of(reader), key=lambda s: s.points[0][0])
+        assert left.points[-1][0] < 200 < right.points[0][0]
+        assert left.color == original.color and left.width == original.width
+        drag(reader, (200, 700), (220, 700))  # 沒碰到東西：不產生復原步驟
+        reader.undo()
+        assert [s.id for s in strokes_of(reader)] == [original.id]
+        reader.redo()
+        assert len(strokes_of(reader)) == 2
+    finally:
+        reader.pencil.options["eraser"] = "stroke"
+
+
+def test_lasso_move_scale_delete(reader):
+    reader.pencil.set_tool("pen")
+    drag(reader, (100, 600), (200, 600), mods=Qt.KeyboardModifier.ShiftModifier)
+    drag(reader, (400, 700), (450, 700), mods=Qt.KeyboardModifier.ShiftModifier)
+    reader.annot.undo.push(SaveNote(Note.new(f"p{reader.page}", "textbox", 110, 620, "WWW", font_pt=10)))
+    reader.pencil.set_tool("lasso")
+    lasso = reader.annot.lasso
+    drag(reader, (80, 580), (260, 580), (260, 680), (80, 680))
+    assert len(lasso.strokes) == 1 and len(lasso.notes) == 1
+    drag(reader, (150, 605), (170, 625), (180, 635))  # 移動 (30, 30)
+    s, n = strokes_of(reader)[0], reader.annot.store.notes(f"p{reader.page}")[0]
+    assert abs(s.points[0][0] - 130) < 2 and abs(s.points[0][1] - 630) < 2 and abs(n.x - 140) < 2
+    corner = (lasso.box.right() + 2, lasso.box.bottom() + 2)
+    width = lasso.box.width()
+    drag(reader, corner, (corner[0] + width, corner[1] + 5))  # 放大約兩倍
+    s, n = strokes_of(reader)[0], reader.annot.store.notes(f"p{reader.page}")[0]
+    assert abs(s.points[1][0] - s.points[0][0] - 200) < 8 and 18 < n.font_pt < 22
+    reader.activateWindow()
+    reader.scroll.setFocus()
+    QTest.keyClick(reader.scroll, Qt.Key.Key_Delete)
+    assert len(strokes_of(reader)) == 1 and not reader.annot.store.notes(f"p{reader.page}")
+    for _ in range(3):  # 刪除、縮放、移動各一步
+        reader.undo()
+    s, n = strokes_of(reader)[0], reader.annot.store.notes(f"p{reader.page}")[0]
+    assert abs(s.points[0][0] - 100) < 2 and abs(n.x - 110) < 1 and n.font_pt == 10
+
+
+def test_lasso_stays_on_page_and_clears(reader):
+    reader.pencil.set_tool("pen")
+    drag(reader, (100, 600), (200, 600), mods=Qt.KeyboardModifier.ShiftModifier)
+    reader.pencil.set_tool("lasso")
+    lasso = reader.annot.lasso
+    drag(reader, (150, 600), (150, 600))  # 點一下也能選
+    assert len(lasso.strokes) == 1
+    drag(reader, (150, 600), (-300, 600))
+    assert min(x for x, _ in strokes_of(reader)[0].points) >= 0
+    reader.scroll.setFocus()
+    QTest.keyClick(reader.scroll, Qt.Key.Key_Escape)
+    assert not lasso.active() and reader.pencil.tool == "lasso"
+    drag(reader, (50, 600), (50, 600))
+    assert lasso.active()
+    reader.go_to(reader.page + 1)
+    assert not lasso.active()
+    reader.go_to(reader.page - 1)
+
+
+def test_pencil_case_fits_small_window(reader):
+    """最小視窗高度：圓點與選項都要點得到。"""
+    reader.pencil.set_tool("shape")
+    for h in (900, 620, 590, 450):  # 450 = 最小視窗 540 扣掉上下工具列
+        reader.pencil.resize(reader.pencil.width(), h)
+        assert reader.pencil._option_rects()[-1][2].bottom() <= h

@@ -11,6 +11,7 @@ ReaderWindow 每開一本書建立一個 Annotator（關書時丟掉）。分工
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -18,9 +19,11 @@ from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QApplication
 
-from ..core.annotations import (AddStroke, AnnotationStore, DeleteNote, DeleteStrokes, Note, SaveNote, Stroke,
-                                UndoStack)
+from ..core.annotations import (AddStroke, AnnotationStore, DeleteNote, DeleteStrokes, EditItems, Note, SaveNote,
+                                Stroke, UndoStack)
+from ..core.geometry import cut_circle, shape_points
 from . import ink, tint
+from .lasso import Lasso
 from .notes import NoteCard, NoteEditor
 
 if TYPE_CHECKING:
@@ -47,6 +50,9 @@ class Annotator(QObject):
         self.erasing: list[Stroke] | None = None  # 這次拖曳擦到的筆跡
         self.eraser_pos: QPointF | None = None    # 橡皮擦游標（畫布座標）
         self.drag: tuple[Note, Note, QPointF] | None = None  # 按住的文字方塊：(原本, 移動中的副本, 按下的畫布座標)
+        self.cut: dict[str, tuple[Stroke, list[Stroke]]] | None = None  # 局部擦除中：原筆跡 id → (原筆跡, 剩下的幾段)
+        self.shape: tuple[str, tuple[float, float]] | None = None  # 正在拉的圖形：(種類, 起點)
+        self.lasso = Lasso(self)
         self.hover_id: str | None = None
         self._card_hovered = False
         self.hover_card = NoteCard(reader.views)
@@ -108,11 +114,16 @@ class Annotator(QObject):
         hidden = {s.id for s in self.erasing} if self.erasing else set()
         if self.drag is not None:
             hidden.add(self.drag[0].id)
+        hidden |= self.lasso.hidden()
+        if self.cut:
+            hidden |= set(self.cut)
+            strokes = strokes + [piece for _, pieces in self.cut.values() for piece in pieces]
         ink.paint_page_ink(p, strokes, notes, origin, self.reader.page_size_pt(), zoom, dpr, hidden, night)
         if self.live is not None:
             ink.paint_stroke(p, self.live, origin, zoom, night)
         if self.drag is not None:
             ink.paint_textbox(p, self.drag[1], origin, zoom, dpr, night)
+        self.lasso.paint_ink(p, origin, zoom, dpr, night)
 
     def paint_canvas_overlay(self, p: QPainter, origin: QPointF, zoom: float) -> None:
         """介面元素：便利貼標籤、拖曳外框、橡皮擦游標（不染色）。"""
@@ -124,6 +135,7 @@ class Annotator(QObject):
             p.setPen(QPen(QColor(45, 106, 214, 180), 1, Qt.PenStyle.DashLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(ink.textbox_rect(note, origin, zoom).adjusted(-4, -3, 4, 3))
+        self.lasso.paint_overlay(p, origin, zoom)
         if self.eraser_pos is not None:
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -187,8 +199,20 @@ class Annotator(QObject):
             self.live = Stroke.new(page_key, tool, self.reader.pencil.color(tool), width, [(pt.x(), pt.y())])
             self._close_hover()
             return True
+        if tool == "shape":
+            if inside:
+                self.shape = (self.reader.pencil.option("shape"), (pt.x(), pt.y()))
+                self.live = Stroke.new(page_key, "pen", self.reader.pencil.color("shape"), ink.PEN_WIDTH,
+                                       [(pt.x(), pt.y())])
+            return True
+        if tool == "lasso":
+            self.lasso.press(pt, zoom)
+            return True
         if tool == "eraser":
-            self.erasing = []
+            if self.reader.pencil.option("eraser") == "part":
+                self.cut = {}
+            else:
+                self.erasing = []
             self._erase_at(pt, zoom)
             self.eraser_pos = pos
             return True
@@ -219,7 +243,15 @@ class Annotator(QObject):
                 note.y = min(max(before.y + d.y() / zoom, 0.0), h - 10)
                 self.reader.canvas.update()
             return
-        if self.live is not None and straight:
+        if tool == "lasso":
+            self.lasso.move(pt)
+            return
+        if self.live is not None and self.shape is not None:
+            w, h = self.reader.page_size_pt()
+            pts = shape_points(self.shape[0], self.shape[1], (pt.x(), pt.y()), regular=straight)
+            self.live.points = [(min(max(x, 0.0), w), min(max(y, 0.0), h)) for x, y in pts]
+            self.reader.canvas.update()
+        elif self.live is not None and straight:
             x0, y0 = self.live.points[0]
             w, h = self.reader.page_size_pt()
             x, y = min(max(pt.x(), 0.0), w), min(max(pt.y(), 0.0), h)
@@ -237,7 +269,7 @@ class Annotator(QObject):
                 self.reader.canvas.update()
         elif tool == "eraser":
             self.eraser_pos = pos
-            if self.erasing is not None:
+            if self.erasing is not None or self.cut is not None:
                 self._erase_at(pt, zoom)
             self.reader.canvas.update()
 
@@ -251,10 +283,23 @@ class Annotator(QObject):
             self.reader.canvas.update()
         elif self.live is not None:
             stroke, self.live = self.live, None
+            shape, self.shape = self.shape, None
+            x0, y0, x1, y1 = stroke.bbox()
+            if shape is not None and x1 - x0 + y1 - y0 < 2 * stroke.width + 4:
+                self.reader.canvas.update()
+                return  # 沒有拉開，不留下一個小點
             if stroke.tool == "highlighter" and len(stroke.points) == 1:
                 self.reader.canvas.update()
                 return  # 螢光筆只點一下不算
             self.undo.push(AddStroke(stroke))
+        elif tool == "lasso":
+            self.lasso.release(zoom)
+        elif self.cut is not None:
+            cut, self.cut = self.cut, None
+            if cut:
+                self.undo.push(EditItems(self.key(self.reader.page), [s for s, _ in cut.values()],
+                                         [piece for _, pieces in cut.values() for piece in pieces]))
+            self.reader.canvas.update()
         elif self.erasing is not None:
             hits, self.erasing = self.erasing, None
             if hits:
@@ -268,6 +313,18 @@ class Annotator(QObject):
 
     def _erase_at(self, pt: QPointF, zoom: float) -> None:
         strokes, _ = self.page_data(self.reader.page)
+        if self.cut is not None:
+            for s in strokes:
+                pieces = self.cut[s.id][1] if s.id in self.cut else [s]
+                left, changed = [], False
+                for piece in pieces:
+                    parts = cut_circle(piece.points, (pt.x(), pt.y()), ERASER_RADIUS_PX / zoom + s.width / 2)
+                    changed = changed or parts is not None
+                    left += [piece] if parts is None else [
+                        replace(s, id=uuid.uuid4().hex, points=part) for part in parts]
+                if changed:
+                    self.cut[s.id] = (s, left)
+            return
         taken = {s.id for s in self.erasing}
         for s in strokes:
             if s.id not in taken and s.hit(pt.x(), pt.y(), ERASER_RADIUS_PX / zoom):
@@ -293,7 +350,7 @@ class Annotator(QObject):
 
     def hover(self, note: Note | None) -> None:
         """閱讀器在滑鼠移動時呼叫（傳入目前滑鼠下的標籤）。"""
-        if self.live is not None or self.erasing is not None:
+        if self.live is not None or self.erasing is not None or self.cut is not None or self.lasso.active():
             return  # 正在畫的時候不展開
         new_id = note.id if note else None
         if new_id == self.hover_id:
@@ -485,6 +542,7 @@ class Annotator(QObject):
             self.edit_note(note)
 
     def edit_note(self, note: Note) -> None:
+        self.lasso.clear()
         self._card_hovered = False
         self.hover_card.hide()
         dlg = NoteEditor(note, self.reader)

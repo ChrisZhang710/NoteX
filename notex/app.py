@@ -59,7 +59,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(APP_NAME)
         self.resize(1180, 860)
-        self.setMinimumSize(640, 480)
+        self.setMinimumSize(640, 540)  # 再矮鉛筆盒的選項會放不下
         self.library = library or Library()
         self.client = RenderClient(self)
         self.importer = BookImporter(self.library, self.client, self)

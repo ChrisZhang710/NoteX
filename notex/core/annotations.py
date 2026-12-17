@@ -241,6 +241,33 @@ class DeleteNote(Command):
         store.save_note(replace(self.note))
 
 
+class EditItems(Command):
+    """同一頁的一批改動當成一步：換掉筆跡（套索移動、局部擦除）、改或刪文字（after=None 表示刪除）。"""
+
+    def __init__(self, page_key: str, remove: list[Stroke], add: list[Stroke],
+                 notes: list[tuple[Note, Note | None]] = ()):
+        self.page_key = page_key
+        self.remove, self.add = list(remove), list(add)
+        self.notes = [(replace(a), replace(b) if b else None) for a, b in notes]
+
+    def do(self, store):
+        self._swap(store, self.remove, self.add)
+        for before, after in self.notes:
+            store.save_note(replace(after)) if after else store.delete_note(before)
+
+    def undo(self, store):
+        self._swap(store, self.add, self.remove)
+        for before, _ in self.notes:
+            store.save_note(replace(before))
+
+    @staticmethod
+    def _swap(store, old, new):
+        for s in old:
+            store.delete_stroke(s)
+        for s in new:
+            store.add_stroke(s)
+
+
 class UndoStack:
     LIMIT = 200
 
