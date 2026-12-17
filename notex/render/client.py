@@ -83,6 +83,10 @@ class RenderClient(QObject):
         """在一頁裡找字（不分大小寫）。結果是 {"rects": [[x0,y0,x1,y1], …], "snippet": 前後文}。"""
         return self._send({"op": "search", "doc": doc_id, "page": page, "text": text})
 
+    def links(self, doc_id: int, page: int) -> Future:
+        """一頁上的連結：[{"rect", "page"（書內目標頁序，外部連結為 None）, "y", "uri"}]。"""
+        return self._send({"op": "links", "doc": doc_id, "page": page})
+
     def cancel(self, req_ids) -> None:
         ids = list(req_ids)
         self._req_q.put({"op": "cancel", "ids": ids})

@@ -1,6 +1,6 @@
 # 交接說明（接手的 Claude 先讀這份）
 
-最後更新：2026-12-18，v1 第一批（搜尋、紙色、還原）完成時。
+最後更新：2026-12-18，v1 第一批（搜尋、紙色、還原、匯出、連結）完成時。
 
 ## 這是什麼
 NoteX：Windows 原生的擬物化電子教科書閱讀器，給讀工程的學生用。
@@ -36,6 +36,7 @@ cd C:\Users\0710r\Desktop\NoteX
 .venv\Scripts\python spikes\annotate_preview.py    # 劃記、便利貼、截圖的截圖
 .venv\Scripts\python spikes\math_preview.py          # 計算紙截圖（真的核心）
 .venv\Scripts\python spikes\mvp_acceptance.py        # MVP 驗收情境 8 步（450 頁、真視窗、真核心；要看到 ALL PASS）
+.venv\Scripts\python spikes\links_preview.py         # 書內連結的截圖
 ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Setup 6、先打包 EXE）
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。
@@ -48,7 +49,7 @@ ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Se
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 129 項（`pytest`），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（v1 第一批時打包）。
+- 測試 144 項（`pytest`），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（v1 第一批時打包）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
   （ui/notes.py、ui/annotate.py、ui/ink.py）、一鍵截圖（ui/snip.py）、自動存檔與復原重做（core/annotations.py，schema v3）、
@@ -60,11 +61,11 @@ ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Se
 
 - **UI 美化完成（2026-12-18）**：亞麻桌面與書頁厚度（skin.paint_desk）、木紋皮紋重做、固定淺色主題（ui/theme.py）。
 - **M5（2026-12-18）**：驗收情境 8 步全過、EXE 自檢通過；安裝檔只有腳本。
-- **v1 第一批（2026-12-18）**：書櫃搜尋與還原移除的書、書內搜尋（Ctrl+F）、筆記清單、紙張顏色、翻頁速度、Shift 直線、匯出含劃記的 PDF。
+- **v1 第一批（2026-12-18）**：書櫃搜尋與還原移除的書、書內搜尋（Ctrl+F）、筆記清單、紙張顏色、翻頁速度、Shift 直線、匯出含劃記的 PDF、書內連結與返回。
 
 ## 下一步
 1. M5 收尾：問使用者要不要裝 Inno Setup 6，裝了就編譯 packaging\notex.iss 並實際安裝一次（還沒編譯過）。
-2. v1 其餘功能（ROADMAP 沒打勾的）。建議順序：書內連結與返回、自動裁白邊、套索。
+2. v1 其餘功能（ROADMAP 沒打勾的）。建議順序：自動裁白邊、套索與局部擦除、釘選參考頁、錯題本。
 3. 內建 AI 面板與 M6 手寫辨識要使用者先決定（金鑰、費用、模型下載）。
 已知小問題（M3 留下的）：便利貼同側太多時還沒有疊成「+3」。
 

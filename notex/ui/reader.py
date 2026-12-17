@@ -40,6 +40,7 @@ from .annotate import Annotator
 from .book_search import BookSearch
 from .chrome import MetalBar, MetalButton, show_toast
 from .drawer import Drawer
+from .links import LinkLayer
 from .math_panel import MathPanel
 from .page_curl import PageCurlWidget
 from .pencil_case import PencilCase
@@ -155,20 +156,27 @@ class PageCanvas(QWidget):
                    straight=bool(ev.modifiers() & Qt.KeyboardModifier.ShiftModifier))
         tab = annot.tab_at(ev.position(), origin, reader.zoom) if not ev.buttons() else None
         annot.hover(tab)
-        if tab is not None:
+        link = reader.links.at(ev.position(), origin, reader.zoom) if tab is None and not ev.buttons() else None
+        reader.links.hover(link, ev.globalPosition().toPoint())
+        if tab is not None or link is not None:
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         else:
             self.setCursor(TOOL_CURSORS.get(self._tool(), Qt.CursorShape.ArrowCursor))
 
     def mouseReleaseEvent(self, ev) -> None:
         if self._pan is not None:
+            moved = (ev.globalPosition() - self._pan[0]).manhattanLength()
             self._pan = None
             self.setCursor(TOOL_CURSORS.get(self._tool(), Qt.CursorShape.ArrowCursor))
+            link = self.reader.links.at(ev.position(), self.page_rect().topLeft(), self.reader.zoom)
+            if link is not None and moved <= 4 and ev.button() == Qt.MouseButton.LeftButton:
+                self.reader.links.activate(link)  # 點一下＝跳過去；按住拖曳仍然是平移
             return
         if self.reader.annot is not None:
             self.reader.annot.release(self._tool(), ev.position(), self.page_rect().topLeft(), self.reader.zoom)
 
     def leaveEvent(self, ev) -> None:
+        self.reader.links.hover(None)
         if self.reader.annot is not None:
             self.reader.annot.leave()
             self.reader.annot.hover(None)
@@ -323,6 +331,14 @@ class ReaderWindow(QWidget):
         self.btn_drawer.setToolTip("目錄、書籤、筆記（Ctrl+T）、搜尋（Ctrl+F）")
         self.btn_drawer.clicked.connect(self.toggle_drawer)
         self.bar.add_left(self.btn_drawer)
+        self.btn_back = MetalButton("↩ 返回")
+        self.btn_back.setToolTip("回到跳頁之前的位置（Alt+←）")
+        self.btn_back.clicked.connect(self.go_back)
+        self.btn_back.hide()
+        self.bar.add_left(self.btn_back)
+        self.jumps: list[str] = []       # 跳頁之前的 page_key，最近的在最後
+        self._link_press: dict | None = None  # 捲頁檢視上按下的連結
+        self.links = LinkLayer(self)
         self.btn_mark = MetalButton("☆")
         self.btn_mark.setToolTip("把這頁加入／移出書籤（Ctrl+D）")
         self.btn_mark.clicked.connect(self.toggle_bookmark)
@@ -437,7 +453,7 @@ class ReaderWindow(QWidget):
 
         shortcuts = [
             ("Ctrl+G", self.ask_go_to), ("Ctrl+D", self.toggle_bookmark), ("Ctrl+T", self.toggle_drawer),
-            ("Ctrl+F", self.open_search),
+            ("Ctrl+F", self.open_search), ("Alt+Left", self.go_back),
             ("Ctrl+=", lambda: self.zoom_by(ZOOM_STEP)), ("Ctrl++", lambda: self.zoom_by(ZOOM_STEP)),
             ("Ctrl+-", lambda: self.zoom_by(1 / ZOOM_STEP)), ("Ctrl+0", self.zoom_fit_page),
             ("Ctrl+2", self.zoom_fit_width), ("Home", lambda: self.go_to(0)),
@@ -471,6 +487,9 @@ class ReaderWindow(QWidget):
         self.annot = Annotator(self, book.id)
         self.nums = PageNumbers(doc["labels"], book.page_offset)
         self.fit_images, self.hires, self.pending = {}, None, {}
+        self.links.reset()
+        self.jumps = []
+        self.btn_back.hide()
         self.curl.clear()
         self.curl.forgetTextures()
         self._load_pages()
@@ -514,6 +533,7 @@ class ReaderWindow(QWidget):
             self.client.close_doc(self.doc["doc"])
         self.book, self.doc = None, None
         self._clear_search()
+        self.links.reset()
         self._dispose_annotator()
         self.math.set_book(None)
         self.fit_images, self.hires, self.pending = {}, None, {}
@@ -595,9 +615,26 @@ class ReaderWindow(QWidget):
         return f"{label} 方格紙" if self.is_grid(i) else label
 
     def go_to_key(self, key: str) -> None:
+        """跳頁（連結、目錄、書籤、搜尋、輸入頁碼都走這裡），並記住原本的位置給「返回」用。"""
         i = self.index_of(key)
-        if i is not None:
-            self.go_to(i)
+        if i is None or not self.pages:
+            return
+        before = self.page_key()
+        self.go_to(i)
+        if self.page_key() != before:
+            self.jumps = [*self.jumps[-49:], before]
+            self.btn_back.show()
+
+    def go_back(self) -> None:
+        """回到上一次跳頁之前的那一頁。"""
+        if not self.doc or self.curl.isAnimating():
+            return
+        while self.jumps:
+            i = self.index_of(self.jumps.pop())
+            if i is not None and i != self.page:  # 那頁可能已經刪掉，或自己翻回來了
+                self.go_to(i)
+                break
+        self.btn_back.setVisible(bool(self.jumps))
 
     # ---- 縮放 -----------------------------------------------------------
     def _view_size(self) -> QSize:
@@ -757,6 +794,7 @@ class ReaderWindow(QWidget):
         self._update_labels()
         self._update_ribbon()
         self._relayout_cards()
+        self.links.page_changed()
 
     # ---- 渲染 -----------------------------------------------------------
     def _fit_scale(self, page: int) -> float:
@@ -1140,9 +1178,11 @@ class ReaderWindow(QWidget):
             # 捲頁檢視上的便利貼標籤：停留展開、點一下釘選、雙擊編輯（其他點擊交給捲頁元件）
             geo = self.view_geometry()
             tab = self.annot.tab_at(ev.position(), *geo) if geo and not self.curl.isAnimating() else None
+            link = self.links.at(ev.position(), *geo) if geo and tab is None and not self.curl.isAnimating() else None
             if t == QEvent.Type.MouseMove:
                 self.annot.hover(tab if not ev.buttons() else None)
-                self.curl.setCursor(Qt.CursorShape.PointingHandCursor if tab else Qt.CursorShape.ArrowCursor)
+                self.links.hover(link if not ev.buttons() else None, ev.globalPosition().toPoint())
+                self.curl.setCursor(Qt.CursorShape.PointingHandCursor if tab or link else Qt.CursorShape.ArrowCursor)
                 if ev.buttons():
                     self._relayout_cards()
             elif tab is not None and ev.button() == Qt.MouseButton.LeftButton:
@@ -1151,6 +1191,16 @@ class ReaderWindow(QWidget):
                 else:
                     self.annot.click_tab(tab)
                 return True
+            elif link is not None and ev.button() == Qt.MouseButton.LeftButton:
+                self._link_press = link  # 放開時還在同一個連結上才跳，見下面
+                return True
+        if obj is self.curl and t == QEvent.Type.MouseButtonRelease and self._link_press is not None:
+            geo, link, self._link_press = self.view_geometry(), self._link_press, None
+            if geo and self.links.at(ev.position(), *geo) is link:
+                self.links.activate(link)
+            return True
+        if obj is self.curl and t == QEvent.Type.Leave:
+            self.links.hover(None)
         if obj is self.curl and t == QEvent.Type.ContextMenu:
             self.show_page_menu(ev.globalPos())
             return True

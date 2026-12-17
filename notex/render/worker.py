@@ -8,6 +8,7 @@
     {"op": "render",  "id", "doc", "page", "scale", "clip": [x0,y0,x1,y1] | None, "priority": int}
                                                           → 回 {"ok", "shm", "w", "h", "stride", "ms"}
     {"op": "search",  "id", "doc", "page", "text"}        → 回 {"ok", "result": {"rects": [[x0,y0,x1,y1], …], "snippet"}}
+    {"op": "links",   "id", "doc", "page"}                → 回 {"ok", "result": [{"rect", "page" 或 None, "y", "uri"}, …]}
     {"op": "cancel",  "ids": [...]}                       取消還沒開始的 render（不回覆）
     {"op": "release", "shm": name}                        主行程複製完畫素後歸還共享記憶體（不回覆）
     {"op": "quit"}
@@ -49,6 +50,19 @@ def _snippet(page_text: str, query: str, before: int = 14, after: int = 40) -> s
     start = max(0, i - before)
     end = max(i, 0) + len(query) + after
     return ("…" if start > 0 else "") + text[start:end] + ("…" if end < len(text) else "")
+
+
+def _links(doc, page) -> list[dict]:
+    """頁面上的連結：書內的給目標頁序與高度，外部的給網址；其他種類（開檔案、執行程式）一律不要。"""
+    out = []
+    for link in page.get_links():
+        rect, target = list(link["from"]), link.get("page", -1)
+        if isinstance(target, int) and 0 <= target < doc.page_count and not link.get("file"):
+            to = link.get("to")
+            out.append({"rect": rect, "page": target, "y": float(getattr(to, "y", 0.0) or 0.0), "uri": ""})
+        elif link.get("uri"):
+            out.append({"rect": rect, "page": None, "y": 0.0, "uri": link["uri"]})
+    return out
 
 
 def worker_main(req_q, resp_q) -> None:
@@ -93,6 +107,9 @@ def worker_main(req_q, resp_q) -> None:
                     rects = [list(r) for r in page.search_for(req["text"], textpage=tp)]
                     snippet = _snippet(tp.extractText(), req["text"]) if rects else ""
                     resp_q.put({"id": req["id"], "ok": True, "result": {"rects": rects, "snippet": snippet}})
+                elif op == "links":
+                    doc = docs[req["doc"]]
+                    resp_q.put({"id": req["id"], "ok": True, "result": _links(doc, doc[req["page"]])})
                 else:
                     resp_q.put({"id": req["id"], "ok": False, "error": f"未知的操作 {op}"})
             except Exception as exc:
