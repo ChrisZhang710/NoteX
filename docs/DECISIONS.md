@@ -26,6 +26,7 @@
 - 原因：GPU 做頂點位移，128×128 網格在 RTX 5070 Ti 上 177 fps（180 Hz 螢幕，被垂直同步上限卡住），中位數每幀 5.6 ms。
 - 陷阱：PySide6 6.12 的 `QOpenGLShaderProgram.setUniformValue` 不接受字串名稱，而且 `(int, float)` 會選錯多載，float uniform 永遠是 0。一律先 `uniformLocation` 查位置，float 用 `glUniform1f`（已封裝成 `PageCurlWidget._set`）。
 - 顯示卡不支援時 widget 會發 `glFailed`，閱讀器要退回 2D 動畫（M2 實作）。
+- 陷阱：QOpenGLWidget 換父視窗（例如拖出、停靠面板重排）或關閉時，GL context 會被銷毀重建；若貼圖、VAO、shader 還留著，關閉時印「QOpenGLTexturePrivate::destroy() called without a current context」，換父視窗時甚至會當掉（實測 Segmentation fault）。已在 `initializeGL` 接 `context().aboutToBeDestroyed` → `_release_gl()` 主動釋放；之後新增任何 GPU 資源都要在那裡一起釋放。
 
 ## D6 2026-12-18 打包：PyInstaller onedir（取代工前報告寫的 Nuitka）
 - 原因：PyInstaller 對 PySide6 + scipy + sympy 的支援成熟、建置幾分鐘就好；Nuitka 編譯這些套件要數十分鐘，啟動速度的好處不大。

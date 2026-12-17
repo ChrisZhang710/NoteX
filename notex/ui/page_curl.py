@@ -256,8 +256,29 @@ class PageCurlWidget(QOpenGLWidget):
             prog.enableAttributeArray(0)
             prog.setAttributeBuffer(0, GL_FLOAT, 0, 2, 8)
             self._vao.release()
+            # 關閉視窗時 GL context 會先消失，之後 Python 才回收貼圖，Qt 就會警告
+            # 「QOpenGLTexturePrivate::destroy() called without a current context」。
+            # 所以在 context 消失前，趁它還在時主動釋放所有 GPU 資源。
+            self.context().aboutToBeDestroyed.connect(self._release_gl)
         except Exception as exc:  # 顯示卡或驅動不支援 GL 3.3
             self.glFailed.emit(str(exc))
+
+    def _release_gl(self) -> None:
+        self.makeCurrent()
+        for tex in (self._tex_front, self._tex_under):
+            if tex is not None:
+                tex.destroy()
+        self._tex_front = self._tex_under = None
+        self._dirty_tex = self._front is not None  # 萬一 context 重建（視窗換螢幕），重新上傳
+        if self._vbo is not None:
+            self._vbo.destroy()
+        if self._vao is not None:
+            self._vao.destroy()
+            self._vao.setParent(None)
+        if self._prog is not None:
+            self._prog.setParent(None)  # 交給 Python 回收，趁 context 還在時刪掉 GL program
+        self._vbo = self._vao = self._prog = None
+        self.doneCurrent()
 
     def _upload_textures(self) -> None:
         for tex in (self._tex_front, self._tex_under):
