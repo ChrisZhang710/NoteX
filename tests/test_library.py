@@ -127,14 +127,14 @@ def test_upgrade_from_schema_v1(tmp_path, sample_pdf):
     book = lib.add_file(sample_pdf)
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
-    db.executescript("DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; PRAGMA user_version=1;")
+    db.executescript("DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; DROP TABLE cells; PRAGMA user_version=1;")
     db.close()
     lib = Library(tmp_path / "lib")
     assert lib.get(book.id).title == "工程數學"
     assert lib.toggle_bookmark(book.id, "p0") is True
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 4
     db.close()
 
 
@@ -205,3 +205,28 @@ def test_importer_end_to_end(tmp_path, sample_pdf):
         importer.shutdown()
         client.shutdown()
         lib.close()
+
+
+def test_insert_and_delete_grid_pages(tmp_path):
+    from notex.core.library import LibraryError
+
+    lib = Library(tmp_path / "lib")
+    p = tmp_path / "b.pdf"
+    p.write_bytes(b"%PDF x")
+    book = lib.add_file(p)
+    lib.finish_import(book.id, 3)
+    g1 = lib.insert_page(book.id, "p0")
+    g2 = lib.insert_page(book.id, "p0")      # 插在 p0 與 g1 之間
+    g3 = lib.insert_page(book.id, "p2")      # 最後一頁後面
+    assert [e.key for e in lib.pages(book.id)] == ["p0", g2.key, g1.key, "p1", "p2", g3.key]
+    assert lib.pages(book.id)[1].kind == "grid" and lib.pages(book.id)[1].source_page is None
+    lib.toggle_bookmark(book.id, g1.key, "方格紙")
+    lib.delete_page(book.id, g1.key)
+    assert g1.key not in lib.page_keys(book.id)
+    assert lib.bookmarks(book.id) == []
+    with pytest.raises(LibraryError):
+        lib.delete_page(book.id, "p1")
+    # 重新匯入（finish_import 再跑一次）不影響插入的頁
+    lib.finish_import(book.id, 3)
+    assert lib.page_keys(book.id) == ["p0", g2.key, "p1", "p2", g3.key]
+    lib.close()

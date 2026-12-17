@@ -16,6 +16,9 @@
 - 「適合頁面」解析度的整頁圖：目前頁前後各 PREFETCH 頁，快取 FIT_CACHE 頁。捲頁檢視與放大時的底圖都用它。
 - 放大時另外渲染目前頁的高解析度圖（zoom × 螢幕倍率）；整頁超過 HIRES_MAX_PIXELS 時只渲染看得到的範圍（clip）。
 
+頁面：self.pages 是閱讀順序（Library.pages()：原書頁＋插入的方格紙頁），self.page 是它的索引。
+原書頁才經渲染行程；方格紙頁在主行程用 QPainter 畫（ink.paint_grid_paper）。劃記、書籤都用 page_key。
+
 縮放的單位：self.zoom = 每個 PDF point 對應幾個邏輯像素。書庫裡存的是相對「適合寬度」的倍數（換視窗大小也合理）。
 """
 
@@ -24,14 +27,14 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QListWidget, QListWidgetItem,
-                               QMessageBox, QPushButton, QScrollArea, QSlider, QStackedWidget, QTreeWidget,
+                               QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QStackedWidget, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import APP_NAME
-from ..core.library import Book, Library
+from ..core.library import Book, Library, LibraryError, PageEntry
 from ..core.pagenum import PageNumbers
 from ..render.client import RenderClient
-from . import skin
+from . import ink, skin
 from .annotate import Annotator
 from .chrome import MetalBar, MetalButton, show_toast
 from .page_curl import PageCurlWidget
@@ -77,11 +80,13 @@ class PageCanvas(QWidget):
             p.fillRect(r.adjusted(-i, -i + 2, i + 1, i + 3), QColor(0, 0, 0, a))
         p.fillRect(r, QColor("white"))
         reader = self.reader
-        base = reader.fit_images.get(reader.page)
+        if reader.is_grid():
+            ink.paint_grid_paper(p, r.topLeft(), reader.page_size_pt(), reader.zoom, QRectF(ev.rect()))
+        base = reader.fit_images.get(reader.page) if not reader.is_grid() else None
         if base is not None:
             p.drawImage(r, base[0])
         hi = reader.hires
-        if hi is not None and hi["page"] == reader.page and hi.get("image") is not None:
+        if base is not None and hi is not None and hi["page"] == reader.page and hi.get("image") is not None:
             if hi["clip"] is None:
                 p.drawImage(r, hi["image"])
             else:
@@ -167,6 +172,9 @@ class PageCanvas(QWidget):
         if self._tool() == "hand":
             reader.zoom_fit_page()
 
+    def contextMenuEvent(self, ev) -> None:
+        self.reader.show_page_menu(ev.globalPos())
+
 
 def paint_ribbon(p: QPainter, r: QRectF) -> None:
     """紅色書籤緞帶（下端 V 形缺口）。"""
@@ -209,7 +217,7 @@ class RibbonOverlay(QWidget):
 class Drawer(QFrame):
     """左側皮革抽屜：目錄與書籤兩個分頁。"""
 
-    pageChosen = Signal(int)
+    pageChosen = Signal(str)  # page_key
 
     STYLE = """
         QTreeWidget, QListWidget { background: transparent; border: none; color: #F3E6CF; font-size: 10.5pt; }
@@ -281,7 +289,7 @@ class Drawer(QFrame):
             level, title, page = entry[0], entry[1], entry[2]
             index = page - 1 if page and page > 0 else -1
             item = QTreeWidgetItem([title, nums.label(index) if index >= 0 else ""])
-            item.setData(0, Qt.ItemDataRole.UserRole, index)
+            item.setData(0, Qt.ItemDataRole.UserRole, f"p{index}" if index >= 0 else None)
             item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             item.setToolTip(0, title)
             parents = parents[: max(0, level - 1)]
@@ -293,18 +301,18 @@ class Drawer(QFrame):
         self.toc.expandToDepth(0)
         self.show_tab(self._tab)
 
-    def set_bookmarks(self, marks: list[tuple[int, str]]) -> None:
+    def set_bookmarks(self, marks: list[tuple[str, str]]) -> None:
         self.marks.clear()
-        for index, title in marks:
+        for key, title in marks:
             it = QListWidgetItem(f"🔖  {title}")
-            it.setData(Qt.ItemDataRole.UserRole, index)
+            it.setData(Qt.ItemDataRole.UserRole, key)
             self.marks.addItem(it)
         self.show_tab(self._tab)
 
     def _activated(self, item: QTreeWidgetItem, _col: int = 0) -> None:
-        index = item.data(0, Qt.ItemDataRole.UserRole)
-        if index is not None and index >= 0:
-            self.pageChosen.emit(index)
+        key = item.data(0, Qt.ItemDataRole.UserRole)
+        if key:
+            self.pageChosen.emit(key)
 
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
@@ -342,6 +350,8 @@ class BottomBar(QWidget):
         self.label.setFont(skin.ui_font(10, bold=True))
         self.label.setMinimumWidth(150)
         self.label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.btn_grid = MetalButton("＋方格紙")
+        self.btn_grid.setToolTip("在這頁後面插入一張方格紙頁（Ctrl+Shift+G）")
         self.btn_out = MetalButton("－")
         self.btn_fit = MetalButton("適合頁面")
         self.btn_in = MetalButton("＋")
@@ -351,6 +361,8 @@ class BottomBar(QWidget):
         self.zoom_label.setMinimumWidth(48)
         lay.addWidget(self.slider, 1)
         lay.addWidget(self.label)
+        lay.addSpacing(10)
+        lay.addWidget(self.btn_grid)
         lay.addSpacing(10)
         for w in (self.btn_out, self.btn_fit, self.btn_in, self.zoom_label):
             lay.addWidget(w)
@@ -376,6 +388,8 @@ class ReaderWindow(QWidget):
         self.book: Book | None = None
         self.doc: dict | None = None
         self.nums: PageNumbers | None = None
+        self.pages: list[PageEntry] = []
+        self._index: dict[str, int] = {}
         self.page = 0
         self.zoom = 1.0                  # 放大檢視時：每 point 幾個邏輯像素
         self.mode = "curl"               # curl / canvas
@@ -437,7 +451,7 @@ class ReaderWindow(QWidget):
         self.views.addWidget(self.scroll)
         self.drawer = Drawer()
         self.drawer.hide()
-        self.drawer.pageChosen.connect(self.go_to)
+        self.drawer.pageChosen.connect(self.go_to_key)
         middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(0)
@@ -454,6 +468,7 @@ class ReaderWindow(QWidget):
         self.bottom.btn_in.clicked.connect(lambda: self.zoom_by(ZOOM_STEP))
         self.bottom.btn_out.clicked.connect(lambda: self.zoom_by(1 / ZOOM_STEP))
         self.bottom.btn_fit.clicked.connect(self.zoom_fit_page)
+        self.bottom.btn_grid.clicked.connect(self.insert_grid_page)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -484,6 +499,7 @@ class ReaderWindow(QWidget):
             ("T", lambda: self.pencil.set_tool("text")), ("N", self.new_sticky_at_cursor),
             ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+Shift+S", self.start_snip), ("Ctrl+Shift+N", self.toggle_all_notes),
+            ("Ctrl+Shift+G", self.insert_grid_page),
         ]
         for keys, fn in shortcuts:
             sc = QShortcut(QKeySequence(keys), self)
@@ -508,14 +524,15 @@ class ReaderWindow(QWidget):
         self.fit_images, self.hires, self.pending = {}, None, {}
         self.curl.clear()
         self.curl.forgetTextures()
-        self.page = _page_index(book.last_page_key, doc["page_count"])
+        self._load_pages()
+        self.page = self._index.get(book.last_page_key or "", 0)
         self.library.mark_opened(book.id)
         self.bar.set_title(book.title)
         self.drawer.set_toc(doc.get("toc") or [], self.nums)
         self._reload_bookmarks()
         s = self.bottom.slider
         s.blockSignals(True)
-        s.setRange(0, max(0, doc["page_count"] - 1))
+        s.setRange(0, max(0, self.page_count() - 1))
         s.setValue(self.page)
         s.blockSignals(False)
         if self.pencil.tool != "hand":
@@ -534,10 +551,10 @@ class ReaderWindow(QWidget):
 
     def close_book(self) -> None:
         if self.book is not None and self.doc is not None:
-            n = self.doc["page_count"]
+            n = self.page_count()
             zoomed = self.mode == "canvas" and self.curl_ok and self.zoom > self._fit_page_zoom() * 1.001
             rel = self.zoom / self._fit_width_zoom() if zoomed else 0.0
-            self.library.record_reading(self.book.id, f"p{self.page}", (self.page + 1) / n if n else 0,
+            self.library.record_reading(self.book.id, self.page_key(), (self.page + 1) / n if n else 0,
                                         zoom=rel)
             self.client.cancel(list(self.pending))
             self.client.close_doc(self.doc["doc"])
@@ -553,14 +570,58 @@ class ReaderWindow(QWidget):
             self.annot.deleteLater()
             self.annot = None
 
+    def _load_pages(self) -> None:
+        pages = self.library.pages(self.book.id) if self.book else []
+        if not pages and self.doc:  # 舊資料或匯入不完整：直接用 PDF 頁
+            pages = [PageEntry(f"p{i}", "pdf", i, float(i)) for i in range(self.doc["page_count"])]
+        self.pages = pages
+        self._index = {e.key: i for i, e in enumerate(pages)}
+
     def page_count(self) -> int:
-        return self.doc["page_count"] if self.doc else 0
+        return len(self.pages) if self.doc else 0
+
+    def page_key(self, page: int | None = None) -> str:
+        return self.pages[self.page if page is None else page].key
+
+    def index_of(self, key: str) -> int | None:
+        return self._index.get(key)
+
+    def is_grid(self, page: int | None = None) -> bool:
+        i = self.page if page is None else page
+        return bool(self.pages) and 0 <= i < len(self.pages) and self.pages[i].kind != "pdf"
+
+    def _pdf_before(self, page: int) -> int | None:
+        """page 那一頁（含）往前最近的原書頁的 PDF 頁序；方格紙頁的大小與頁碼跟著它。"""
+        for i in range(min(page, len(self.pages) - 1), -1, -1):
+            if self.pages[i].kind == "pdf":
+                return self.pages[i].source_page
+        for e in self.pages:
+            if e.kind == "pdf":
+                return e.source_page
+        return None
 
     def page_size_pt(self, page: int | None = None) -> tuple[float, float]:
-        if not self.doc:
+        if not self.doc or not self.pages:
             return (595.0, 842.0)
-        w, h = self.doc["sizes"][self.page if page is None else page]
+        src = self._pdf_before(self.page if page is None else page)
+        if src is None:
+            return (595.0, 842.0)
+        w, h = self.doc["sizes"][src]
         return float(w), float(h)
+
+    def page_title(self, page: int | None = None) -> str:
+        """介面上顯示的頁名：「第 237 頁」或「方格紙（第 237 頁後）」。"""
+        i = self.page if page is None else page
+        if not self.nums or not self.pages:
+            return ""
+        src = self._pdf_before(i)
+        label = self.nums.label(src) if src is not None else "?"
+        return f"方格紙（第 {label} 頁後）" if self.is_grid(i) else f"第 {label} 頁"
+
+    def go_to_key(self, key: str) -> None:
+        i = self.index_of(key)
+        if i is not None:
+            self.go_to(i)
 
     # ---- 縮放 -----------------------------------------------------------
     def _view_size(self) -> QSize:
@@ -670,7 +731,9 @@ class ReaderWindow(QWidget):
         if not self.doc or self.page + 1 >= self.page_count():
             self._next_unavailable()
             return
-        if self.mode == "curl" and self.page + 1 in self.fit_images and not self.curl.isAnimating():
+        # 捲頁動畫要「目前頁」與「下一頁」兩張圖都在；還在渲染時就直接跳頁，不要讓按鍵沒反應
+        ready = self.page in self.fit_images and self.page + 1 in self.fit_images
+        if self.mode == "curl" and ready and not self.curl.isAnimating():
             self.ribbon.hide()
             self.curl.turnForward()
             self._relayout_cards()
@@ -683,7 +746,7 @@ class ReaderWindow(QWidget):
         if not self.doc or self.page == 0 or self.curl.isAnimating():
             return
         prev = self.page - 1
-        if self.mode == "curl" and prev in self.fit_images:
+        if self.mode == "curl" and prev in self.fit_images and self.page in self.fit_images:
             self.ribbon.hide()
             img, sc = self.fit_images[prev]
             img = self.annot.composite(prev, img, sc) if self.annot else img
@@ -743,15 +806,18 @@ class ReaderWindow(QWidget):
                 continue
             if p in in_flight:
                 continue
-            fut = self.client.render(self.doc["doc"], p, scale, priority=abs(p - self.page))
+            if self.is_grid(p):  # 方格紙頁：主行程直接畫，很快
+                self.fit_images[p] = (ink.grid_image(self.page_size_pt(p), scale), scale)
+                continue
+            fut = self.client.render(self.doc["doc"], self.pages[p].source_page, scale, priority=abs(p - self.page))
             self.pending[fut.req_id] = ("fit", p, scale)
         # 快取只留目前頁附近
         for p in sorted(self.fit_images, key=lambda q: -abs(q - self.page))[: max(0, len(self.fit_images) - FIT_CACHE)]:
             del self.fit_images[p]
 
     def _request_hires(self) -> None:
-        if not self.doc or self.mode != "canvas":
-            return
+        if not self.doc or self.mode != "canvas" or self.is_grid():
+            return  # 方格紙頁在 PageCanvas 直接用向量畫，放大也清楚
         dpr = self.devicePixelRatioF()
         scale = self.zoom * dpr
         w, h = self.page_size_pt()
@@ -779,7 +845,7 @@ class ReaderWindow(QWidget):
             if info[0] == "hires":
                 self.client.cancel([rid])
                 self.pending.pop(rid, None)
-        fut = self.client.render(self.doc["doc"], self.page, scale, clip=clip, priority=-1)
+        fut = self.client.render(self.doc["doc"], self.pages[self.page].source_page, scale, clip=clip, priority=-1)
         self.pending[fut.req_id] = ("hires", self.page, scale, clip)
 
     def _on_rendered(self, req_id: int, image: QImage) -> None:
@@ -824,7 +890,7 @@ class ReaderWindow(QWidget):
 
     def _curl_key(self, page: int, scale: float) -> tuple:
         """捲頁貼圖快取的 key：劃記改了（revision 變了）就要重新上傳。"""
-        return (page, scale, self.annot.revision(page) if self.annot else 0)
+        return (self.page_key(page), scale, self.annot.revision(page) if self.annot else 0)
 
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
@@ -852,11 +918,11 @@ class ReaderWindow(QWidget):
     def _update_labels(self) -> None:
         if not self.doc or not self.nums:
             return
-        label = self.nums.label(self.page)
+        title = self.page_title()
         n = self.page_count()
-        self.btn_page.setText(f"第 {label} 頁 ▾")
+        self.btn_page.setText(f"{title} ▾")
         self.btn_page.updateGeometry()
-        self.bottom.label.setText(f"第 {label} 頁　{self.page + 1} / {n}")
+        self.bottom.label.setText(f"{title}　{self.page + 1} / {n}")
         s = self.bottom.slider
         s.blockSignals(True)
         s.setValue(self.page)
@@ -873,7 +939,7 @@ class ReaderWindow(QWidget):
             from PySide6.QtGui import QCursor
             from PySide6.QtWidgets import QToolTip
 
-            QToolTip.showText(QCursor.pos(), f"第 {self.nums.label(value)} 頁", self.bottom.slider)
+            QToolTip.showText(QCursor.pos(), self.page_title(value), self.bottom.slider)
 
     def ask_go_to(self) -> None:
         if not self.nums:
@@ -881,7 +947,7 @@ class ReaderWindow(QWidget):
         text, ok = QInputDialog.getText(
             self, "跳到第幾頁",
             "輸入課本上印的頁碼（例如 237、xii），或 #37 表示檔案的第 37 頁：",
-            text=self.nums.label(self.page))
+            text=self.nums.label(self._pdf_before(self.page) or 0))
         if not ok:
             return
         index = self.nums.resolve(text)
@@ -889,15 +955,15 @@ class ReaderWindow(QWidget):
             show_toast(self, f"找不到第「{text.strip()}」頁" + ("" if self.nums.real else
                                                            "（可在書櫃右鍵「設定印刷頁碼」校正）"), 3500)
             return
-        self.go_to(index)
+        self.go_to_key(f"p{index}")
 
     def is_bookmarked(self) -> bool:
-        return f"p{self.page}" in self.bookmarked
+        return bool(self.pages) and self.page_key() in self.bookmarked
 
     def toggle_bookmark(self) -> None:
         if not self.book or not self.nums:
             return
-        on = self.library.toggle_bookmark(self.book.id, f"p{self.page}", f"第 {self.nums.label(self.page)} 頁")
+        on = self.library.toggle_bookmark(self.book.id, self.page_key(), self.page_title())
         self._reload_bookmarks()
         self._update_labels()
         self._update_ribbon()
@@ -907,8 +973,7 @@ class ReaderWindow(QWidget):
     def _reload_bookmarks(self) -> None:
         marks = self.library.bookmarks(self.book.id) if self.book else []
         self.bookmarked = {k for k, _ in marks}
-        entries = [(_page_index(k, self.page_count()), t) for k, t in marks]
-        self.drawer.set_bookmarks(entries)
+        self.drawer.set_bookmarks([(k, t) for k, t in marks if k in self._index])
 
     def _update_ribbon(self) -> None:
         show = (self.mode == "curl" and self.doc is not None and self.is_bookmarked()
@@ -968,6 +1033,9 @@ class ReaderWindow(QWidget):
                 else:
                     self.annot.click_tab(tab)
                 return True
+        if obj is self.curl and t == QEvent.Type.ContextMenu:
+            self.show_page_menu(ev.globalPos())
+            return True
         if t == QEvent.Type.Wheel:
             mods = ev.modifiers()
             if mods & Qt.KeyboardModifier.ControlModifier:
@@ -1005,6 +1073,67 @@ class ReaderWindow(QWidget):
         if t == QEvent.Type.Resize and obj is self.scroll.viewport() and self.mode == "canvas":
             self._resize_canvas()
         return super().eventFilter(obj, ev)
+
+    # ---- 插入方格紙頁（M3）-------------------------------------------------------
+    def insert_grid_page(self) -> None:
+        """在目前頁後面插入一張方格紙，並翻過去。"""
+        if not self.book or not self.pages or self.curl.isAnimating():
+            return
+        entry = self.library.insert_page(self.book.id, self.page_key(), "grid")
+        self._pages_changed()
+        self.go_to(self._index[entry.key])
+        show_toast(self, "已插入方格紙頁（右鍵頁面可刪除）", 1800)
+
+    def delete_grid_page(self) -> None:
+        if not self.book or not self.is_grid():
+            return
+        key = self.page_key()
+        strokes, notes = self.annot.page_data(self.page) if self.annot else ([], [])
+        if strokes or notes:
+            answer = QMessageBox.question(
+                self, "刪除方格紙頁", f"這張方格紙上有 {len(strokes)} 筆筆跡、{len(notes)} 則文字，刪除後無法復原。確定刪除？")
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        try:
+            self.library.delete_page(self.book.id, key)
+        except LibraryError as exc:
+            show_toast(self, str(exc), 2500)
+            return
+        target = max(0, self.page - 1)
+        self._pages_changed()
+        self.go_to(min(target, self.page_count() - 1))
+        show_toast(self, "已刪除方格紙頁", 1500)
+
+    def _pages_changed(self) -> None:
+        """頁面增刪後：頁序全部重排，依頁序的快取一律作廢。"""
+        self.client.cancel([rid for rid, info in self.pending.items() if info[0] != "snip"])
+        self.pending = {rid: info for rid, info in self.pending.items() if info[0] == "snip"}
+        current = self.page_key() if self.pages else None
+        self._load_pages()
+        self.fit_images, self.hires = {}, None
+        self.curl.forgetTextures()
+        if self.annot is not None:
+            self.annot.reset_cache()
+        self.page = self._index.get(current, 0) if current else 0
+        s = self.bottom.slider
+        s.blockSignals(True)
+        s.setRange(0, max(0, self.page_count() - 1))
+        s.blockSignals(False)
+        self._reload_bookmarks()
+
+    def show_page_menu(self, global_pos) -> None:
+        if not self.doc:
+            return
+        menu = QMenu(self)
+        menu.addAction("在這頁後插入方格紙", self.insert_grid_page)
+        if self.is_grid():
+            menu.addAction("刪除這張方格紙", self.delete_grid_page)
+        menu.addSeparator()
+        menu.addAction("移除書籤" if self.is_bookmarked() else "加入書籤", self.toggle_bookmark)
+        menu.addAction("截圖（Ctrl+Shift+S）", self.start_snip)
+        if self.annot is not None:
+            menu.addAction("展開／收起這頁的便利貼", self.toggle_all_notes)
+        menu.exec(global_pos)
 
     # ---- 劃記（M3）--------------------------------------------------------------
     def view_geometry(self) -> tuple[QPointF, float] | None:
@@ -1066,8 +1195,8 @@ class ReaderWindow(QWidget):
 
     def _reveal_change(self, page_key: str) -> None:
         """復原的動作在別頁時跳過去，讓使用者看到發生了什麼。"""
-        page = _page_index(page_key, self.page_count())
-        if page != self.page:
+        page = self.index_of(page_key)
+        if page is not None and page != self.page:
             self.go_to(page)
 
     def new_sticky_at_cursor(self) -> None:
@@ -1118,7 +1247,10 @@ class ReaderWindow(QWidget):
         area = (x1 - x0) * (y1 - y0)
         if area * scale * scale > SNIP_MAX_PIXELS:
             scale = (SNIP_MAX_PIXELS / area) ** 0.5
-        fut = self.client.render(self.doc["doc"], self.page, scale, clip=clip, priority=-2)
+        if self.is_grid():
+            self._finish_snip(("snip", self.page, scale, clip), ink.grid_image(self.page_size_pt(), scale, clip))
+            return
+        fut = self.client.render(self.doc["doc"], self.pages[self.page].source_page, scale, clip=clip, priority=-2)
         self.pending[fut.req_id] = ("snip", self.page, scale, clip)
 
     def _finish_snip(self, info: tuple, image: QImage) -> None:
@@ -1131,8 +1263,3 @@ class ReaderWindow(QWidget):
 
 
 
-
-def _page_index(page_key: str | None, count: int) -> int:
-    if page_key and page_key.startswith("p") and page_key[1:].isdigit():
-        return max(0, min(int(page_key[1:]), max(0, count - 1)))
-    return 0

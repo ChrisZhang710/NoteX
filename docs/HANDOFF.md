@@ -1,6 +1,6 @@
 # 交接說明（接手的 Claude 先讀這份）
 
-最後更新：2026-12-18，M3 大部分完成時。
+最後更新：2026-12-18，M3 完成時。
 
 ## 這是什麼
 NoteX：Windows 原生的擬物化電子教科書閱讀器，給讀工程的學生用。
@@ -45,23 +45,19 @@ cd C:\Users\0710r\Desktop\NoteX
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 74 項（`pytest`），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（M2 時打包）。
+- 測試 79 項（`pytest`），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（M2 時打包）。
 
-- **M3 劃記大部分完成**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
-  （ui/notes.py、ui/annotate.py、ui/ink.py）、一鍵截圖（ui/snip.py）、自動存檔與復原重做（core/annotations.py，schema v3）。
-  截圖：`spikes\annotate_preview.py`。
+- **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
+  （ui/notes.py、ui/annotate.py、ui/ink.py）、一鍵截圖（ui/snip.py）、自動存檔與復原重做（core/annotations.py，schema v3）、
+  插入方格紙頁（Library.insert_page／delete_page；閱讀器 self.pages 是閱讀順序）。截圖：`spikes\annotate_preview.py`。
 
-## 下一步：M3 收尾 → M4 計算紙
-1. **插入方格紙頁**（M3 最後一項，也是最大的重構）：
-   - pages 資料表已有 kind（pdf / grid）與 ord；Library.page_keys() 回傳閱讀順序。
-   - 閱讀器目前把「頁序」當 PDF 頁碼（self.page、fit_images 的 key、劃記的 page_key = f"p{頁序}"）。
-     要改成：閱讀器的 self.page 是「閱讀順序的索引」，另有 self.keys[i] = page_key，PDF 頁才去 RenderClient 渲染，
-     grid 頁在主行程用 QPainter 畫方格（不用 PyMuPDF，符合 D2）。劃記的 page_key 已經是字串，不用改資料。
-   - 新增 grid 頁的 key 建議 `g<uuid8>`，ord 用前後兩頁的中間值（REAL）避免重排。
-   - 先寫測試：插入、刪除、翻頁經過 grid 頁、印刷頁碼跳頁不受影響、書籤指到 grid 頁。
-2. **M4 計算紙**：右側可拖寬度的面板，用 mathx/kernel（M0 已驗證的 KernelClient）跑 SymPy，結果用 latex.py 排版；
-   每格記住「在哪一頁算的」（UI_SPEC「計算紙」）。
-3. 已知小問題：便利貼同側太多時還沒有疊成「+3」；文字方塊不能拖曳移動（要移動只能刪掉重寫）。
+## 下一步：M4 計算紙
+1. 右側可拖寬度的面板（QSplitter），黃色橫線便條紙外觀（UI_SPEC「計算紙」）。一格 = 一段 Python／SymPy 程式碼＋輸出。
+2. 用 mathx/kernel.py 的 KernelClient（M0 已驗證：子行程、可中斷、SymPy 結果回傳 LaTeX）。輸出是 SymPy 物件時用
+   mathx/latex.py 排版；matplotlib 圖用 PNG 顯示。
+3. 每格記住「在哪一頁算的」（cells 資料表：book_id、page_key、ord、source、output）；點格子左邊的頁碼標籤跳回那頁。
+4. 「把結果貼回書頁」：把輸出的 LaTeX 變成目前頁的文字方塊（Annotator.new_note 的程式路徑可重用）。
+5. 已知小問題（M3 留下的）：便利貼同側太多時還沒有疊成「+3」；文字方塊不能拖曳移動。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。

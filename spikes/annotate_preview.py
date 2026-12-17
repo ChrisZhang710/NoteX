@@ -1,7 +1,7 @@
 """劃記預覽：鋼筆、螢光筆、LaTeX 文字方塊、便利貼（收合、停留展開、釘選）、捲頁合成、截圖。
 
 用法：.venv\\Scripts\\python spikes\\annotate_preview.py
-輸出：spikes/out/annot_*.png（含 annot_snip.png = 截圖功能複製到剪貼簿的那張）。
+輸出：spikes/out/annot_*.png（含 annot_snip.png = 截圖功能複製到剪貼簿的那張、annot_grid_*.png = 插入的方格紙頁）。
 """
 
 from __future__ import annotations
@@ -70,6 +70,16 @@ def main() -> None:
                                       color=ink.NOTE_COLORS[2], pinned=True)))
         a.undo.push(SaveNote(Note.new(k, "sticky", 300, 115, "為什麼 Re(s) > α？", color=ink.NOTE_COLORS[1])))
 
+    def grid_content():
+        a = r.annot
+        k = r.page_key()
+        a.undo.push(SaveNote(Note.new(k, "textbox", 60, 80,
+                                      "例題 1.3 解：\n$s^2Y - 1 + 4Y = \\frac{1}{s^2+1}$\n"
+                                      "$Y = \\frac{1}{s^2+4} + \\frac{1}{(s^2+1)(s^2+4)}$",
+                                      color=ink.PEN_COLORS[0], w=420, font_pt=13)))
+        a.undo.push(AddStroke(Stroke.new(k, "pen", ink.PEN_COLORS[2], ink.PEN_WIDTH,
+                                         [(60, 200), (120, 205), (200, 202), (300, 206)])))
+
     def hover_first():
         a = r.annot
         n = next(n for n in a.store.notes(f"p{r.page}") if n.body.startswith("例題"))
@@ -93,6 +103,12 @@ def main() -> None:
         (10, lambda: r.zoom_fit_page()),
         (10, snip),
         (1500, lambda: r.last_snip and r.last_snip.save(str(OUT / "annot_snip.png"))),
+        (10, lambda: r.pencil.set_tool("hand")),
+        (10, r.insert_grid_page),                  # 在第 3 頁後插入方格紙，寫一段計算
+        (300, grid_content),
+        (900, lambda: shot("grid_curl")),
+        (10, lambda: r.pencil.set_tool("pen")),
+        (900, lambda: shot("grid_canvas")),
         (200, lambda: (r.close_book(), client.shutdown(), lib.close(), app.quit())),
     ]
 

@@ -99,6 +99,9 @@ NoteX.exe（主行程，Qt 主執行緒）
 - 介面顯示的百分比：100% = 實際大小（96 DPI），即 zoom × 72 / 96。
 - 劃記一律存 PDF point（頁面左上為原點）。ink.py 的函式收 origin（頁面左上角像素位置）與 zoom（每 point 幾像素），
   同一套畫在 PageCanvas（螢幕）、捲頁合成圖（zoom = 貼圖的 scale）、截圖（zoom = 截圖 scale、origin 為負的 clip 左上）。
+- 閱讀器的 self.page 是「閱讀順序」的索引（self.pages = Library.pages()），不是 PDF 頁序。
+  原書頁 page_key = 'p<PDF 頁序>'、插入的方格紙頁 = 'g<uuid>'；劃記、書籤、last_page_key 都存 page_key，
+  所以插入或刪除頁面不必改任何資料。依索引的快取（fit_images、合成圖）在 _pages_changed() 一律作廢。
 - ReaderWindow.view_geometry() 給出頁面在 self.views 上的 origin 與 zoom（捲頁或放大檢視都適用），便利貼卡片與截圖都靠它換算。
 
 ## 測試

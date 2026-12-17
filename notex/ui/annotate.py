@@ -65,9 +65,13 @@ class Annotator(QObject):
         self.pinned_cards.clear()
 
     # ---- 資料 -----------------------------------------------------------
-    @staticmethod
-    def key(page: int) -> str:
-        return f"p{page}"
+    def key(self, page: int) -> str:
+        """閱讀順序的索引 → page_key（原書頁 'p<頁序>'、方格紙頁 'g<uuid>'）。"""
+        return self.reader.page_key(page)
+
+    def reset_cache(self) -> None:
+        """頁面增刪後頁序會變：依頁序存的合成圖作廢。"""
+        self._composites.clear()
 
     def page_data(self, page: int) -> tuple[list[Stroke], list[Note]]:
         k = self.key(page)
@@ -82,7 +86,9 @@ class Annotator(QObject):
         return self.store.revision(self.key(page))
 
     def _changed(self, page_key: str) -> None:
-        page = int(page_key[1:]) if page_key[1:].isdigit() else -1
+        page = self.reader.index_of(page_key)
+        if page is None:
+            page = -1
         self._composites.pop(page, None)
         self.reader.annotations_changed(page)
 

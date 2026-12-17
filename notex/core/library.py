@@ -27,7 +27,7 @@ from pathlib import Path
 
 from ..paths import default_library_dir
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 SUPPORTED_SUFFIXES = (".pdf", ".epub")
 DEFAULT_SHELF = "我的書櫃"
 
@@ -63,6 +63,23 @@ CREATE TABLE pages(
     PRIMARY KEY(book_id, page_key)
 );
 CREATE INDEX pages_order ON pages(book_id, ord);
+"""
+
+# v4（M4）：計算紙的儲存格。page_key = 建立時正在看的那一頁（點格子旁的頁碼可跳回去）。
+_SCHEMA_V4 = """
+CREATE TABLE cells(
+    id         TEXT PRIMARY KEY,
+    book_id    TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page_key   TEXT NOT NULL DEFAULT '',
+    ord        REAL NOT NULL,            -- 在計算紙上的順序
+    kind       TEXT NOT NULL,            -- python / latex（純筆記：文字＋公式）
+    source     TEXT NOT NULL DEFAULT '',
+    output     TEXT NOT NULL DEFAULT '', -- 上次執行結果（JSON，格式同 mathx.kernel.ExecResult.outputs）
+    status     TEXT NOT NULL DEFAULT '', -- ok / error / aborted / timeout，空字串 = 沒執行過
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX cells_order ON cells(book_id, ord);
 """
 
 # v2（M2）：書籤
@@ -120,6 +137,14 @@ class DuplicateBookError(LibraryError):
     def __init__(self, book: "Book"):
         super().__init__(f"「{book.title}」已經在書櫃裡")
         self.book = book
+
+
+@dataclass(frozen=True)
+class PageEntry:
+    key: str                  # 'p<原書頁序>' 或插入頁的 'g<uuid>'
+    kind: str                 # pdf / grid / blank
+    source_page: int | None   # kind=pdf 時是原檔第幾頁（0 起算）
+    ord: float
 
 
 @dataclass
@@ -193,6 +218,8 @@ class Library:
                 self._db.executescript("BEGIN;" + _SCHEMA_V2 + "PRAGMA user_version=2; COMMIT;")
             if version < 3:
                 self._db.executescript("BEGIN;" + _SCHEMA_V3 + "PRAGMA user_version=3; COMMIT;")
+            if version < 4:
+                self._db.executescript("BEGIN;" + _SCHEMA_V4 + "PRAGMA user_version=4; COMMIT;")
             # 之後：if version < 3: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
 
     # ---- 查詢 -----------------------------------------------------------
@@ -239,6 +266,42 @@ class Library:
         with self._lock:
             rows = self._db.execute("SELECT page_key FROM pages WHERE book_id=? ORDER BY ord", (book_id,)).fetchall()
         return [r[0] for r in rows]
+
+    def pages(self, book_id: str) -> list[PageEntry]:
+        """閱讀順序的全部頁面（原書頁＋插入的方格紙頁）。"""
+        with self._lock:
+            rows = self._db.execute("SELECT page_key, kind, source_page, ord FROM pages WHERE book_id=? ORDER BY ord",
+                                    (book_id,)).fetchall()
+        return [PageEntry(r[0], r[1], r[2], r[3]) for r in rows]
+
+    def insert_page(self, book_id: str, after_key: str, kind: str = "grid") -> PageEntry:
+        """在 after_key 那頁後面插入一張方格紙頁（ord 取前後兩頁的中間值，不必重排）。"""
+        if kind not in ("grid", "blank"):
+            raise ValueError(kind)
+        with self._lock:
+            row = self._db.execute("SELECT ord FROM pages WHERE book_id=? AND page_key=?",
+                                   (book_id, after_key)).fetchone()
+            if row is None:
+                raise LibraryError(f"找不到頁面 {after_key}")
+            nxt = self._db.execute("SELECT MIN(ord) FROM pages WHERE book_id=? AND ord>?",
+                                   (book_id, row[0])).fetchone()[0]
+            ord_ = (row[0] + nxt) / 2 if nxt is not None else row[0] + 1
+            key = "g" + uuid.uuid4().hex[:10]
+            self._db.execute("INSERT INTO pages(book_id, page_key, ord, kind, source_page) VALUES (?,?,?,?,NULL)",
+                             (book_id, key, ord_, kind))
+        return PageEntry(key, kind, None, ord_)
+
+    def delete_page(self, book_id: str, page_key: str) -> None:
+        """刪除插入的頁（連同上面的劃記、便利貼、書籤）。原書頁不能刪。"""
+        with self._lock:
+            row = self._db.execute("SELECT kind FROM pages WHERE book_id=? AND page_key=?",
+                                   (book_id, page_key)).fetchone()
+            if row is None:
+                return
+            if row[0] == "pdf":
+                raise LibraryError("原書的頁面不能刪除")
+            for table in ("pages", "strokes", "notes", "bookmarks"):
+                self._db.execute(f"DELETE FROM {table} WHERE book_id=? AND page_key=?", (book_id, page_key))
 
     # ---- 匯入 -----------------------------------------------------------
     def add_file(self, src: Path | str, shelf: str = DEFAULT_SHELF) -> Book:

@@ -30,6 +30,59 @@ TAB_MAX_W = 128
 TAB_OUT = 10            # 標籤突出頁緣多少像素
 
 
+GRID_PAPER = "#EEF6E8"
+GRID_MINOR = "#C4E0BA"
+GRID_MAJOR = "#93C487"
+GRID_STEP_PT = 72 / 25.4 * 5  # 5 mm 一格
+
+
+# ---- 方格紙頁 -------------------------------------------------------------------
+def paint_grid_paper(p: QPainter, origin: QPointF, size_pt: tuple[float, float], zoom: float,
+                     clip: QRectF | None = None) -> None:
+    """淡綠工程方格紙：5 mm 細線、每 5 格一條粗線。origin、zoom 的意義同其他函式。
+
+    clip（畫布像素）：只畫這個範圍內的線（放大很多倍時整頁的線很多）。
+    """
+    w, h = size_pt[0] * zoom, size_pt[1] * zoom
+    page = QRectF(origin.x(), origin.y(), w, h)
+    area = page.intersected(clip) if clip is not None else page
+    p.save()
+    p.fillRect(area, QColor(GRID_PAPER))
+    step = GRID_STEP_PT * zoom
+    minor = QPen(QColor(GRID_MINOR), max(1.0, 0.25 * zoom))
+    major = QPen(QColor(GRID_MAJOR), max(1.0, 0.5 * zoom))
+    minor.setCosmetic(False)
+    i0 = max(0, int((area.left() - origin.x()) / step))
+    i1 = int((area.right() - origin.x()) / step) + 1
+    for i in range(i0, i1 + 1):
+        x = origin.x() + i * step
+        if x > page.right():
+            break
+        p.setPen(major if i % 5 == 0 else minor)
+        p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
+    j0 = max(0, int((area.top() - origin.y()) / step))
+    j1 = int((area.bottom() - origin.y()) / step) + 1
+    for j in range(j0, j1 + 1):
+        y = origin.y() + j * step
+        if y > page.bottom():
+            break
+        p.setPen(major if j % 5 == 0 else minor)
+        p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
+    p.restore()
+
+
+def grid_image(size_pt: tuple[float, float], scale: float,
+               clip: tuple[float, float, float, float] | None = None) -> QImage:
+    """方格紙頁的點陣圖（捲頁貼圖、截圖用）。clip 是 PDF point 範圍，同 RenderClient.render。"""
+    x0, y0, x1, y1 = clip if clip else (0.0, 0.0, *size_pt)
+    img = QImage(max(1, round((x1 - x0) * scale)), max(1, round((y1 - y0) * scale)), QImage.Format.Format_RGB32)
+    img.fill(QColor("white"))
+    p = QPainter(img)
+    paint_grid_paper(p, QPointF(-x0 * scale, -y0 * scale), size_pt, scale)
+    p.end()
+    return img
+
+
 # ---- 筆跡 ---------------------------------------------------------------------
 def stroke_path(points, origin: QPointF, zoom: float) -> QPainterPath:
     """用中點二次曲線把點連成平滑路徑（滑鼠取樣不均時看起來比較像手寫）。"""
