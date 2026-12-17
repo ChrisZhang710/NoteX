@@ -245,3 +245,20 @@ def test_double_click_tab_edits_without_pinning(reader, monkeypatch):
     assert not annot.store.notes(f"p{reader.page}")[0].pinned
     annot.click_tab(note)          # 真的單擊：延遲後釘選
     assert wait_until(lambda: annot.store.notes(f"p{reader.page}")[0].pinned, 3)
+
+
+def test_sticky_tab_keeps_its_color():
+    """標籤的底色就是便利貼的顏色（曾經被沒清掉的筆刷塗暗）。"""
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from notex.ui import ink
+
+    img = QImage(400, 400, QImage.Format.Format_RGB32)
+    img.fill(QColor("white"))
+    note = Note.new("p0", "sticky", 100, 200, "標題", color="#FFE680")
+    p = QPainter(img)
+    ink.paint_sticky_tabs(p, [note], QPointF(0, 0), 400, 400, 1.0, out=0)
+    p.end()
+    (_, r), = ink.sticky_tabs([note], 400, 400, 1.0, out=0)
+    c = img.pixelColor(int(r.right()) - 3, int(r.center().y()))
+    assert abs(c.red() - 0xFF) < 12 and abs(c.green() - 0xE6) < 14 and abs(c.blue() - 0x80) < 20

@@ -22,6 +22,7 @@ from .render.client import RenderClient
 from .ui.page_curl import default_surface_format
 from .ui.reader import ReaderWindow
 from .ui.shelf import ShelfWindow
+from .ui.theme import apply_theme
 
 OPEN_ANIM_MS = 420
 
@@ -129,6 +130,7 @@ def run(argv: list[str]) -> int:
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
+    apply_theme(app)
     win = MainWindow()
     win.show()
     files = [a for a in argv[1:] if Path(a).suffix.lower() in (".pdf", ".epub") and Path(a).is_file()]

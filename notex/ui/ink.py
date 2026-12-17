@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, QPen)
 
 from ..core.annotations import Note, Stroke
 from ..mathx.latex import LatexError, render_latex, split_text_math
@@ -344,7 +344,11 @@ def paint_sticky_tabs(p: QPainter, notes: list[Note], origin: QPointF, page_w_pt
         color = QColor(n.color)
         if hovered == n.id:
             color = color.lighter(108)
-        p.fillPath(path, color)
+        face = QLinearGradient(r.topLeft(), r.bottomLeft())
+        face.setColorAt(0, color.lighter(106))
+        face.setColorAt(1, color.darker(106))
+        p.fillPath(path, face)
+        p.setBrush(Qt.BrushStyle.NoBrush)  # 上面畫圓點用的深色筆刷還在，不清掉會把整個標籤塗髒
         p.setPen(QPen(color.darker(135), 0.8 * scale))
         p.drawPath(path)
         if n.pinned:

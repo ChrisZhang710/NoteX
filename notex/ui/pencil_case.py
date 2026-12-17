@@ -1,7 +1,7 @@
 """鉛筆盒：閱讀器左側的直立工具盤，工具畫成實物（UI_SPEC「鉛筆盒」）。
 
 由上到下：手形、鋼筆、螢光筆、橡皮擦、文字、便利貼、截圖（剪刀，按了是動作不是工具）。
-選中的工具往右抽出 12 px。下方是目前工具的顏色圓點（鋼筆／螢光筆／文字）。
+每樣工具躺在一道凹槽裡，選中的往右抽出 12 px、凹槽亮起來。下方是目前工具的顏色圓點（鋼筆／螢光筆／文字）。
 快捷鍵在 ReaderWindow 註冊（V P H E T N、Ctrl+Shift+S）。
 """
 
@@ -120,22 +120,48 @@ class PencilCase(QWidget):
         for i, (name, _) in enumerate(TOOLS):
             r = self._slot_rect(i)
             dx = PULL if name == self.tool else (4 if name == self._hover else 0)
+            self._groove(p, QRectF(-8, r.top() + 5, WIDTH - 1, SLOT_H - 10), name == self.tool, name == self._hover)
             p.save()
             p.translate(dx - 6, r.center().y())
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 70))  # 物件陰影
-            p.drawRoundedRect(QRectF(4, -9 + 4, WIDTH - 18, 18), 6, 6)
+            for k in range(3):  # 物件在凹槽裡的柔和陰影
+                p.setBrush(QColor(0, 0, 0, 34))
+                p.drawRoundedRect(QRectF(4 - k, -7 + k, WIDTH - 20 + 2 * k, 18), 7, 7)
             getattr(self, f"_draw_{name}")(p)
             p.restore()
         # 顏色圓點
         for c, center in zip(self._palette(), self._dot_centers(), strict=False):
-            p.setPen(QPen(QColor(0, 0, 0, 140), 1))
+            p.setPen(QPen(QColor(0, 0, 0, 150), 1))
             p.setBrush(QColor(c))
             p.drawEllipse(center, DOT_R, DOT_R)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(255, 255, 255, 80))  # 像一滴顏料的反光
+            p.drawEllipse(center + QPointF(-2.2, -2.8), 2.8, 2.0)
             if c == self.color():
                 p.setPen(QPen(QColor("white"), 2))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawEllipse(center, DOT_R + 3, DOT_R + 3)
+
+    @staticmethod
+    def _groove(p: QPainter, r: QRectF, selected: bool, hovered: bool) -> None:
+        """絨布上壓出來的凹槽：上緣內陰影、下緣一條反光；選中時透出暖光。"""
+        path = QPainterPath()
+        path.addRoundedRect(r, 11, 11)
+        g = QLinearGradient(r.topLeft(), r.bottomLeft())
+        g.setColorAt(0, QColor(0, 0, 0, 120))
+        g.setColorAt(0.35, QColor(0, 0, 0, 55))
+        g.setColorAt(1, QColor(0, 0, 0, 25))
+        p.fillPath(path, g)
+        if selected or hovered:
+            glow = QLinearGradient(r.topLeft(), r.topRight())
+            glow.setColorAt(0, QColor(255, 225, 150, 0))
+            glow.setColorAt(1, QColor(255, 225, 150, 95 if selected else 35))
+            p.fillPath(path, glow)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(255, 255, 255, 38), 1))
+        p.drawPath(path.translated(0, 1))
+        p.setPen(QPen(QColor(0, 0, 0, 110), 1))
+        p.drawPath(path)
 
     # 每個工具畫在 (0, -12)~(60, 12) 左右的範圍，筆尖朝右
     @staticmethod

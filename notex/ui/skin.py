@@ -24,7 +24,7 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QImage, QLinearGradient, QPain
 
 from ..paths import local_app_dir
 
-SKIN_VERSION = 1
+SKIN_VERSION = 3
 
 # 色票（與 UI_SPEC.md 一致）
 WOOD_DARK = (0x4A, 0x2E, 0x17)
@@ -83,17 +83,24 @@ def _mix(c0, c1, t: np.ndarray) -> np.ndarray:
 
 
 # ---- 材質 -------------------------------------------------------------------
-def _gen_wood(h: int, w: int, seed: int, dark, light) -> np.ndarray:
+def _gen_wood(h: int, w: int, seed: int, dark, light, rings: float = 5.0) -> np.ndarray:
+    """順著 x 方向的木紋：年輪（寬色帶）＋細纖維（很長很細的條紋）＋導管（短短的深色小線）。"""
     rng = np.random.default_rng(seed)
-    y = np.arange(h)[:, None] / h
-    warp = _fbm(h, w, 3, 2, 3, rng)                   # 低頻扭曲：讓年輪彎曲
-    streak = _fbm(h, w, 48, 3, 4, rng)                 # 橫向長條纖維
-    rings = 0.5 + 0.5 * np.sin(2 * np.pi * (y * 7 + warp * 1.3))
-    t = 0.5 * rings ** 1.6 + 0.5 * streak
-    fiber = rng.normal(0, 0.035, (h, w))               # 細纖維
-    knots = _fbm(h, w, 2, 2, 2, rng)                   # 大範圍明暗不均
-    t = np.clip(t * (0.8 + 0.4 * knots) + fiber, 0, 1)
-    return _mix(dark, light, t)
+    wave = (_fbm(h, w, 2, 2, 3, rng) - 0.5) * h * 0.22            # 年輪的起伏，同一條紋上下彎
+    rows = (np.arange(h)[:, None] + wave) % h
+    cols = np.broadcast_to(np.arange(w), (h, w))
+
+    def along(noise: np.ndarray) -> np.ndarray:                   # 讓紋理跟著年輪彎，上下仍可無縫拼貼
+        return noise[rows.astype(int) % h, cols]
+
+    phase = rows / h * rings + 0.8 * along(_fbm(h, w, 6, 2, 2, rng))
+    band = (phase % 1.0) ** 1.8                                    # 一側慢慢變深、另一側突然變淺（真的年輪長這樣）
+    band = np.where(phase % 1.0 > 0.93, band * (1 - (phase % 1.0 - 0.93) / 0.07), band)
+    fiber = along(_fbm(h, w, h // 4, 3, 2, rng))
+    streak = along(_fbm(h, w, 40, 2, 3, rng))
+    pores = along((_value_noise(h, w, h // 2, 48, rng) > 0.86).astype(float))
+    t = 0.18 + 0.42 * streak + 0.34 * fiber + 0.22 * (1 - band) - 0.13 * pores + rng.normal(0, 0.012, (h, w))
+    return _mix(dark, light, np.clip(t, 0, 1))
 
 
 def _gen_linen(h: int, w: int, seed: int, base) -> np.ndarray:
@@ -109,17 +116,19 @@ def _gen_linen(h: int, w: int, seed: int, base) -> np.ndarray:
 
 
 def _gen_leather(h: int, w: int, seed: int, base) -> np.ndarray:
+    """牛皮：細密的皺褶（雜訊的「山脊線」）圍出一顆顆小凸起，加上大範圍的深淺不均。"""
     rng = np.random.default_rng(seed)
-    grain = _fbm(h, w, 40, 40, 3, rng)
-    pores = (_value_noise(h, w, 90, 90, rng) > 0.86) * -0.12   # 毛孔
-    mottle = _fbm(h, w, 4, 4, 3, rng) - 0.5
-    v = 0.85 + 0.25 * grain + pores + 0.18 * mottle + rng.normal(0, 0.02, (h, w))
+    crease = np.minimum(np.abs(_value_noise(h, w, 64, 64, rng) - 0.5), np.abs(_value_noise(h, w, 78, 78, rng) - 0.5))
+    bump = np.clip(crease / 0.16, 0, 1) ** 0.6          # 0 = 皺褶底、1 = 凸起頂
+    light = np.roll(bump, 1, axis=0) - bump             # 上方打光：凸起的上緣亮、下緣暗
+    mottle = _fbm(h, w, 3, 3, 4, rng) - 0.5
+    v = 0.90 + 0.14 * bump - 0.30 * light + 0.28 * mottle + rng.normal(0, 0.012, (h, w))
     return np.array(base, dtype=float)[None, None, :] * v[..., None]
 
 
 _GENERATORS = {
     "wood": lambda: _gen_wood(512, 1024, 11, WOOD_DARK, WOOD_LIGHT),
-    "plank": lambda: _gen_wood(256, 1024, 23, (0x6B, 0x43, 0x22), (0xA8, 0x74, 0x3E)),
+    "plank": lambda: _gen_wood(256, 1024, 23, (0x7A, 0x4B, 0x24), (0xC4, 0x8A, 0x4C), rings=2.0),
     "linen": lambda: _gen_linen(256, 256, 31, LINEN),
     "leather": lambda: _gen_leather(512, 512, 47, LEATHER),
 }
@@ -172,6 +181,43 @@ def paint_metal_bar(p: QPainter, rect: QRectF) -> None:
     p.drawLine(QPointF(rect.left(), rect.top() + 0.5), QPointF(rect.right(), rect.top() + 0.5))
     p.setPen(QPen(QColor(30, 45, 70), 1))
     p.drawLine(QPointF(rect.left(), rect.bottom() - 0.5), QPointF(rect.right(), rect.bottom() - 0.5))
+
+
+def paint_desk(p: QPainter, area: QRectF, page: QRectF | None, progress: float = 0.0, spread: float = 1.0) -> None:
+    """閱讀器的桌面：深色亞麻布、四周暗角；page 給了就再畫書的厚度（左右露出的頁緣）與投影。
+
+    progress（0–1）：讀到哪裡。已讀的頁堆在左邊、未讀的在右邊，所以兩側厚度會慢慢此消彼長。
+    spread：頁緣最大厚度的倍率（放大檢視時頁面很大，頁緣跟著大一點才自然）。
+    """
+    p.save()
+    p.fillRect(area, brush("linen"))
+    glow = QRadialGradient(area.center(), max(area.width(), area.height()) * 0.72)
+    glow.setColorAt(0.0, QColor(255, 250, 235, 26))
+    glow.setColorAt(0.55, QColor(0, 0, 0, 0))
+    glow.setColorAt(1.0, QColor(0, 0, 0, 120))
+    p.fillRect(area, glow)
+    if page is None:
+        p.restore()
+        return
+    progress = max(0.0, min(1.0, progress))
+    left, right = (2 + 9 * progress) * spread, (2 + 9 * (1 - progress)) * spread
+    block = page.adjusted(-left, 0, right, 3 * spread)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    for i in range(10, 0, -1):  # 疊很多層很淡的圓角矩形＝柔和投影
+        p.setBrush(QColor(0, 0, 0, 13))
+        p.drawRoundedRect(block.adjusted(-i * 1.1, -i * 0.4, i * 1.1, i * 1.7), 3 + i, 3 + i)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+    p.fillRect(block, QColor("#D9CFB9"))
+    for x0, x1, step in ((page.left(), block.left(), -1.5), (page.right(), block.right(), 1.5)):
+        n = int(abs(x1 - x0) / 1.5)
+        for i in range(n + 1):  # 一條一條的頁緣
+            x = x0 + i * step
+            p.setPen(QPen(QColor("#FBF6EA") if i % 2 == 0 else QColor("#B9AC90"), 1))
+            p.drawLine(QPointF(x, block.top() + i * 0.35), QPointF(x, block.bottom() - 1 - i * 0.2))
+    p.setPen(QPen(QColor(70, 55, 30, 150), 1))
+    p.drawLine(QPointF(block.left() + 1, block.bottom()), QPointF(block.right() - 1, block.bottom()))
+    p.restore()
 
 
 def draw_embossed_text(p: QPainter, rect: QRectF, text: str, font: QFont,

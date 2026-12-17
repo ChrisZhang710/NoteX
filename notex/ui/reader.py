@@ -25,7 +25,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QListWidget, QListWidgetItem,
                                QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QSplitter, QStackedWidget,
@@ -77,10 +77,8 @@ class PageCanvas(QWidget):
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.fillRect(ev.rect(), QColor(59, 62, 68))
         r = self.page_rect()
-        for i, a in enumerate((50, 30, 15)):
-            p.fillRect(r.adjusted(-i, -i + 2, i + 1, i + 3), QColor(0, 0, 0, a))
+        self._paint_desk(p, ev.rect(), r)
         p.fillRect(r, QColor("white"))
         reader = self.reader
         if reader.is_grid():
@@ -101,6 +99,15 @@ class PageCanvas(QWidget):
             reader.annot.paint_canvas(p, r.topLeft(), reader.zoom)
         if reader.is_bookmarked():
             paint_ribbon(p, QRectF(r.right() - 56, r.top() - 4, 24, 70))
+
+    def _paint_desk(self, p: QPainter, dirty: QRect, page: QRectF) -> None:
+        """桌面：暗角跟著視窗走，不跟著放大的頁面走（不然放大後四周全黑）。頁面蓋滿整個範圍時就不用畫。"""
+        if page.contains(QRectF(dirty)):
+            return
+        sa = self.reader.scroll
+        view = QRectF(sa.horizontalScrollBar().value(), sa.verticalScrollBar().value(),
+                      sa.viewport().width(), sa.viewport().height())
+        skin.paint_desk(p, view, page, self.reader.reading_progress(), spread=1.4)
 
     # 手形：拖曳平移、點便利貼標籤；其他工具交給 Annotator。
     # 不管哪個工具，按住中鍵或空白鍵拖曳都是平移。
@@ -443,6 +450,7 @@ class ReaderWindow(QWidget):
         self.curl.glFailed.connect(self._gl_failed)
         self.curl.installEventFilter(self)
         self.curl.setMouseTracking(True)
+        self.curl.paint_background = lambda p, area, page: skin.paint_desk(p, area, page, self.reading_progress())
         self.ribbon = RibbonOverlay(self.curl)
         self.ribbon.hide()
         self.canvas = PageCanvas(self)
@@ -453,8 +461,9 @@ class ReaderWindow(QWidget):
         self.scroll.setStyleSheet("QScrollArea { background: #3B3E44; }")
         self.scroll.viewport().installEventFilter(self)
         self.scroll.installEventFilter(self)
-        self.scroll.horizontalScrollBar().valueChanged.connect(lambda _v: self._hires_timer.start())
-        self.scroll.verticalScrollBar().valueChanged.connect(lambda _v: self._hires_timer.start())
+        for bar in (self.scroll.horizontalScrollBar(), self.scroll.verticalScrollBar()):
+            bar.valueChanged.connect(lambda _v: self._hires_timer.start())
+            bar.valueChanged.connect(lambda _v: self.canvas.update())  # 桌面的暗角固定在視窗上，捲動時要整片重畫
         self.views = QStackedWidget()
         self.views.addWidget(self.curl)
         self.views.addWidget(self.scroll)
@@ -617,6 +626,10 @@ class ReaderWindow(QWidget):
             pages = [PageEntry(f"p{i}", "pdf", i, float(i)) for i in range(self.doc["page_count"])]
         self.pages = pages
         self._index = {e.key: i for i, e in enumerate(pages)}
+
+    def reading_progress(self) -> float:
+        n = len(self.pages)
+        return self.page / (n - 1) if n > 1 else 0.0
 
     def page_count(self) -> int:
         return len(self.pages) if self.doc else 0
@@ -934,6 +947,7 @@ class ReaderWindow(QWidget):
             front_img = self.annot.composite(self.page, front_img, front[1])
             if under is not None:
                 under_img = self.annot.composite(self.page + 1, under_img, under[1])
+        self.curl.background_key = round(self.reading_progress() * 18)  # 頁緣厚度差半個像素以上才重畫背景
         self.curl.setPages(front_img, under_img, self._curl_key(self.page, front[1]),
                            self._curl_key(self.page + 1, under[1]) if under else None)
         self._update_ribbon()

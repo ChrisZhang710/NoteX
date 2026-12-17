@@ -149,13 +149,13 @@ class Toast(QLabel):
         Toast._current = self
         self.setWordWrap(True)
         self.setFont(skin.ui_font(10.5))
-        self.setStyleSheet("QLabel{background: rgba(20,20,20,200); color: white; border-radius: 10px;"
-                           " padding: 10px 18px;}")
+        self.setStyleSheet("QLabel{background: rgba(24,20,14,215); color: #FFF8E8; border-radius: 12px;"
+                           " border: 1px solid rgba(255,240,210,60); padding: 10px 18px;}")
         # 先依文字算寬度再固定，否則 wordWrap 的 QLabel 會縮成很窄
         text_w = self.fontMetrics().horizontalAdvance(text) + 40
         self.setFixedWidth(max(120, min(text_w, 560, host.width() - 40)))
         self.adjustSize()
-        self.move((host.width() - self.width()) // 2, host.height() - self.height() - 36)
+        self.move((host.width() - self.width()) // 2, host.height() - self.height() - 64)  # 不壓到底部工具列
         self._fx = QGraphicsOpacityEffect(self)
         self.setGraphicsEffect(self._fx)
         self.show()

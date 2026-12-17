@@ -26,8 +26,8 @@ import math
 import time
 
 import numpy as np
-from PySide6.QtCore import Qt, QPointF, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QSurfaceFormat
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QSurfaceFormat
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture,
                               QOpenGLVertexArrayObject)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
@@ -166,7 +166,13 @@ class PageCurlWidget(QOpenGLWidget):
         self._vbo: QOpenGLBuffer | None = None
         self._vao: QOpenGLVertexArrayObject | None = None
         self._nverts = 0
-        self.background = QColor(59, 62, 68)  # 深色亞麻底（材質在 M2 換成貼圖）
+        self.background = QColor(59, 62, 68)  # 背景圖還沒好時的底色
+        # 背景（桌面、書的厚度、投影）：由外面給一個畫法 fn(painter, 整個元件的範圍, 頁面範圍或 None)，
+        # 畫成一張貼圖當最底層。大小或 background_key 變了才重畫。
+        self.paint_background = None
+        self.background_key = None
+        self._tex_bg: QOpenGLTexture | None = None
+        self._bg_state = None
         self.curl_enabled = True
         self.turn_duration = 0.45  # 秒；0 表示不要動畫
         # 捲頁狀態
@@ -293,10 +299,11 @@ class PageCurlWidget(QOpenGLWidget):
 
     def _release_gl(self) -> None:
         self.makeCurrent()
-        for tex in {id(t): t for t in (self._tex_front, self._tex_under, *self._tex_cache.values())
+        for tex in {id(t): t for t in (self._tex_front, self._tex_under, self._tex_bg, *self._tex_cache.values())
                     if t is not None}.values():
             tex.destroy()
-        self._tex_front = self._tex_under = None
+        self._tex_front = self._tex_under = self._tex_bg = None
+        self._bg_state = None
         self._tex_cache = {}
         self._dirty_tex = self._front is not None  # 萬一 context 重建（視窗換螢幕），重新上傳
         if self._vbo is not None:
@@ -363,14 +370,18 @@ class PageCurlWidget(QOpenGLWidget):
         bg = self.background
         f.glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0)
         f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-        if self._prog is None or self._front is None or self._front.isNull():
+        if self._prog is None:
+            return
+        dpr = self.devicePixelRatioF()
+        f.glViewport(0, 0, int(self.width() * dpr), int(self.height() * dpr))
+        self._draw_background(f)
+        if self._front is None or self._front.isNull():
             return
         if self._dirty_tex:
             self._upload_textures()
         f.glEnable(GL_DEPTH_TEST)
         f.glDepthFunc(GL_LEQUAL)
 
-        dpr = self.devicePixelRatioF()
         x, y, w, h = self._page_rect()
         prog = self._prog
         prog.bind()
@@ -384,7 +395,6 @@ class PageCurlWidget(QOpenGLWidget):
         self._set("uAxisPoint", axis_point)
         self._set("uAxisNormal", normal)
         self._set("uRadius", float(radius))
-        f.glViewport(0, 0, int(self.width() * dpr), int(self.height() * dpr))
 
         self._vao.bind()
         if curl and self._tex_under is not None:
@@ -401,6 +411,45 @@ class PageCurlWidget(QOpenGLWidget):
         self._tex_front.bind(0)
         f.glDrawArrays(GL_TRIANGLES, 0, self._nverts)
         self._vao.release()
+
+    def _draw_background(self, f) -> None:
+        """最底層：把背景貼圖鋪滿整個元件（用同一支著色器畫一張「平放、不捲」的大頁）。"""
+        if self.paint_background is None:
+            return
+        has_page = self._front is not None and not self._front.isNull()
+        rect = self._page_rect() if has_page else None
+        state = (self.width(), self.height(), self.devicePixelRatioF(), rect, self.background_key)
+        if state != self._bg_state:
+            self._bg_state = state
+            if self._tex_bg is not None:
+                self._tex_bg.destroy()
+            self._tex_bg = self._make_tex(self._background_image(rect))
+        if self._tex_bg is None:
+            return
+        f.glDisable(GL_DEPTH_TEST)
+        self._prog.bind()
+        self._set("uView", float(self.width()), float(self.height()))
+        self._set("uOrigin", 0.0, 0.0)
+        self._set("uPageSize", float(self.width()), float(self.height()))
+        self._set("uTex", 0)
+        self._set("uIsUnder", 1)
+        self._set("uCurl", 0)
+        self._set("uRadius", 1.0)
+        self._set("uZBias", 0.9)
+        self._vao.bind()
+        self._tex_bg.bind(0)
+        f.glDrawArrays(GL_TRIANGLES, 0, self._nverts)
+        self._vao.release()
+
+    def _background_image(self, rect) -> QImage:
+        dpr = self.devicePixelRatioF()
+        img = QImage(max(1, int(self.width() * dpr)), max(1, int(self.height() * dpr)), QImage.Format.Format_RGB32)
+        img.setDevicePixelRatio(dpr)
+        img.fill(self.background)
+        p = QPainter(img)
+        self.paint_background(p, QRectF(0, 0, self.width(), self.height()), QRectF(*rect) if rect else None)
+        p.end()
+        return img
 
     def _set(self, name: str, *values) -> None:
         loc = self._loc[name]

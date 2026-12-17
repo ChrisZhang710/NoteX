@@ -49,6 +49,9 @@ def main() -> None:
     QSurfaceFormat.setDefaultFormat(default_surface_format(vsync=not args.no_vsync))
     app = QApplication(sys.argv)
     w = PageCurlWidget()
+    from notex.ui import skin
+
+    w.paint_background = lambda p, area, page: skin.paint_desk(p, area, page, 0.4)  # 和閱讀器一樣的背景
     w.resize(1100, 900)
     w.setWindowTitle("NoteX 捲頁量測")
     dpr = app.primaryScreen().devicePixelRatio()

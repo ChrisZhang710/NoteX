@@ -35,6 +35,9 @@ def main() -> None:
     shutil.rmtree(lib_dir, ignore_errors=True)
     QSurfaceFormat.setDefaultFormat(default_surface_format())
     app = QApplication(sys.argv)
+    from notex.ui.theme import apply_theme
+
+    apply_theme(app)
     lib = Library(lib_dir)
     win = MainWindow(lib)
     win.resize(1280, 860)
