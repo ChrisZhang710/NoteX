@@ -1,7 +1,7 @@
 """不開視窗的整體自我檢查：`python -m notex --selftest` 或 `NoteX.exe --selftest`。
 
 主要用途是驗證「打包後的 EXE」裡每個關鍵零件都還能動：
-渲染行程（multiprocessing）、PyMuPDF、LaTeX 排版、計算核心（同一支 EXE 以 --kernel 啟動）。
+渲染行程與匯出行程（multiprocessing）、PyMuPDF、LaTeX 排版、計算核心（同一支 EXE 以 --kernel 啟動）。
 結果以 JSON 印出，並寫到 %LOCALAPPDATA%\\NoteX\\selftest.json；全部通過回傳 0。
 """
 
@@ -82,7 +82,33 @@ def run_selftest() -> int:
         finally:
             k.shutdown()
 
+    def export():
+        """匯出用的子行程（另一個 multiprocessing 進入點，打包後也要能起來）。"""
+        import multiprocessing as mp
+
+        from .render.export import export_main
+
+        path = Path(tempfile.gettempdir()) / "notex_selftest.pdf"
+        dest = path.with_name("notex_selftest_out.pdf")
+        page = {"source": 0, "size": (595, 842), "label": "", "notes": [], "images": [],
+                "strokes": [{"tool": "pen", "color": "#1A3C8B", "width": 2, "points": [(50, 50), (90, 60)]}]}
+        ctx = mp.get_context("spawn")
+        q = ctx.Queue()
+        proc = ctx.Process(target=export_main, args=({"src": str(path), "dest": str(dest), "pages": [page]}, q))
+        proc.start()
+        try:
+            while (msg := q.get(timeout=60))[0] == "progress":
+                pass
+        finally:
+            proc.join(timeout=5)
+        if msg[0] != "done":
+            raise RuntimeError(msg[1])
+        size = dest.stat().st_size
+        dest.unlink()
+        return {"bytes": size}
+
     _check(results, "pdf_render", pdf_render)
+    _check(results, "export", export)
     _check(results, "latex", latex)
     _check(results, "kernel", kernel)
 

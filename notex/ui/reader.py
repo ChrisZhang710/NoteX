@@ -285,6 +285,7 @@ class BottomBar(QWidget):
 
 class ReaderWindow(QWidget):
     closed = Signal()
+    exportRequested = Signal(str)  # book_id；主視窗接去匯出
 
     def __init__(self, library: Library, client: RenderClient, parent: QWidget | None = None,
                  kernel: KernelWorker | None = None):
@@ -1252,6 +1253,8 @@ class ReaderWindow(QWidget):
         menu.addAction("截圖（Ctrl+Shift+S）", self.start_snip)
         if self.annot is not None:
             menu.addAction("展開／收起這頁的便利貼", self.toggle_all_notes)
+        menu.addSeparator()
+        menu.addAction("匯出含劃記的 PDF…", lambda: self.exportRequested.emit(self.book.id))
         menu.exec(global_pos)
 
     # ---- 劃記（M3）--------------------------------------------------------------

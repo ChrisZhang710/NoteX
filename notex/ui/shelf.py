@@ -16,6 +16,7 @@ from __future__ import annotations
 import html
 import math
 import os
+import re
 import subprocess
 import time
 from dataclasses import dataclass
@@ -30,6 +31,7 @@ from ..core.importer import BookImporter
 from ..core.library import DEFAULT_SHELF, Book, DuplicateBookError, Library
 from . import skin
 from .chrome import MetalBar, MetalButton, show_toast
+from .export import PdfExporter, build_job
 
 # 版面（邏輯像素）
 BOOK_H = 196          # 書高
@@ -503,6 +505,9 @@ class ShelfWindow(QWidget):
         importer.finished.connect(self._import_finished)
         importer.failed.connect(lambda _p, msg: show_toast(self, msg, 4000))
         importer.duplicate.connect(self._duplicate)
+        self.exporter = PdfExporter(self)
+        self.exporter.finished.connect(lambda dest: show_toast(self.window(), f"已匯出到 {dest}", 5000))
+        self.exporter.failed.connect(lambda msg: show_toast(self.window(), f"匯出失敗：{msg}", 5000))
         self.reload()
 
     # ---- 資料 -----------------------------------------------------------
@@ -625,6 +630,9 @@ class ShelfWindow(QWidget):
         act = menu.addAction("設定印刷頁碼…")
         act.setEnabled(ready)
         act.triggered.connect(lambda: self._page_offset(book_id))
+        act = menu.addAction("匯出含劃記的 PDF…")
+        act.setEnabled(ready)
+        act.triggered.connect(lambda: self.export_pdf(book_id))
         menu.addAction("在檔案總管中顯示").triggered.connect(lambda: _reveal(book.file_path))
         menu.addSeparator()
         menu.addAction("移除…").triggered.connect(lambda: self.confirm_delete(book_id))
@@ -636,6 +644,30 @@ class ShelfWindow(QWidget):
         dlg = CoverEditor(self.library, self.library.get(book_id), self.render_client, self)
         if dlg.exec():
             self.reload()
+
+    def export_pdf(self, book_id: str) -> None:
+        """選位置後在背景匯出（閱讀器的右鍵選單也會叫這個，所以提示與對話框掛在主視窗上）。"""
+        win = self.window()
+        if self.exporter.is_busy():
+            show_toast(win, "上一次匯出還在進行")
+            return
+        book = self.library.get(book_id)
+        name = re.sub(r'[\\/:*?"<>|\r\n\t]', "_", book.title).strip(" .") or "未命名"
+        dest, _ = QFileDialog.getSaveFileName(win, "匯出含劃記的 PDF", str(Path.home() / "Documents" / f"{name}（劃記）.pdf"),
+                                              "PDF (*.pdf)")
+        if not dest:
+            return
+        if self.library.root.resolve() in Path(dest).resolve().parents:
+            show_toast(win, "不能存在書庫的資料夾裡，請換個位置", 3500)
+            return
+        try:
+            info = self.render_client.open(book.file_path).result(timeout=120)
+            self.render_client.close_doc(info["doc"])
+            self.exporter.start(build_job(self.library, book, info, Path(dest)))
+        except Exception as exc:  # noqa: BLE001 - 檔案損毀、磁碟拔掉等，都要讓使用者看到
+            show_toast(win, f"匯出失敗：{str(exc).splitlines()[0] if str(exc) else type(exc).__name__}", 5000)
+            return
+        show_toast(win, f"正在匯出「{book.title}」…", 2500)
 
     def _rename(self, book_id: str) -> None:
         book = self.library.get(book_id)

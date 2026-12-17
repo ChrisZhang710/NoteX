@@ -72,6 +72,7 @@ class MainWindow(QMainWindow):
         self._opening = False
         self.shelf.openBook.connect(self.open_book)
         self.reader.closed.connect(self.show_shelf)
+        self.reader.exportRequested.connect(self.shelf.export_pdf)
 
     def open_book(self, book_id: str) -> None:
         if self._opening or self.stack.currentWidget() is self.reader:
@@ -118,6 +119,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, ev) -> None:
         self.reader.shutdown()  # 存檔、結束計算核心；要在關書庫之前
+        self.shelf.exporter.shutdown()
         self.importer.shutdown()
         self.client.shutdown()
         self.library.close()

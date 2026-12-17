@@ -51,6 +51,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/core/annotations.py` | ✅ | AnnotationStore（strokes、notes 的 CRUD、每頁 revision）、UndoStack 與指令物件 |
 | `notex/ui/drawer.py` | ✅ | Drawer：左側皮革抽屜（目錄、書籤、筆記、搜尋），只顯示與發訊號 |
 | `notex/ui/book_search.py` | ✅ | BookSearch：整本書搜尋，一次問渲染行程一頁，不擋翻頁 |
+| `notex/ui/export.py`、`notex/render/export.py` | ✅ | 匯出含劃記的 PDF：主行程收集劃記並排版文字方塊，專用子行程寫檔 |
 | `notex/ui/tint.py` | ✅ | 紙張顏色（米白、護眼綠、夜間）與夜間筆跡換色 |
 | `notex/ui/theme.py` | ✅ | 對話框、選單、捲軸的固定淺色主題 |
 | `notex/ui/annotate.py` | ✅ | Annotator：工具的滑鼠互動、便利貼標籤停留展開與釘選、捲頁合成圖、截圖加劃記 |

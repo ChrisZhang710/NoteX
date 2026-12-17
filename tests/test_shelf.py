@@ -179,3 +179,21 @@ def test_restore_from_menu(window, lib):
     window._restore(folder)
     assert "書2" in shown(window)
     window._restore(folder)  # 資料夾已經不在：提示失敗，不當掉
+
+
+def test_export_from_menu_refuses_library_folder(window, lib, monkeypatch, tmp_path):
+    """匯出位置選在書庫裡（可能蓋掉原檔）要擋下來；選取消什麼都不做。"""
+    from PySide6.QtWidgets import QFileDialog
+
+    book = next(b for b in lib.books() if b.title == "書1")
+    asked = []
+
+    def pick(path):
+        monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (asked.append(a[2]), (path, ""))[1])
+        window.export_pdf(book.id)
+
+    original = book.file_path.read_bytes()
+    pick("")
+    pick(str(book.file_path))
+    assert not window.exporter.is_busy() and book.file_path.read_bytes() == original
+    assert asked[0].endswith("書1（劃記）.pdf")
