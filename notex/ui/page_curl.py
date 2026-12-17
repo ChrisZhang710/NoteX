@@ -26,7 +26,7 @@ import math
 import time
 
 import numpy as np
-from PySide6.QtCore import QPointF, QTimer, Signal
+from PySide6.QtCore import Qt, QPointF, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QSurfaceFormat
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture,
                               QOpenGLVertexArrayObject)
@@ -142,6 +142,12 @@ class PageCurlWidget(QOpenGLWidget):
     turnFinished = Signal(int)  # +1 往後翻完、-1 往前翻完
     turnCancelled = Signal()
     glFailed = Signal(str)      # 顯示卡不支援時發出，閱讀器應改用 2D 備援
+    prevRequested = Signal()    # 點了頁面左緣（上一頁要由閱讀器提供圖，所以只發訊號）
+    nextUnavailable = Signal()  # 點了右緣或拖書角，但下一頁還沒準備好（或已是最後一頁）
+    centerClicked = Signal()    # 點了頁面中間（閱讀器可用來切換工具列）
+
+    TEX_CACHE = 6               # GPU 貼圖快取幾頁（依 key）
+    CLICK_ZONE = 0.22           # 左右邊緣各多寬算「點邊緣翻頁」
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -149,6 +155,12 @@ class PageCurlWidget(QOpenGLWidget):
         self._under: QImage | None = None
         self._tex_front: QOpenGLTexture | None = None
         self._tex_under: QOpenGLTexture | None = None
+        self._front_key = None      # 有 key 的頁面貼圖會快取，翻頁後不必重新上傳
+        self._under_key = None
+        self._tex_cache: dict = {}  # key -> QOpenGLTexture（依使用順序，最舊的先丟）
+        self._press: tuple[QPointF, float] | None = None
+        self._drag_start: QPointF | None = None
+        self._drop_cached = False
         self._dirty_tex = False
         self._prog: QOpenGLShaderProgram | None = None
         self._vbo: QOpenGLBuffer | None = None
@@ -172,8 +184,16 @@ class PageCurlWidget(QOpenGLWidget):
         self._last_frame = None
 
     # ---- 對外介面 --------------------------------------------------------
-    def setPages(self, front: QImage, under: QImage | None = None) -> None:
+    def setPages(self, front: QImage, under: QImage | None = None, front_key=None, under_key=None) -> None:
+        """設定目前頁與下一頁。給 key（例如 (頁序, 渲染解析度)）時貼圖會快取，同一張圖不會重複上傳。"""
         self._front, self._under = front, under
+        self._front_key, self._under_key = front_key, under_key
+        self._dirty_tex = True
+        self.update()
+
+    def forgetTextures(self) -> None:
+        """換書或重新渲染（解析度改變）時呼叫，丟掉所有快取的貼圖。"""
+        self._drop_cached = True
         self._dirty_tex = True
         self.update()
 
@@ -200,12 +220,12 @@ class PageCurlWidget(QOpenGLWidget):
         self._corner = QPointF(w, h)
         self._start_anim(QPointF(w - 1, h - 1), QPointF(-w * 1.05, h * 0.92), finish=True)
 
-    def turnBackward(self, prev: QImage) -> None:
+    def turnBackward(self, prev: QImage, prev_key=None) -> None:
         """自動翻回上一頁：上一頁從左側捲回來蓋住目前頁。"""
         if self.isAnimating():
             return
-        current = self._front
-        self.setPages(prev, current)
+        current, current_key = self._front, self._front_key
+        self.setPages(prev, current, prev_key, current_key)
         w, h = self._page_size()
         self._direction = -1
         self._corner = QPointF(w, h)
@@ -273,10 +293,11 @@ class PageCurlWidget(QOpenGLWidget):
 
     def _release_gl(self) -> None:
         self.makeCurrent()
-        for tex in (self._tex_front, self._tex_under):
-            if tex is not None:
-                tex.destroy()
+        for tex in {id(t): t for t in (self._tex_front, self._tex_under, *self._tex_cache.values())
+                    if t is not None}.values():
+            tex.destroy()
         self._tex_front = self._tex_under = None
+        self._tex_cache = {}
         self._dirty_tex = self._front is not None  # 萬一 context 重建（視窗換螢幕），重新上傳
         if self._vbo is not None:
             self._vbo.destroy()
@@ -289,12 +310,36 @@ class PageCurlWidget(QOpenGLWidget):
         self.doneCurrent()
 
     def _upload_textures(self) -> None:
-        for tex in (self._tex_front, self._tex_under):
-            if tex is not None:
+        """在 paintGL 裡（context 已是目前的）呼叫：準備 front / under 兩張貼圖。"""
+        cached = set(map(id, self._tex_cache.values()))
+        for tex in (self._tex_front, self._tex_under):  # 沒有 key 的舊貼圖用完就丟
+            if tex is not None and id(tex) not in cached:
                 tex.destroy()
-        self._tex_front = self._make_tex(self._front)
-        self._tex_under = self._make_tex(self._under)
+        if self._drop_cached:
+            for tex in self._tex_cache.values():
+                tex.destroy()
+            self._tex_cache = {}
+            self._drop_cached = False
+        self._tex_front = self._texture_for(self._front, self._front_key)
+        self._tex_under = self._texture_for(self._under, self._under_key)
+        keep = {self._front_key, self._under_key}
+        while len(self._tex_cache) > self.TEX_CACHE:
+            old = next((k for k in self._tex_cache if k not in keep), None)
+            if old is None:
+                break
+            self._tex_cache.pop(old).destroy()
         self._dirty_tex = False
+
+    def _texture_for(self, img: QImage | None, key) -> QOpenGLTexture | None:
+        if key is None:
+            return self._make_tex(img)
+        tex = self._tex_cache.pop(key, None)  # pop 再放回 = 移到「最近使用」
+        if tex is None:
+            tex = self._make_tex(img)
+            if tex is None:
+                return None
+        self._tex_cache[key] = tex
+        return tex
 
     @staticmethod
     def _make_tex(img: QImage | None) -> QOpenGLTexture | None:
@@ -308,7 +353,7 @@ class PageCurlWidget(QOpenGLWidget):
 
     def paintGL(self) -> None:
         now = time.perf_counter()
-        if self._last_frame is not None:
+        if self._last_frame is not None and self._curling:  # 只量捲頁動畫中的幀（靜止時不會連續重畫）
             self.frame_times.append(now - self._last_frame)
             if len(self.frame_times) > 4000:  # 只留最近的，長時間閱讀不累積
                 del self.frame_times[:2000]
@@ -403,6 +448,7 @@ class PageCurlWidget(QOpenGLWidget):
             return
         self._mouse = start
         self._curling = True
+        self._last_frame = None  # 量測：不要把動畫開始前的靜止時間算成一幀
         self._anim = {"start": QPointF(start), "end": QPointF(end), "t0": time.perf_counter(), "finish": finish}
         self._timer.start()
 
@@ -428,40 +474,76 @@ class PageCurlWidget(QOpenGLWidget):
     def _end_turn(self, finish: bool) -> None:
         self._curling = False
         if finish and self._direction == 1 and self._under is not None:
-            self.setPages(self._under, None)
+            self.setPages(self._under, None, self._under_key, None)
             self.turnFinished.emit(1)
         elif finish and self._direction == -1:
-            self.setPages(self._front, None)
+            self.setPages(self._front, None, self._front_key, None)
             self.turnFinished.emit(-1)
         else:
             self.turnCancelled.emit()
         self.update()
 
-    # ---- 滑鼠拖曳書角 -----------------------------------------------------
+    # ---- 滑鼠：拖曳書角捲頁、點邊緣翻頁 ------------------------------------------
+    # 按下右半邊不會立刻掀起：移動超過 6 px 才開始捲，否則放開時當成「點一下」。
     def mousePressEvent(self, ev) -> None:
-        if not self.curl_enabled or self._under is None or self.isAnimating():
+        if ev.button() != Qt.MouseButton.LeftButton:
             return super().mousePressEvent(ev)
+        self._press = (QPointF(ev.position()), time.perf_counter())
         p = self._to_page(ev.position())
-        w, h = self._page_size()
-        if p.x() < w * 0.6:  # 只有右半邊可以拉起
-            return super().mousePressEvent(ev)
-        self._direction = 1
-        self._corner = QPointF(w, h if p.y() > h / 2 else 0.0)
-        self._mouse = p
-        self._dragging = True
-        self._curling = True
-        self.update()
+        w, _ = self._page_size()
+        can_drag = self.curl_enabled and not self.isAnimating() and self._under is not None and p.x() >= w * 0.6
+        self._drag_start = QPointF(p) if can_drag else None
 
     def mouseMoveEvent(self, ev) -> None:
         if self._dragging:
             self._mouse = self._to_page(ev.position())
             self.update()
+        elif self._press is not None and self._drag_start is not None:
+            if (ev.position() - self._press[0]).manhattanLength() > 6:
+                self._begin_drag(self._drag_start)
+                self._mouse = self._to_page(ev.position())
+                self.update()
         else:
             super().mouseMoveEvent(ev)
 
+    def _begin_drag(self, p: QPointF) -> None:
+        w, h = self._page_size()
+        self._drag_start = None
+        self._direction = 1
+        self._corner = QPointF(w, h if p.y() > h / 2 else 0.0)  # 按在下半部拉下角，上半部拉上角
+        self._mouse = p
+        self._dragging = True
+        self._curling = True
+
     def mouseReleaseEvent(self, ev) -> None:
-        if not self._dragging:
-            return super().mouseReleaseEvent(ev)
+        press, self._press = self._press, None
+        self._drag_start = None
+        if self._dragging:
+            self._finish_drag()
+            return
+        if press is not None and ev.button() == Qt.MouseButton.LeftButton:
+            moved = (ev.position() - press[0]).manhattanLength()
+            if moved <= 6 and time.perf_counter() - press[1] < 0.5:
+                self._click(self._to_page(ev.position()))
+        super().mouseReleaseEvent(ev)
+
+    def _click(self, p: QPointF) -> None:
+        """點一下：左右邊緣翻頁，中間交給閱讀器。"""
+        if self.isAnimating():
+            return
+        w, _ = self._page_size()
+        if p.x() > w * (1 - self.CLICK_ZONE):
+            if self._under is not None and self.curl_enabled:
+                self.turnForward()
+            else:
+                self.nextUnavailable.emit()
+        elif p.x() < w * self.CLICK_ZONE:
+            self.prevRequested.emit()
+        else:
+            self.centerClicked.emit()
+
+    def _finish_drag(self) -> None:
+        """放開拖曳：拉過頁面中線就翻過去，否則彈回。"""
         self._dragging = False
         w, h = self._page_size()
         if self._mouse.x() < w * 0.5:

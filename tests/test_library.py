@@ -109,6 +109,46 @@ def test_delete_moves_to_trash(lib, sample_pdf):
     assert lib.add_file(sample_pdf).status == "importing"
 
 
+def test_bookmarks(lib, sample_pdf):
+    book = lib.add_file(sample_pdf)
+    lib.finish_import(book.id, 12)
+    assert lib.toggle_bookmark(book.id, "p7", "第 3 頁") is True
+    assert lib.toggle_bookmark(book.id, "p2", "第 ii 頁") is True
+    assert lib.bookmarks(book.id) == [("p2", "第 ii 頁"), ("p7", "第 3 頁")]  # 依頁序
+    assert lib.toggle_bookmark(book.id, "p7") is False
+    assert lib.bookmarks(book.id) == [("p2", "第 ii 頁")]
+
+
+def test_upgrade_from_schema_v1(tmp_path, sample_pdf):
+    """模擬 M1 建立的書庫（v1，沒有 bookmarks）：打開後自動升級，舊資料還在。"""
+    import sqlite3
+
+    lib = Library(tmp_path / "lib")
+    book = lib.add_file(sample_pdf)
+    lib.close()
+    db = sqlite3.connect(tmp_path / "lib" / "library.db")
+    db.executescript("DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; PRAGMA user_version=1;")
+    db.close()
+    lib = Library(tmp_path / "lib")
+    assert lib.get(book.id).title == "工程數學"
+    assert lib.toggle_bookmark(book.id, "p0") is True
+    lib.close()
+    db = sqlite3.connect(tmp_path / "lib" / "library.db")
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+    db.close()
+
+
+def test_newer_schema_refused(tmp_path):
+    import sqlite3
+
+    Library(tmp_path / "lib").close()
+    db = sqlite3.connect(tmp_path / "lib" / "library.db")
+    db.execute("PRAGMA user_version=99")
+    db.close()
+    with pytest.raises(LibraryError):
+        Library(tmp_path / "lib")
+
+
 def test_concurrent_access(lib, tmp_path):
     """匯入執行緒寫入時，主執行緒同時讀取不會出錯。"""
     errors = []

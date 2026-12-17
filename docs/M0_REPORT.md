@@ -16,6 +16,8 @@
 | OpenGL | 3.3 Core，無錯誤 | — |
 
 - 最慢那一幀發生在每次翻完頁、`setPages` 重新上傳兩張貼圖（含 mipmap）時。M2 要改成依頁碼快取 GPU 貼圖並預先上傳。
+- **M2 更正**：60–70 ms 大多是量測腳本自己在動畫中途截圖（grabFramebuffer）造成的。M2 加上貼圖快取、只量動畫中的幀、
+  排除截圖那兩幀之後：平均 180 fps、p99 6.4 ms、最慢 15 ms、沒有任何超過 20 ms 的幀。
 - 效果截圖：spikes/out/curl_static.png、curl_mid.png（執行量測腳本會重新產生）。
 - 踩到的坑（已解決，詳見 DECISIONS.md D5）：PySide6 6.12 的 float uniform 設不進去，造成圓柱半徑為 0、變成平摺且邊緣鋸齒。
 

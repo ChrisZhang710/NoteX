@@ -52,6 +52,15 @@
 ## D11 2026-12-18 靜態檢查：ruff
 - `.venv\Scripts\ruff check .`（設定在 pyproject.toml：F、E9、B、PLE）。每個階段結束跑一次，抓未使用／未定義名稱等小錯。
 
+## D12 2026-12-18 閱讀器用兩種檢視疊在一起
+- 適合頁面時用 PageCurlWidget（GPU 捲頁）；放大時用 QScrollArea + PageCanvas（QPainter）。縮小到適合頁面以下自動回捲頁檢視。
+- 原因：捲頁需要整頁貼圖；放大時要平移、要局部高解析度重繪，M3 還要在上面畫劃記，用 QPainter 比較單純。
+- M3 起：捲頁時把「頁面＋劃記」合成一張圖交給 PageCurlWidget（setPages 的 key 要把劃記版本算進去，否則會用到舊貼圖）。
+- 顯示卡不支援 OpenGL 3.3 時（glFailed）只用 PageCanvas，翻頁沒有動畫。
+
+## D13 2026-12-18 量測的陷阱
+- 捲頁幀率只量動畫中的幀；grabFramebuffer 會自己呼叫 paintGL 而且很慢，截圖前後兩幀要排除（spikes/curl_benchmark.py）。
+
 ## D8 2026-12-18 使用者已確認的預設值
 - 使用者回覆「其他應該就沒太大問題」，工前報告最後的待確認事項採建議值：匯入時複製原檔到書庫、支援 PDF 與 EPUB（MuPDF 本來就支援）、附 SciPy、LaTeX 只做數學式預覽（不編譯完整文件）、程式名稱 NoteX。
 - 以電腦（滑鼠、鍵盤、觸控板）為主，觸控筆支援放 v1。

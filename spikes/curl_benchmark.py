@@ -55,7 +55,7 @@ def main() -> None:
     pages = render_pages(Path(args.pdf), 4, 12, int(860 * dpr))
     state = {"i": 0, "turns": 0, "gl_error": None}
     w.glFailed.connect(lambda msg: state.__setitem__("gl_error", msg))
-    w.setPages(pages[0], pages[1])
+    w.setPages(pages[0], pages[1], 0, 1)
     out_dir = ROOT / "spikes" / "out"
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -63,17 +63,21 @@ def main() -> None:
         state["i"] += 1
         state["turns"] += 1
         i = state["i"] % (len(pages) - 1)
-        w.setPages(pages[i], pages[i + 1])
-        QTimer.singleShot(0, w.turnForward)
+        w.setPages(pages[i], pages[i + 1], i, i + 1)  # 給 key：貼圖快取，翻過的頁不重新上傳
+        QTimer.singleShot(120, w.turnForward)  # 像真人一樣翻完停一下（新頁貼圖在這段靜止時上傳）
 
     w.turnFinished.connect(next_turn)
 
     def snapshot_mid():
+        state["snap_frame"] = len(w.frame_times)  # 截圖本身約 65 ms，這一幀不算進統計
         w.grabFramebuffer().save(str(out_dir / "curl_mid.png"))
 
     def finish():
         w.turnFinished.disconnect(next_turn)
-        frames = [t * 1000 for t in w.frame_times[5:]]
+        snap = state.get("snap_frame")
+        # grabFramebuffer 會自己呼叫一次 paintGL，所以截圖那幀和下一幀都排除
+        frames = [t * 1000 for i, t in enumerate(w.frame_times) if i >= 5 and i not in (snap, (snap or 0) + 1)]
+        slow = [(i, round(t, 1)) for i, t in enumerate(frames) if t > 20]
         frames.sort()
         stats = {
             "vsync": not args.no_vsync,
@@ -83,7 +87,8 @@ def main() -> None:
             "avg_fps": round(1000 / statistics.mean(frames), 1) if frames else 0,
             "frame_ms_median": round(statistics.median(frames), 2) if frames else None,
             "frame_ms_p99": round(frames[int(len(frames) * 0.99)], 2) if frames else None,
-            "frame_ms_worst": round(frames[-1], 2) if frames else None,
+            "frame_ms_worst": round(max(frames), 2) if frames else None,
+            "slow_frames_over_20ms": slow,  # (第幾幀, 毫秒)；只有第一次翻頁的話是驅動暖機，可忽略
             "gl_error": state["gl_error"],
             "gl_version": w.context().format().version() if w.context() else None,
         }

@@ -27,7 +27,7 @@ from pathlib import Path
 
 from ..paths import default_library_dir
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 SUPPORTED_SUFFIXES = (".pdf", ".epub")
 DEFAULT_SHELF = "我的書櫃"
 
@@ -63,6 +63,50 @@ CREATE TABLE pages(
     PRIMARY KEY(book_id, page_key)
 );
 CREATE INDEX pages_order ON pages(book_id, ord);
+"""
+
+# v2（M2）：書籤
+_SCHEMA_V2 = """
+CREATE TABLE bookmarks(
+    book_id    TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page_key   TEXT NOT NULL,
+    title      TEXT NOT NULL DEFAULT '',  -- 預設是「第 237 頁」，之後可讓使用者改
+    created_at REAL NOT NULL,
+    PRIMARY KEY(book_id, page_key)
+);
+"""
+
+
+# v3（M3）：劃記。座標一律是 PDF point（頁面左上為原點、y 向下）。
+_SCHEMA_V3 = """
+CREATE TABLE strokes(
+    id         TEXT PRIMARY KEY,
+    book_id    TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page_key   TEXT NOT NULL,
+    tool       TEXT NOT NULL,            -- pen / highlighter
+    color      TEXT NOT NULL,            -- #RRGGBB
+    width      REAL NOT NULL,            -- 筆寬（point）
+    points     BLOB NOT NULL,            -- float32 little-endian 的 x,y 交錯（壓感之後用新欄位加）
+    x0 REAL NOT NULL, y0 REAL NOT NULL, x1 REAL NOT NULL, y1 REAL NOT NULL,  -- 外框，橡皮擦命中先比這個
+    created_at REAL NOT NULL
+);
+CREATE INDEX strokes_page ON strokes(book_id, page_key);
+CREATE TABLE notes(
+    id         TEXT PRIMARY KEY,
+    book_id    TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page_key   TEXT NOT NULL,
+    kind       TEXT NOT NULL,            -- sticky（可收合便利貼）/ textbox（直接寫在頁面上的文字）
+    x REAL NOT NULL, y REAL NOT NULL,    -- 便利貼：註解的位置（虛線連到這裡）；文字方塊：左上角
+    w REAL NOT NULL DEFAULT 0,           -- 文字方塊寬度（point，0 = 自動）
+    body       TEXT NOT NULL DEFAULT '', -- 原始文字，可含 $…$ / $$…$$；便利貼標題 = 第一行
+    color      TEXT NOT NULL DEFAULT '#FFE680',
+    edge       TEXT NOT NULL DEFAULT 'right',  -- 便利貼標籤貼在哪一側頁緣
+    pinned     INTEGER NOT NULL DEFAULT 0,      -- 便利貼釘選為展開
+    font_pt    REAL NOT NULL DEFAULT 11,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX notes_page ON notes(book_id, page_key);
 """
 
 
@@ -127,7 +171,11 @@ class Library:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA foreign_keys=ON")
-        self._migrate()
+        try:
+            self._migrate()
+        except BaseException:
+            self._db.close()
+            raise
 
     def close(self) -> None:
         with self._lock:
@@ -141,7 +189,11 @@ class Library:
                 raise LibraryError(f"書庫是較新版本的 NoteX 建立的（版本 {version}），請更新程式")
             if version < 1:
                 self._db.executescript("BEGIN;" + _SCHEMA_V1 + "PRAGMA user_version=1; COMMIT;")
-            # 之後：if version < 2: self._migrate_2() ...
+            if version < 2:
+                self._db.executescript("BEGIN;" + _SCHEMA_V2 + "PRAGMA user_version=2; COMMIT;")
+            if version < 3:
+                self._db.executescript("BEGIN;" + _SCHEMA_V3 + "PRAGMA user_version=3; COMMIT;")
+            # 之後：if version < 3: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
 
     # ---- 查詢 -----------------------------------------------------------
     def _book(self, row: sqlite3.Row) -> Book:
@@ -297,6 +349,26 @@ class Library:
 
     def mark_opened(self, book_id: str) -> None:
         self._update(book_id, last_opened_at=time.time())
+
+    # ---- 書籤 -----------------------------------------------------------
+    def bookmarks(self, book_id: str) -> list[tuple[str, str]]:
+        """[(page_key, title)]，依頁面閱讀順序排列。"""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT b.page_key, b.title FROM bookmarks b LEFT JOIN pages p "
+                "ON p.book_id=b.book_id AND p.page_key=b.page_key WHERE b.book_id=? ORDER BY p.ord",
+                (book_id,)).fetchall()
+        return [(r[0], r[1]) for r in rows]
+
+    def toggle_bookmark(self, book_id: str, page_key: str, title: str = "") -> bool:
+        """有就移除、沒有就加上；回傳現在是否有書籤。"""
+        with self._lock:
+            cur = self._db.execute("DELETE FROM bookmarks WHERE book_id=? AND page_key=?", (book_id, page_key))
+            if cur.rowcount:
+                return False
+            self._db.execute("INSERT INTO bookmarks(book_id, page_key, title, created_at) VALUES (?,?,?,?)",
+                             (book_id, page_key, title, time.time()))
+            return True
 
     def delete(self, book_id: str) -> Path:
         """把書移到書庫的 trash/ 資料夾（不永久刪除），並從資料庫移除。回傳 trash 裡的位置。"""

@@ -32,7 +32,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | --- | --- | --- |
 | `notex/__main__.py` | ✅ | 進入點；`--kernel` 啟動計算核心、`--selftest` 自我檢查、否則開程式 |
 | `notex/paths.py` | ✅ | 所有路徑（書庫、%LOCALAPPDATA%、是否打包、啟動自己的命令） |
-| `notex/app.py` | ✅ | MainWindow：書櫃 ↔ 閱讀器切換；建立 Library、RenderClient、BookImporter。ReaderView 目前是 M0 示範版（M2 換掉） |
+| `notex/app.py` | ✅ | MainWindow：書櫃 ↔ 閱讀器切換、開書動畫；建立 Library、RenderClient、BookImporter |
 | `notex/selftest.py` | ✅ | 不開視窗檢查渲染、LaTeX、計算核心；打包後驗證用 |
 | `notex/render/worker.py` | ✅ | 渲染行程：open / close / render / search / cancel / release，priority 排程 |
 | `notex/render/client.py` | ✅ | RenderClient：Future + Qt signal 兩種介面 |
@@ -46,7 +46,8 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/chrome.py` | ✅ | MetalBar 金屬工具列、MetalButton（一般／返回箭頭／完成）、Toast 提示 |
 | `notex/ui/cover_editor.py` | ✅ | 封面編輯器：第一頁／書中某頁／圖片裁切 3:4／布面燙金書皮 |
 | `notex/ui/skin.py` | ✅ | 材質用 numpy 雜訊產生並快取 PNG（木紋、層板、亞麻、皮革）、布面書皮、金屬列、浮雕字 |
-| `notex/ui/reader.py` | ⬜ M2 | 閱讀器視窗：工具列、抽屜、頁面滑桿、縮放平移 |
+| `notex/ui/reader.py` | ✅ | ReaderWindow：捲頁檢視（PageCurlWidget）↔ 放大檢視（PageCanvas）、渲染快取與預渲染、高解析度重繪、目錄／書籤抽屜、頁面滑桿、跳頁 |
+| `notex/core/pagenum.py` | ✅ | PageNumbers：頁序 ↔ 印刷頁碼（PDF 標籤或 page_offset、羅馬數字、#N） |
 | `notex/core/annotations.py` | ⬜ M3 | 筆跡、便利貼、文字方塊、插入頁的儲存與復原 |
 | `notex/ui/ink.py` | ⬜ M3 | 劃記圖層與工具 |
 | `notex/ui/sticky.py` | ⬜ M3 | 可收合便利貼 |
@@ -78,6 +79,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | pages | book_id、page_key、ord（REAL，方便插入）、kind（pdf / grid / blank）、source_page | **已實作**。閱讀順序；插入的方格紙頁也是一頁。page_key 是固定字串（原書頁用 `p<index>`，插入頁用 uuid），插頁後舊劃記不會錯位 |
 | strokes | id、page_key、tool、color、width、points（blob）、bbox、created_at | points = 每點 (x, y, pressure) 的 float32 little-endian；座標是 PDF 頁面單位（point） |
 | notes | id、page_key、kind（sticky / textbox）、x、y、w、body、color、edge、pinned | body 是含 LaTeX 的原始文字，標題取第一行；edge = 標籤貼在哪一側頁緣 |
+| bookmarks | book_id、page_key、title、created_at | **已實作（schema v2）**。title 預設「第 237 頁」 |
 | snips | id、book_id、page_key、rect、image（blob）、created_at | 錯題本（v1） |
 | cells | id、book_id、ord、kind（python / latex）、source、output（json）、page_key | 計算紙 |
 
@@ -85,6 +87,10 @@ NoteX.exe（主行程，Qt 主執行緒）
 - 劃記、便利貼、截圖範圍一律存 **PDF 頁面座標**（單位 point = 1/72 英吋，原點左上，y 向下；PyMuPDF 的慣例），跟縮放無關。
 - 畫面座標 = 頁面座標 × 縮放 × devicePixelRatio，轉換集中在閱讀器（M2），不要散落各處。
 - PageCurlWidget 內部用「頁面在視窗中的像素」，它只是動畫元件，不知道 PDF 座標。
+- 閱讀器的 zoom = 每個 PDF point 幾個邏輯像素；PageCanvas.page_rect() 是頁面在畫布上的位置，
+  所以 頁面座標 → 畫布座標 = page_rect().topLeft() + 頁面座標 × zoom（M3 劃記用這條）。
+- 書庫存的縮放（books.zoom）是「相對適合寬度」的倍數；0 表示適合頁面（捲頁檢視）。
+- 介面顯示的百分比：100% = 實際大小（96 DPI），即 zoom × 72 / 96。
 
 ## 測試
 - `tests/`：pytest，無視窗（conftest 設 QT_QPA_PLATFORM=offscreen）。

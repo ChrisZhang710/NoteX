@@ -365,6 +365,14 @@ class ShelfView(QWidget):
     def _slot(self, book_id: str) -> _Slot | None:
         return next((s for s in self.slots if s.book.id == book_id), None)
 
+    def cover_rect(self, book_id: str) -> QRectF | None:
+        """書本封面在 ShelfView 中的位置（開書動畫的起點）；不在畫面上時回傳 None。"""
+        slot = self._slot(book_id)
+        if slot is None:
+            return None
+        visible = self.visibleRegion().boundingRect()
+        return slot.rect if visible.intersects(slot.rect.toRect()) else None
+
     def book_at(self, pos: QPointF) -> Book | None:
         for slot in reversed(self.slots):
             if slot.rect.adjusted(-4, -6, 4, 2).contains(pos):
