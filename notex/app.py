@@ -65,7 +65,7 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget(self)
         self.setCentralWidget(self.stack)
         self.shelf = ShelfWindow(self.library, self.importer, self.client)
-        self.reader = ReaderWindow(self.library, self.client)
+        self.reader = ReaderWindow(self.library, self.client)  # 計算核心（KernelWorker）由閱讀器持有
         self.stack.addWidget(self.shelf)
         self.stack.addWidget(self.reader)
         self._opening = False
@@ -116,8 +116,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(APP_NAME)
 
     def closeEvent(self, ev) -> None:
-        if self.reader.book is not None:
-            self.reader.close_book()
+        self.reader.shutdown()  # 存檔、結束計算核心；要在關書庫之前
         self.importer.shutdown()
         self.client.shutdown()
         self.library.close()

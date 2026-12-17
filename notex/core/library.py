@@ -27,7 +27,7 @@ from pathlib import Path
 
 from ..paths import default_library_dir
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 SUPPORTED_SUFFIXES = (".pdf", ".epub")
 DEFAULT_SHELF = "我的書櫃"
 
@@ -80,6 +80,14 @@ CREATE TABLE cells(
     updated_at REAL NOT NULL
 );
 CREATE INDEX cells_order ON cells(book_id, ord);
+"""
+
+# v5（M4）：介面設定（計算紙寬度、紙張樣式……），跟著書庫走。value 是 JSON。
+_SCHEMA_V5 = """
+CREATE TABLE settings(
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 # v2（M2）：書籤
@@ -220,7 +228,26 @@ class Library:
                 self._db.executescript("BEGIN;" + _SCHEMA_V3 + "PRAGMA user_version=3; COMMIT;")
             if version < 4:
                 self._db.executescript("BEGIN;" + _SCHEMA_V4 + "PRAGMA user_version=4; COMMIT;")
-            # 之後：if version < 3: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
+            if version < 5:
+                self._db.executescript("BEGIN;" + _SCHEMA_V5 + "PRAGMA user_version=5; COMMIT;")
+            # 之後：if version < 6: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
+
+    # ---- 介面設定 ---------------------------------------------------------
+    def setting(self, key: str, default=None):
+        with self._lock:
+            row = self._db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        if row is None:
+            return default
+        try:
+            return json.loads(row[0])
+        except ValueError:
+            return default
+
+    def set_setting(self, key: str, value) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO settings(key, value) VALUES (?,?) "
+                             "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                             (key, json.dumps(value, ensure_ascii=False)))
 
     # ---- 查詢 -----------------------------------------------------------
     def _book(self, row: sqlite3.Row) -> Book:

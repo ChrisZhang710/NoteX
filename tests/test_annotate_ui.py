@@ -168,6 +168,25 @@ def test_snip_outside_page_is_rejected(reader):
     assert reader.last_snip is None
 
 
+def test_blank_spot_avoids_text_and_boxes():
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from notex.ui.ink import blank_spot
+
+    img = QImage(400, 600, QImage.Format.Format_RGB888)  # 200×300 point，2 倍
+    img.fill(QColor("#EFE8D8"))  # 掃描書的泛黃紙張也要算空白
+    p = QPainter(img)
+    p.fillRect(0, 0, 400, 300, QColor("black"))
+    p.end()
+    spot = blank_spot(img, 2.0, (80, 30), QPointF(50, 100), [])
+    assert spot is not None and spot.y() >= 150 and spot.y() < 165
+    spot2 = blank_spot(img, 2.0, (80, 30), QPointF(50, 100), [QRectF(0, 150, 200, 50)])
+    assert spot2.y() >= 200
+    assert blank_spot(img, 2.0, (80, 200), QPointF(50, 100), []) is None
+    assert blank_spot(img, 2.0, (900, 20), QPointF(0, 0), []) is None
+
+
 def test_layout_rich_math_and_error():
     from notex.ui.ink import layout_rich
 

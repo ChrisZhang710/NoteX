@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtGui import QImage
 
-from notex.core.library import DuplicateBookError, Library, LibraryError
+from notex.core.library import SCHEMA_VERSION, DuplicateBookError, Library, LibraryError
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -127,14 +127,14 @@ def test_upgrade_from_schema_v1(tmp_path, sample_pdf):
     book = lib.add_file(sample_pdf)
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
-    db.executescript("DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; DROP TABLE cells; PRAGMA user_version=1;")
+    db.executescript("DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; DROP TABLE cells; DROP TABLE settings; PRAGMA user_version=1;")
     db.close()
     lib = Library(tmp_path / "lib")
     assert lib.get(book.id).title == "工程數學"
     assert lib.toggle_bookmark(book.id, "p0") is True
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
     db.close()
 
 

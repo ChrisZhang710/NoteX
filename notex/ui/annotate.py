@@ -11,9 +11,10 @@ ReaderWindow 每開一本書建立一個 Annotator（關書時丟掉）。分工
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QTimer
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtWidgets import QApplication
 
@@ -30,6 +31,7 @@ HOVER_CLOSE_MS = 500
 ERASER_RADIUS_PX = 7
 MIN_POINT_DIST_PX = 0.8
 COMPOSITE_CACHE = 6
+DRAG_START_PX = 4  # 文字方塊：按住移動超過這個距離才算拖曳，否則是點一下編輯
 
 
 class Annotator(QObject):
@@ -44,6 +46,7 @@ class Annotator(QObject):
         self.live: Stroke | None = None          # 正在畫的筆跡
         self.erasing: list[Stroke] | None = None  # 這次拖曳擦到的筆跡
         self.eraser_pos: QPointF | None = None    # 橡皮擦游標（畫布座標）
+        self.drag: tuple[Note, Note, QPointF] | None = None  # 按住的文字方塊：(原本, 移動中的副本, 按下的畫布座標)
         self.hover_id: str | None = None
         self._card_hovered = False
         self.hover_card = NoteCard(reader.views)
@@ -101,10 +104,18 @@ class Annotator(QObject):
         page = self.reader.page
         strokes, notes = self.page_data(page)
         hidden = {s.id for s in self.erasing} if self.erasing else set()
+        if self.drag is not None:
+            hidden.add(self.drag[0].id)
         ink.paint_page_annotations(p, strokes, notes, origin, self.reader.page_size_pt(), zoom,
                                    self.reader.devicePixelRatioF(), hovered=self.hover_id, hidden=hidden)
         if self.live is not None:
             ink.paint_stroke(p, self.live, origin, zoom)
+        if self.drag is not None:
+            note = self.drag[1]
+            ink.paint_textbox(p, note, origin, zoom, self.reader.devicePixelRatioF())
+            p.setPen(QPen(QColor(45, 106, 214, 180), 1, Qt.PenStyle.DashLine))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRect(ink.textbox_rect(note, origin, zoom).adjusted(-4, -3, 4, 3))
         if self.eraser_pos is not None:
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -174,7 +185,7 @@ class Annotator(QObject):
                 return True
             hit = self.textbox_at(pos, origin, zoom)
             if hit is not None:
-                self.edit_note(hit)
+                self.drag = (hit, replace(hit), pos)  # 放開時才決定是拖曳還是點一下編輯
             else:
                 self.new_note("textbox", pt)
             return True
@@ -186,6 +197,15 @@ class Annotator(QObject):
 
     def move(self, tool: str, pos: QPointF, origin: QPointF, zoom: float) -> None:
         pt = self.to_page(pos, origin, zoom)
+        if self.drag is not None:
+            before, note, start = self.drag
+            d = pos - start
+            if note.x != before.x or note.y != before.y or d.manhattanLength() >= DRAG_START_PX:
+                w, h = self.reader.page_size_pt()
+                note.x = min(max(before.x + d.x() / zoom, 0.0), w - 10)
+                note.y = min(max(before.y + d.y() / zoom, 0.0), h - 10)
+                self.reader.canvas.update()
+            return
         if self.live is not None:
             last = self.live.points[-1]
             if abs(last[0] - pt.x()) * zoom + abs(last[1] - pt.y()) * zoom >= MIN_POINT_DIST_PX:
@@ -199,7 +219,14 @@ class Annotator(QObject):
             self.reader.canvas.update()
 
     def release(self, tool: str, pos: QPointF, origin: QPointF, zoom: float) -> None:
-        if self.live is not None:
+        if self.drag is not None:
+            (before, note, _), self.drag = self.drag, None
+            if (note.x, note.y) == (before.x, before.y):
+                self.edit_note(before)
+            else:
+                self.undo.push(SaveNote(note, before=before))
+            self.reader.canvas.update()
+        elif self.live is not None:
             stroke, self.live = self.live, None
             if stroke.tool == "highlighter" and len(stroke.points) == 1:
                 self.reader.canvas.update()
@@ -401,6 +428,33 @@ class Annotator(QObject):
             for k, v in vals.items():
                 setattr(note, k, v)
             self.undo.push(SaveNote(note))
+
+    def add_textbox(self, body: str, pt: QPointF) -> Note:
+        """不開編輯器直接放一個文字方塊（計算紙的「貼到書頁」）。
+
+        放在離 pt 最近的空白處；整頁都是字時放在 pt，和已有的文字方塊重疊就往下挪。
+        """
+        w, h = self.reader.page_size_pt()
+        note = Note.new(self.key(self.reader.page), "textbox", pt.x(), pt.y(), body,
+                        color=self.reader.pencil.color("text"), font_pt=11.0)
+        note.w = max(60.0, w - pt.x() - 24)
+        _, notes = self.page_data(self.reader.page)
+        taken = [ink.textbox_rect(n, QPointF(0, 0), 1.0) for n in notes if n.kind == "textbox"]
+        size = ink.textbox_rect(note, QPointF(0, 0), 1.0)
+        base = self.reader.fit_images.get(self.reader.page)
+        if base is not None and not self.reader.is_grid():
+            spot = ink.blank_spot(base[0], base[1], (size.width(), size.height()), pt, taken)
+            if spot is not None:
+                note.x, note.y = spot.x(), spot.y()
+                note.w = max(size.width() + 12, w - note.x - 24)  # 不能比量過的內容窄，否則會換行
+                self.undo.push(SaveNote(note))
+                return note
+        for r in sorted(taken, key=lambda r: r.top()):
+            if r.intersects(size.translated(0, note.y - pt.y())):
+                note.y = r.bottom() + 6
+        note.y = max(0.0, min(note.y, h - size.height() - 4))
+        self.undo.push(SaveNote(note))
+        return note
 
     def _edit_by_id(self, note_id: str) -> None:
         note = self.find_note(note_id)

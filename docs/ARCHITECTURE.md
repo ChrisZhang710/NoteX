@@ -22,7 +22,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 - **主行程絕不直接用 PyMuPDF 開大檔或渲染**。需要 PDF 資訊（目錄、搜尋、頁碼標籤）一律經渲染行程。
   例外：匯入時取第一頁當封面、匯出 PDF，可以在背景執行緒或渲染行程做，不能在主執行緒。
 - 背景執行緒不能碰 QWidget；只能發 signal 或建立 QImage。
-- 計算核心的執行（KernelSession.execute 是同步的）要放背景執行緒（M4 用 QThread 或 QThreadPool 包起來）。
+- 計算核心的執行（KernelSession.execute 是同步的）只在 KernelWorker 的背景執行緒；主執行緒只能呼叫 interrupt()／kill()。
 
 ## 模組地圖
 
@@ -54,11 +54,11 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/notes.py` | ✅ | NoteCard（展開的便利貼）、NoteEditor（原始碼＋即時預覽） |
 | `notex/ui/pencil_case.py` | ✅ | 鉛筆盒：工具畫成實物、顏色圓點 |
 | `notex/ui/snip.py` | ✅ | 截圖拖框遮罩 |
-| `notex/core/annotations.py` | ⬜ M3 | 筆跡、便利貼、文字方塊、插入頁的儲存與復原 |
-| `notex/ui/ink.py` | ⬜ M3 | 劃記圖層與工具 |
-| `notex/ui/sticky.py` | ⬜ M3 | 可收合便利貼 |
-| `notex/ui/snip.py` | ⬜ M3 | 一鍵截圖 |
-| `notex/ui/math_panel.py` | ⬜ M4 | 計算紙 |
+| `notex/core/cells.py` | ✅ | CellStore：計算紙儲存格的 CRUD、插入順序；save_result（換書後補存結果） |
+| `notex/mathx/worker.py` | ✅ | KernelWorker：背景執行緒＋排隊（世代編號）、中斷、強制重啟、關閉 |
+| `notex/ui/math_panel.py` | ✅ | MathPanel：便條本面板，格子增刪、執行、存檔、核心狀態 |
+| `notex/ui/math_cells.py` | ✅ | CellWidget（一格）、OutputView（文字／數學式／圖表／錯誤） |
+| `notex/ui/code_edit.py` | ✅ | CodeEdit：自動長高、Python 上色、縮排 |
 
 ## 資料
 
@@ -87,7 +87,8 @@ NoteX.exe（主行程，Qt 主執行緒）
 | notes | id、page_key、kind（sticky / textbox）、x、y、w、body、color、edge、pinned | body 是含 LaTeX 的原始文字，標題取第一行；edge = 標籤貼在哪一側頁緣 |
 | bookmarks | book_id、page_key、title、created_at | **已實作（schema v2）**。title 預設「第 237 頁」 |
 | snips | id、book_id、page_key、rect、image（blob）、created_at | 錯題本（v1） |
-| cells | id、book_id、ord、kind（python / latex）、source、output（json）、page_key | 計算紙 |
+| cells | id、book_id、page_key、ord、kind（python / latex）、source、output（json）、status | **已實作（schema v4）**。計算紙 |
+| settings | key、value（JSON） | **已實作（schema v5）**。介面設定：math_open、math_width、math_paper |
 
 ## 座標慣例
 - 劃記、便利貼、截圖範圍一律存 **PDF 頁面座標**（單位 point = 1/72 英吋，原點左上，y 向下；PyMuPDF 的慣例），跟縮放無關。

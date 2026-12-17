@@ -1,6 +1,6 @@
 # 交接說明（接手的 Claude 先讀這份）
 
-最後更新：2026-12-18，M3 完成時。
+最後更新：2026-12-18，M4 完成時。
 
 ## 這是什麼
 NoteX：Windows 原生的擬物化電子教科書閱讀器，給讀工程的學生用。
@@ -22,8 +22,8 @@ NoteX：Windows 原生的擬物化電子教科書閱讀器，給讀工程的學�
 ## 開發環境
 ```powershell
 cd C:\Users\0710r\Desktop\NoteX
-.venv\Scripts\python -m pytest -q                  # 全部測試（約 15 秒）
-.venv\Scripts\python -m notex                      # 開程式（目前是 M0 示範閱讀器）
+.venv\Scripts\python -m pytest -q                  # 全部測試（約 40 秒）
+.venv\Scripts\python -m notex                      # 開程式
 .venv\Scripts\python -m notex samples\engineering_math.pdf
 .venv\Scripts\python -m notex --selftest           # 無視窗自我檢查
 .venv\Scripts\python tools\make_sample_pdf.py      # 產生測試用假教科書 samples\engineering_math.pdf
@@ -34,6 +34,7 @@ cd C:\Users\0710r\Desktop\NoteX
 .venv\Scripts\python spikes\shelf_preview.py       # 書櫃各狀態截圖（暫時書庫在 spikes\out\devlib）
 .venv\Scripts\python spikes\reader_preview.py      # 閱讀器各狀態截圖與 JSON 摘要
 .venv\Scripts\python spikes\annotate_preview.py    # 劃記、便利貼、截圖的截圖
+.venv\Scripts\python spikes\math_preview.py          # 計算紙截圖（真的核心）
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。
 - 套件版本鎖在 `requirements.lock.txt`；重建：`.venv\Scripts\pip install -r requirements.lock.txt`。
@@ -51,13 +52,15 @@ cd C:\Users\0710r\Desktop\NoteX
   （ui/notes.py、ui/annotate.py、ui/ink.py）、一鍵截圖（ui/snip.py）、自動存檔與復原重做（core/annotations.py，schema v3）、
   插入方格紙頁（Library.insert_page／delete_page；閱讀器 self.pages 是閱讀順序）。截圖：`spikes\annotate_preview.py`。
 
-## 下一步：M4 計算紙
-1. 右側可拖寬度的面板（QSplitter），黃色橫線便條紙外觀（UI_SPEC「計算紙」）。一格 = 一段 Python／SymPy 程式碼＋輸出。
-2. 用 mathx/kernel.py 的 KernelClient（M0 已驗證：子行程、可中斷、SymPy 結果回傳 LaTeX）。輸出是 SymPy 物件時用
-   mathx/latex.py 排版；matplotlib 圖用 PNG 顯示。
-3. 每格記住「在哪一頁算的」（cells 資料表：book_id、page_key、ord、source、output）；點格子左邊的頁碼標籤跳回那頁。
-4. 「把結果貼回書頁」：把輸出的 LaTeX 變成目前頁的文字方塊（Annotator.new_note 的程式路徑可重用）。
-5. 已知小問題（M3 留下的）：便利貼同側太多時還沒有疊成「+3」；文字方塊不能拖曳移動。
+- **M4 計算紙完成（2026-12-18）**：右側便條本面板（Ctrl+M）。`ui/math_panel.py`（格子增刪、執行、存檔）、
+  `ui/math_cells.py`（一格的畫面）、`ui/code_edit.py`（程式碼框、上色、縮排）、`mathx/worker.py`（背景執行緒、排隊、中斷、重啟）、
+  `core/cells.py`（資料）。結果可貼到書頁（自動找空白處）；文字方塊可用文字工具（T）拖曳。截圖：`spikes\math_preview.py`。
+
+## 下一步
+1. UI 美化（進行中）。
+2. M5 打包驗收：安裝檔、跑完 ROADMAP 的 MVP 驗收情境 8 步。
+3. v1 功能（ROADMAP 功能清單）。
+已知小問題（M3 留下的）：便利貼同側太多時還沒有疊成「+3」。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。

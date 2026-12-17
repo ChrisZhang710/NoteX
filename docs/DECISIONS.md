@@ -78,3 +78,14 @@
 - 使用者回覆「其他應該就沒太大問題」，工前報告最後的待確認事項採建議值：匯入時複製原檔到書庫、支援 PDF 與 EPUB（MuPDF 本來就支援）、附 SciPy、LaTeX 只做數學式預覽（不編譯完整文件）、程式名稱 NoteX。
 - 以電腦（滑鼠、鍵盤、觸控板）為主，觸控筆支援放 v1。
 - 問 AI：MVP 只做截圖複製到剪貼簿；內建 AI 面板放 v1（是否要做，到時再問使用者）。
+
+## D15 2026-12-18 計算紙
+- 整個程式共用一個計算核心（KernelWorker），換書不重啟：變數還在，算到一半換書結果也會補寫回原本那格。
+- 「重啟」是直接殺掉核心行程再開，不是送中斷：使用者的 `except:` 可能把 KeyboardInterrupt 吃掉。
+- `input()` 停用（allow_stdin=False）：沒有介面可以回答，開著會讓核心永遠等下去。
+- 陷阱：元件還沒有父元件時呼叫 `setVisible(True)`／`show()`，會變成獨立視窗閃一下並搶走主視窗焦點
+  （tests/test_math_panel.py 的 test_adding_cells_opens_no_stray_window 會抓）。`hide()` 沒有這個問題。
+- 陷阱：QPlainTextEdit 游標已經在最底時的方向鍵、Esc 會往上傳給父元件。面板要自己吃掉（MathPanel.keyPressEvent），
+  否則在格子裡按 Esc 會關書。
+- 測試快捷鍵時視窗必須是啟用中的（QTest.qWaitForWindowActive），否則 QShortcut 不會觸發，「不會誤觸」的測試會假通過。
+- 測試中意外打開的對話框由 conftest 直接判失敗，不會卡住整個測試。

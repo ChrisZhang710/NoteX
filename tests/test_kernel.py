@@ -60,3 +60,27 @@ def test_restart_clears_variables(kernel):
     assert res.status == "error"
     # bootstrap 重新跑過，符號還在
     assert kernel.execute("diff(sin(x), x)").text().strip() == "cos(x)"
+
+
+def test_input_does_not_hang(kernel):
+    res = kernel.execute("input('?')", timeout=15)
+    assert res.status == "error" and any(o.get("ename") == "StdinNotImplementedError" for o in res.outputs)
+
+
+def test_huge_output_is_capped(kernel):
+    from notex.mathx.kernel import MAX_STREAM_CHARS
+
+    res = kernel.execute("for i in range(60000): print(i, 'abcdefgh')", timeout=60)
+    assert res.status == "ok"
+    assert len(res.outputs) == 1 and len(res.text()) < MAX_STREAM_CHARS * 1.5
+
+
+def test_kill_unblocks_execute():
+    k = KernelSession(bootstrap="")
+    k.start()
+    try:
+        threading.Timer(1.0, k.kill).start()
+        res = k.execute("while True:\n    try:\n        pass\n    except BaseException:\n        pass", timeout=20)
+        assert res.status == "error" and res.outputs[-1]["ename"] == "KernelDied"
+    finally:
+        k.shutdown()

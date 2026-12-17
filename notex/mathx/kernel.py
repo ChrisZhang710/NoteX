@@ -4,7 +4,7 @@
 而且可以「中斷」（保留變數）或「重啟」（清空變數）。
 
 KernelSession 是不依賴 Qt 的同步介面（方便測試）；
-計算紙介面會在背景執行緒呼叫它，再用 Qt signal 把結果丟回畫面（M4 實作）。
+計算紙介面在背景執行緒呼叫它，再用 Qt signal 把結果丟回畫面（mathx/worker.py）。
 
 結果格式 ExecResult.outputs 是依序的輸出清單，每項是 dict：
     {"type": "stream", "name": "stdout"|"stderr", "text": str}
@@ -26,6 +26,7 @@ from jupyter_client.manager import KernelManager
 from ..paths import local_app_dir, self_command
 
 KERNEL_NAME = "notex-python"
+MAX_STREAM_CHARS = 200_000  # 一格最多保留多少文字輸出（無窮迴圈裡 print 會把記憶體吃光）
 
 # 每次核心啟動（含重啟）後自動執行：常用套件與符號先準備好。
 BOOTSTRAP = """
@@ -112,7 +113,19 @@ class KernelSession:
     def interrupt(self) -> None:
         """中斷目前執行（變數保留），等同 Jupyter 的 ■。"""
         if self.km is not None:
-            self.km.interrupt_kernel()
+            try:
+                self.km.interrupt_kernel()
+            except Exception:  # noqa: BLE001 - 核心剛好結束或還沒起來：沒有東西可中斷
+                pass
+
+    def kill(self) -> None:
+        """立刻結束核心行程（可從任何執行緒呼叫）。正在等待的 execute() 會回傳 KernelDied。"""
+        process = getattr(getattr(self.km, "provisioner", None), "process", None)
+        if process is not None:
+            try:
+                process.kill()
+            except OSError:
+                pass  # 已經結束了
 
     def restart(self, timeout: float = 60.0) -> None:
         """重啟核心（變數清空），再跑一次 bootstrap。"""
@@ -136,8 +149,10 @@ class KernelSession:
     def execute(self, code: str, timeout: float | None = None) -> ExecResult:
         """同步執行一段程式碼。timeout=None 表示一直等到核心回到 idle。"""
         t0 = time.perf_counter()
-        msg_id = self.kc.execute(code, store_history=True)
+        # allow_stdin=False：input() 會立刻丟錯誤，而不是永遠等一個沒有介面可以回答的輸入
+        msg_id = self.kc.execute(code, store_history=True, allow_stdin=False)
         result = ExecResult(status="ok")
+        stream_chars = 0
         deadline = None if timeout is None else t0 + timeout
         while True:
             wait = 0.5 if deadline is None else max(0.0, min(0.5, deadline - time.perf_counter()))
@@ -156,7 +171,17 @@ class KernelSession:
                 continue
             kind, content = msg["msg_type"], msg["content"]
             if kind == "stream":
-                result.outputs.append({"type": "stream", "name": content["name"], "text": content["text"]})
+                text = content["text"]
+                if stream_chars < MAX_STREAM_CHARS:
+                    room = MAX_STREAM_CHARS - stream_chars
+                    stream_chars += len(text)
+                    if len(text) >= room:
+                        text = text[:room] + "\n…（輸出太多，後面省略）"
+                    last = result.outputs[-1] if result.outputs else None
+                    if last and last["type"] == "stream" and last["name"] == content["name"]:
+                        last["text"] += text
+                    else:
+                        result.outputs.append({"type": "stream", "name": content["name"], "text": text})
             elif kind == "execute_result":
                 result.outputs.append({"type": "result", "data": content["data"]})
                 result.execution_count = content.get("execution_count")

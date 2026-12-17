@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 
@@ -257,6 +258,37 @@ def textbox_rect(n: Note, origin: QPointF, zoom: float) -> QRectF:
 def paint_textbox(p: QPainter, n: Note, origin: QPointF, zoom: float, dpr: float = 1.0) -> None:
     lay = textbox_layout(n, zoom, dpr)
     lay.paint(p, QPointF(origin.x() + n.x * zoom, origin.y() + n.y * zoom))
+
+
+def blank_spot(image: QImage, scale: float, size: tuple[float, float], near: QPointF,
+               taken: list[QRectF]) -> QPointF | None:
+    """在頁面圖上找一塊放得下 size（point）的空白，回傳最靠近 near 的左上角；整頁都滿了回傳 None。
+
+    image 是整頁的渲染圖（scale = 每 point 幾像素），taken 是已經有文字方塊的範圍（point）。
+    先縮成每格 4 point 的小圖：一格裡只要有比紙張暗的畫素就算有內容；再用累加表快速查每個位置。
+    """
+    cell = 4.0
+    cols, rows = int(image.width() / scale / cell), int(image.height() / scale / cell)
+    need_w, need_h = int(np.ceil(size[0] / cell)) + 2, int(np.ceil(size[1] / cell)) + 2
+    if need_w > cols or need_h > rows:
+        return None
+    gray = image.convertToFormat(QImage.Format.Format_Grayscale8)
+    arr = np.frombuffer(gray.constBits(), np.uint8).reshape(gray.height(), gray.bytesPerLine())[:, : gray.width()]
+    paper = np.median(arr)  # 掃描書的紙張不是純白
+    ys = (np.arange(rows + 1) * cell * scale).astype(int)
+    xs = (np.arange(cols + 1) * cell * scale).astype(int)
+    dark = np.minimum.reduceat(np.minimum.reduceat(arr, ys[:-1], axis=0), xs[:-1], axis=1) < paper - 60
+    for r in taken:
+        dark[max(0, int(r.top() / cell)): int(r.bottom() / cell) + 1,
+             max(0, int(r.left() / cell)): int(r.right() / cell) + 1] = True
+    total = np.pad(dark.astype(np.int32).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    used = (total[need_h:, need_w:] - total[:-need_h, need_w:] - total[need_h:, :-need_w]
+            + total[:-need_h, :-need_w])
+    free_y, free_x = np.nonzero(used == 0)
+    if len(free_y) == 0:
+        return None
+    best = np.argmin(np.hypot((free_x + 1) * cell - near.x(), (free_y + 1) * cell - near.y()))
+    return QPointF((free_x[best] + 1) * cell, (free_y[best] + 1) * cell)
 
 
 # ---- 便利貼標籤 ------------------------------------------------------------------

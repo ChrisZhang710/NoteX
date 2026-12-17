@@ -1,4 +1,4 @@
-"""閱讀器畫面（M2 閱讀、M3 劃記）。
+"""閱讀器畫面（M2 閱讀、M3 劃記、M4 計算紙）。
 
 結構：
     ReaderWindow
@@ -7,6 +7,7 @@
       │     ├─ PageCurlWidget：「適合頁面」大小，拖書角捲頁、點左右邊緣翻頁、滾輪翻頁
       │     │   （劃記先合成進頁面圖再交給它，見 Annotator.composite）
       │     └─ QScrollArea → PageCanvas：放大檢視與書寫，可平移；劃記即時畫在這裡
+      │     右側：計算紙 MathPanel（QSplitter 拖寬度，Ctrl+M 開關；寬度與開關記在書庫設定）
       └─ BottomBar：頁面滑桿、縮放按鈕
 
 兩種檢視的切換規則：縮放 ≤ 適合頁面且工具是手形 → 捲頁檢視；放大或選了其他工具 → PageCanvas。
@@ -27,16 +28,18 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QListWidget, QListWidgetItem,
-                               QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QStackedWidget, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QSplitter, QStackedWidget,
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import APP_NAME
 from ..core.library import Book, Library, LibraryError, PageEntry
 from ..core.pagenum import PageNumbers
+from ..mathx.worker import KernelWorker
 from ..render.client import RenderClient
 from . import ink, skin
 from .annotate import Annotator
 from .chrome import MetalBar, MetalButton, show_toast
+from .math_panel import MathPanel
 from .page_curl import PageCurlWidget
 from .pencil_case import PencilCase
 from .snip import SnipOverlay
@@ -381,10 +384,12 @@ class BottomBar(QWidget):
 class ReaderWindow(QWidget):
     closed = Signal()
 
-    def __init__(self, library: Library, client: RenderClient, parent: QWidget | None = None):
+    def __init__(self, library: Library, client: RenderClient, parent: QWidget | None = None,
+                 kernel: KernelWorker | None = None):
         super().__init__(parent)
         self.library = library
         self.client = client
+        self.kernel = kernel or KernelWorker(self)  # 第一次執行計算時才真的啟動核心
         self.book: Book | None = None
         self.doc: dict | None = None
         self.nums: PageNumbers | None = None
@@ -420,8 +425,12 @@ class ReaderWindow(QWidget):
         self.btn_page = MetalButton("")
         self.btn_page.setToolTip("跳到課本第幾頁（Ctrl+G）")
         self.btn_page.clicked.connect(self.ask_go_to)
+        self.btn_math = MetalButton("計算紙")
+        self.btn_math.setToolTip("Python／SymPy 計算紙（Ctrl+M）")
+        self.btn_math.clicked.connect(self.toggle_math)
         self.bar.add_right(self.btn_mark)
         self.bar.add_right(self.btn_page)
+        self.bar.add_right(self.btn_math)
 
         # ---- 檢視區 ----
         self.curl = PageCurlWidget()
@@ -460,7 +469,23 @@ class ReaderWindow(QWidget):
         self.pencil.snipRequested.connect(self.start_snip)
         middle.addWidget(self.drawer)
         middle.addWidget(self.pencil)
-        middle.addWidget(self.views, 1)
+        self.math = MathPanel(library, self.kernel, self.page_tag, lambda: self.page_key() if self.pages else "")
+        self.math.hide()
+        self.math.pageRequested.connect(self._math_page)
+        self.math.pasteRequested.connect(self.paste_to_page)
+        self.math.escaped.connect(lambda: self.views.currentWidget().setFocus())
+        self.math.closeRequested.connect(self.toggle_math)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.setHandleWidth(5)
+        self.splitter.setStyleSheet("QSplitter::handle { background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
+                                    " stop:0 #2A1A0E, stop:0.5 #8B5A2B, stop:1 #2A1A0E); }")
+        self.splitter.addWidget(self.views)
+        self.splitter.addWidget(self.math)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setChildrenCollapsible(False)
+        self.splitter.splitterMoved.connect(self._splitter_moved)
+        middle.addWidget(self.splitter, 1)
 
         self.bottom = BottomBar()
         self.bottom.slider.sliderMoved.connect(self._slider_moved)
@@ -485,6 +510,10 @@ class ReaderWindow(QWidget):
         self._resize_timer.setSingleShot(True)
         self._resize_timer.setInterval(200)
         self._resize_timer.timeout.connect(self._after_resize)
+        self._fit_zoom_seen = 0.0  # 上次算出的「適合頁面」縮放，判斷改變大小前是不是剛好適合頁面
+        self._math_width_timer = QTimer(self, singleShot=True, interval=400)
+        self._math_width_timer.timeout.connect(
+            lambda: self.math.isVisible() and library.set_setting("math_width", self.math.width()))
         client.rendered.connect(self._on_rendered)
         client.failed.connect(self._on_failed)
 
@@ -499,7 +528,7 @@ class ReaderWindow(QWidget):
             ("T", lambda: self.pencil.set_tool("text")), ("N", self.new_sticky_at_cursor),
             ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+Shift+S", self.start_snip), ("Ctrl+Shift+N", self.toggle_all_notes),
-            ("Ctrl+Shift+G", self.insert_grid_page),
+            ("Ctrl+Shift+G", self.insert_grid_page), ("Ctrl+M", self.toggle_math), ("Ctrl+.", self.math.interrupt),
         ]
         for keys, fn in shortcuts:
             sc = QShortcut(QKeySequence(keys), self)
@@ -545,6 +574,10 @@ class ReaderWindow(QWidget):
             self._set_mode("curl" if self.curl_ok else "canvas")
             if not self.curl_ok:
                 self.zoom = self._fit_page_zoom()
+        self._fit_zoom_seen = self._fit_page_zoom()
+        self.math.set_book(book.id)
+        if bool(self.library.setting("math_open", False)) != self.math.isVisibleTo(self):
+            self._show_math(not self.math.isVisibleTo(self))
         self._after_page_change()
         self.views.currentWidget().setFocus()
         return True
@@ -560,9 +593,17 @@ class ReaderWindow(QWidget):
             self.client.close_doc(self.doc["doc"])
         self.book, self.doc = None, None
         self._dispose_annotator()
+        self.math.set_book(None)
         self.fit_images, self.hires, self.pending = {}, None, {}
         self.curl.clear()
         self.closed.emit()
+
+    def shutdown(self) -> None:
+        """關程式前呼叫（書庫還開著的時候）：計算紙存檔、結束計算核心。"""
+        if self.book is not None:
+            self.close_book()
+        self.math.shutdown()
+        self.kernel.shutdown()
 
     def _dispose_annotator(self) -> None:
         if self.annot is not None:
@@ -617,6 +658,15 @@ class ReaderWindow(QWidget):
         src = self._pdf_before(i)
         label = self.nums.label(src) if src is not None else "?"
         return f"方格紙（第 {label} 頁後）" if self.is_grid(i) else f"第 {label} 頁"
+
+    def page_tag(self, key: str) -> str:
+        """計算紙格子上的頁碼籤：「p.237」「p.237 方格紙」。"""
+        i = self.index_of(key)
+        if i is None or not self.nums:
+            return "（頁已刪除）"
+        src = self._pdf_before(i)
+        label = f"p.{self.nums.label(src)}" if src is not None else "p.?"
+        return f"{label} 方格紙" if self.is_grid(i) else label
 
     def go_to_key(self, key: str) -> None:
         i = self.index_of(key)
@@ -900,10 +950,16 @@ class ReaderWindow(QWidget):
     def _after_resize(self) -> None:
         if not self.doc:
             return
+        fit = self._fit_page_zoom()
+        was_fit = abs(self.zoom - self._fit_zoom_seen) < self._fit_zoom_seen * 0.005
+        self._fit_zoom_seen = fit
         if self.mode == "canvas":
+            if was_fit:  # 拿著筆、剛好適合頁面時改變大小：維持適合頁面
+                self.zoom_fit_page()
             self._resize_canvas()
             self._hires_timer.start()
         self._request_around()  # 適合頁面的解析度變很多時會重新渲染
+        self._update_ribbon()
         self._relayout_cards()
 
     def _gl_failed(self, message: str) -> None:
@@ -989,6 +1045,51 @@ class ReaderWindow(QWidget):
     def toggle_drawer(self) -> None:
         self.drawer.setVisible(not self.drawer.isVisible())
         self._resize_timer.start()
+
+    # ---- 計算紙（M4）----------------------------------------------------------
+    def toggle_math(self) -> None:
+        show = not self.math.isVisible()
+        self._show_math(show)
+        self.library.set_setting("math_open", show)
+        if not show:
+            self.views.currentWidget().setFocus()
+        elif self.math.ordered():
+            self.math.ordered()[-1].editor.setFocus()
+        else:
+            self.math.setFocus()
+
+    def _show_math(self, show: bool) -> None:
+        self.math.setVisible(show)
+        if show:
+            total = self.splitter.width()
+            want = int(self.library.setting("math_width", 430))
+            want = max(self.math.minimumWidth(), min(want, total - 320))  # 書頁至少留 320 px
+            self.splitter.setSizes([total - want, want])
+        self.btn_math.set_kind("done" if show else "normal")
+        self._resize_timer.start()
+
+    def _splitter_moved(self, _pos: int, _index: int) -> None:
+        self._math_width_timer.start()
+        self._resize_timer.start()
+
+    def _math_page(self, key: str) -> None:
+        if self.index_of(key) is None:
+            show_toast(self, "那一頁已經刪除了", 1500)
+        else:
+            self.go_to_key(key)
+
+    def paste_to_page(self, text: str) -> None:
+        """計算結果貼到目前頁：放在看得到的範圍裡，可以復原、可以用文字工具拖到別處。"""
+        geo = self.view_geometry()
+        if self.annot is None or geo is None:
+            return
+        origin, zoom = geo
+        w, h = self.page_size_pt()
+        # 看得到的頁面範圍（point）
+        x0, y0 = max(0.0, -origin.x() / zoom), max(0.0, -origin.y() / zoom)
+        y1 = min(h, (self.views.height() - origin.y()) / zoom)
+        self.annot.add_textbox(text, QPointF(min(x0 + 40, w * 0.6), y0 + (y1 - y0) * 0.4))
+        show_toast(self, "已貼到書頁；按 T 後可以拖到想要的位置", 2600)
 
     def toggle_chrome(self) -> None:
         """點頁面中間：隱藏／顯示上下工具列（專心閱讀）。"""
@@ -1120,6 +1221,7 @@ class ReaderWindow(QWidget):
         s.setRange(0, max(0, self.page_count() - 1))
         s.blockSignals(False)
         self._reload_bookmarks()
+        self.math.refresh_labels()
 
     def show_page_menu(self, global_pos) -> None:
         if not self.doc:

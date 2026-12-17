@@ -16,6 +16,7 @@ from __future__ import annotations
 import itertools
 import multiprocessing as mp
 import threading
+import traceback
 from concurrent.futures import Future
 from dataclasses import dataclass
 from multiprocessing import shared_memory
@@ -49,6 +50,7 @@ class RenderClient(QObject):
         self._doc_ids = itertools.count(1)
         self._futures: dict[int, Future] = {}
         self._lock = threading.Lock()
+        self._closing = False
         self._reader = threading.Thread(target=self._read_loop, name="notex-render-reader", daemon=True)
         self._reader.start()
 
@@ -90,12 +92,14 @@ class RenderClient(QObject):
                     fut.cancel()
 
     def shutdown(self) -> None:
+        self._closing = True
         if self._proc.is_alive():
             self._req_q.put({"op": "quit"})
             self._proc.join(timeout=3)
             if self._proc.is_alive():
                 self._proc.kill()
         self._resp_q.put(None)  # 讓讀取執行緒結束
+        self._reader.join(timeout=3)  # 等它停下來，這個 QObject 才能安全刪除
 
     # ---- 回覆 -----------------------------------------------------------
     def _read_loop(self) -> None:
@@ -103,25 +107,34 @@ class RenderClient(QObject):
             msg = self._resp_q.get()
             if msg is None:
                 return
-            req_id = msg.get("id")
-            with self._lock:
-                fut = self._futures.pop(req_id, None)
-            if not msg.get("ok"):
-                err = msg.get("error", "渲染失敗")
-                if fut is not None and not fut.cancelled():
-                    fut.set_exception(RuntimeError(err))
-                self.failed.emit(req_id or 0, err)
-                continue
-            if "shm" in msg:
-                image = self._take_image(msg)
-                if fut is not None and not fut.cancelled():
-                    fut.set_result(RenderResult(req_id, image, msg["ms"]))
-                self.rendered.emit(req_id, image)
-            elif fut is not None and not fut.cancelled():
-                result = msg.get("info", msg.get("rects", True))
-                if isinstance(result, dict) and fut.__dict__.get("doc_id"):
-                    result = {**result, "doc": fut.doc_id}
-                fut.set_result(result)
+            if self._closing:
+                continue  # 正在關閉：渲染行程已經收掉共享記憶體，圖拿不到也不需要了
+            try:
+                self._handle(msg)
+            except Exception:  # noqa: BLE001 - 這個執行緒死掉的話之後所有頁面都不會出現
+                if not self._closing:
+                    traceback.print_exc()
+
+    def _handle(self, msg: dict) -> None:
+        req_id = msg.get("id")
+        with self._lock:
+            fut = self._futures.pop(req_id, None)
+        if not msg.get("ok"):
+            err = msg.get("error", "渲染失敗")
+            if fut is not None and not fut.cancelled():
+                fut.set_exception(RuntimeError(err))
+            self.failed.emit(req_id or 0, err)
+            return
+        if "shm" in msg:
+            image = self._take_image(msg)
+            if fut is not None and not fut.cancelled():
+                fut.set_result(RenderResult(req_id, image, msg["ms"]))
+            self.rendered.emit(req_id, image)
+        elif fut is not None and not fut.cancelled():
+            result = msg.get("info", msg.get("rects", True))
+            if isinstance(result, dict) and fut.__dict__.get("doc_id"):
+                result = {**result, "doc": fut.doc_id}
+            fut.set_result(result)
 
     def _take_image(self, msg: dict) -> QImage:
         shm = shared_memory.SharedMemory(name=msg["shm"])
