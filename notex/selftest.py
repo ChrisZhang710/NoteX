@@ -1,0 +1,99 @@
+"""不開視窗的整體自我檢查：`python -m notex --selftest` 或 `NoteX.exe --selftest`。
+
+主要用途是驗證「打包後的 EXE」裡每個關鍵零件都還能動：
+渲染行程（multiprocessing）、PyMuPDF、LaTeX 排版、計算核心（同一支 EXE 以 --kernel 啟動）。
+結果以 JSON 印出，並寫到 %LOCALAPPDATA%\\NoteX\\selftest.json；全部通過回傳 0。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import threading
+import time
+import traceback
+from pathlib import Path
+
+
+def _check(results: dict, name: str, fn) -> None:
+    t0 = time.perf_counter()
+    try:
+        detail = fn()
+        results[name] = {"ok": True, "seconds": round(time.perf_counter() - t0, 2), "detail": detail}
+    except Exception as exc:
+        results[name] = {"ok": False, "seconds": round(time.perf_counter() - t0, 2),
+                         "error": f"{exc}", "traceback": traceback.format_exc()}
+
+
+def run_selftest() -> int:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtGui import QGuiApplication
+
+    app = QGuiApplication.instance() or QGuiApplication([])  # noqa: F841
+    results: dict = {}
+
+    def pdf_render():
+        import pymupdf
+
+        from .render.client import RenderClient
+
+        path = Path(tempfile.gettempdir()) / "notex_selftest.pdf"
+        doc = pymupdf.open()
+        page = doc.new_page()
+        page.insert_text((72, 100), "NoteX selftest 自我檢查 F(s) = 1/(s^2+1)", fontname="china-t", fontsize=14)
+        doc.save(path)
+        client = RenderClient()
+        try:
+            info = client.open(path).result(timeout=60)
+            res = client.render(info["doc"], 0, 2.0).result(timeout=60)
+            return {"pages": info["page_count"], "image": [res.image.width(), res.image.height()], "ms": round(res.ms, 1)}
+        finally:
+            client.shutdown()
+
+    def latex():
+        from .mathx.latex import render_latex
+
+        img = render_latex(r"A = \begin{bmatrix} 2 & 1 \\ 1 & 3 \end{bmatrix},\ \int_0^\infty e^{-st}dt", size=20)
+        return [img.width(), img.height()]
+
+    def kernel():
+        from .mathx.kernel import KernelSession
+
+        k = KernelSession()
+        try:
+            startup = k.start()
+            res = k.execute("laplace_transform(sin(t), t, s, noconds=True)")
+            latex_out = res.first("text/latex")
+            # 打包後最容易漏的：scipy 子模組、matplotlib 輸出圖、pint 單位、標準函式庫
+            extra = k.execute(
+                "import scipy.signal, scipy.integrate, fractions, statistics\n"
+                "plt.plot([0, 1], [0, 1]); plt.show()\n"
+                "print((5 * ureg.kiloohm * 2 * ureg.milliampere).to(ureg.volt))"
+            )
+            if extra.status != "ok" or not extra.first("image/png"):
+                raise RuntimeError(f"套件檢查失敗：{extra.text()}")
+            timer = threading.Timer(1.0, k.interrupt)
+            timer.start()
+            stopped = k.execute("while True:\n    pass", timeout=20)
+            alive = k.execute("1 + 1").text().strip()
+            return {"startup_s": round(startup, 2), "laplace": latex_out, "packages": extra.text().strip(),
+                    "interrupt": stopped.status, "after_interrupt": alive}
+        finally:
+            k.shutdown()
+
+    _check(results, "pdf_render", pdf_render)
+    _check(results, "latex", latex)
+    _check(results, "kernel", kernel)
+
+    ok = all(r["ok"] for r in results.values())
+    results["all_ok"] = ok
+    text = json.dumps(results, ensure_ascii=False, indent=2)
+    print(text)
+    try:
+        from .paths import local_app_dir
+
+        (local_app_dir() / "selftest.json").write_text(text, encoding="utf-8")
+    except Exception:
+        pass
+    return 0 if ok else 1

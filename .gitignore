@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+.pytest_cache/
+# 開發時產生的測試資料與量測輸出
+samples/*.pdf
+spikes/out/
+devdata/
+build_log.txt

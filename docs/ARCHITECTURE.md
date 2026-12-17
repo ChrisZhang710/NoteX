@@ -1,0 +1,88 @@
+# NoteX 架構
+
+## 一句話
+介面只管畫面；PDF 渲染與 Python 計算各在獨立行程，卡住也不會拖垮閱讀與書寫。
+
+## 行程與執行緒
+
+```text
+NoteX.exe（主行程，Qt 主執行緒）
+ ├─ 介面：書櫃、閱讀器（捲頁 GL + 劃記圖層）、計算紙、封面編輯器
+ ├─ 核心服務：書庫(SQLite)、劃記儲存、渲染排程、文件服務、計算連線
+ ├─ 背景執行緒 notex-render-reader：收渲染結果 → 發 Qt signal
+ │
+ ├─ 子行程 notex-render（multiprocessing spawn）：PyMuPDF 開檔、渲染、搜尋
+ │     ↕ multiprocessing.Queue（請求／回覆 dict） + SharedMemory（畫素）
+ │
+ └─ 子行程 計算核心（NoteX.exe --kernel -f <conn.json>，即 ipykernel）
+       ↕ Jupyter 協定（ZeroMQ，127.0.0.1）
+```
+
+規則：
+- **主行程絕不直接用 PyMuPDF 開大檔或渲染**。需要 PDF 資訊（目錄、搜尋、頁碼標籤）一律經渲染行程。
+  例外：匯入時取第一頁當封面、匯出 PDF，可以在背景執行緒或渲染行程做，不能在主執行緒。
+- 背景執行緒不能碰 QWidget；只能發 signal 或建立 QImage。
+- 計算核心的執行（KernelSession.execute 是同步的）要放背景執行緒（M4 用 QThread 或 QThreadPool 包起來）。
+
+## 模組地圖
+
+狀態：✅ 已完成並有測試　🟡 雛形　⬜ 未開始
+
+| 路徑 | 狀態 | 內容 |
+| --- | --- | --- |
+| `notex/__main__.py` | ✅ | 進入點；`--kernel` 啟動計算核心、`--selftest` 自我檢查、否則開程式 |
+| `notex/paths.py` | ✅ | 所有路徑（書庫、%LOCALAPPDATA%、是否打包、啟動自己的命令） |
+| `notex/app.py` | 🟡 | 目前是 M0 示範閱讀器（開 PDF、捲頁翻頁）；M1 改成書櫃 → 閱讀器 |
+| `notex/selftest.py` | ✅ | 不開視窗檢查渲染、LaTeX、計算核心；打包後驗證用 |
+| `notex/render/worker.py` | ✅ | 渲染行程：open / close / render / search / cancel / release，priority 排程 |
+| `notex/render/client.py` | ✅ | RenderClient：Future + Qt signal 兩種介面 |
+| `notex/ui/page_curl.py` | ✅ | PageCurlWidget：GPU 圓柱捲頁、拖曳書角、自動翻頁、書脊限制 |
+| `notex/mathx/latex.py` | ✅ | LaTeX → SVG → QImage；`split_text_math` 切文字與公式 |
+| `notex/mathx/kernel.py` | ✅ | KernelSession：啟動、執行、中斷、重啟；bootstrap 預載 SymPy 等 |
+| `notex/mathx/kernel_entry.py` | ✅ | `--kernel` 子行程進入點 |
+| `notex/core/library.py` | ⬜ M1 | 書庫：SQLite schema、匯入、封面、進度 |
+| `notex/ui/shelf.py` | ⬜ M1 | 書櫃畫面（木書架、書本、編輯模式、拖放匯入） |
+| `notex/ui/cover_editor.py` | ⬜ M1 | 封面編輯器 |
+| `notex/ui/skin.py` | ⬜ M1 | 擬物化材質產生（木紋、亞麻、皮革用程式產生並快取成 PNG） |
+| `notex/ui/reader.py` | ⬜ M2 | 閱讀器視窗：工具列、抽屜、頁面滑桿、縮放平移 |
+| `notex/core/annotations.py` | ⬜ M3 | 筆跡、便利貼、文字方塊、插入頁的儲存與復原 |
+| `notex/ui/ink.py` | ⬜ M3 | 劃記圖層與工具 |
+| `notex/ui/sticky.py` | ⬜ M3 | 可收合便利貼 |
+| `notex/ui/snip.py` | ⬜ M3 | 一鍵截圖 |
+| `notex/ui/math_panel.py` | ⬜ M4 | 計算紙 |
+
+## 資料
+
+### 資料夾
+```text
+文件\NoteX 書櫃\            （預設；NOTEX_DATA_DIR 可覆寫）
+  library.db                SQLite（WAL 模式）
+  books\<uuid>\
+    original.pdf            匯入時複製的原檔，之後不再改寫
+    cover.png               封面（自訂或自動）
+    thumbs\                 縮圖快取，可刪除重建
+%LOCALAPPDATA%\NoteX\
+  kernels\notex-python\kernel.json
+  selftest.json
+```
+
+### 資料表（M1、M3、M4 實作時照這個建，改了要同步更新本檔）
+
+| 資料表 | 主要欄位 | 說明 |
+| --- | --- | --- |
+| books | id、title、shelf、added_at、last_opened_at、last_page_key、zoom、page_offset、cover_kind | page_offset：PDF 沒有頁碼標籤時，使用者手動設定的印刷頁碼偏移 |
+| pages | book_id、page_key、ord、kind（pdf / grid / blank）、source_page | 閱讀順序；插入的方格紙頁也是一頁。page_key 是固定字串（原書頁用 `p<index>`，插入頁用 uuid），插頁後舊劃記不會錯位 |
+| strokes | id、page_key、tool、color、width、points（blob）、bbox、created_at | points = 每點 (x, y, pressure) 的 float32 little-endian；座標是 PDF 頁面單位（point） |
+| notes | id、page_key、kind（sticky / textbox）、x、y、w、body、color、edge、pinned | body 是含 LaTeX 的原始文字，標題取第一行；edge = 標籤貼在哪一側頁緣 |
+| snips | id、book_id、page_key、rect、image（blob）、created_at | 錯題本（v1） |
+| cells | id、book_id、ord、kind（python / latex）、source、output（json）、page_key | 計算紙 |
+
+## 座標慣例
+- 劃記、便利貼、截圖範圍一律存 **PDF 頁面座標**（單位 point = 1/72 英吋，原點左上，y 向下；PyMuPDF 的慣例），跟縮放無關。
+- 畫面座標 = 頁面座標 × 縮放 × devicePixelRatio，轉換集中在閱讀器（M2），不要散落各處。
+- PageCurlWidget 內部用「頁面在視窗中的像素」，它只是動畫元件，不知道 PDF 座標。
+
+## 測試
+- `tests/`：pytest，無視窗（conftest 設 QT_QPA_PLATFORM=offscreen）。
+- `spikes/`：需要真視窗或量測的腳本，輸出放 spikes/out/（不進 git）。
+- 打包驗證：`dist\NoteX\NoteX.exe --selftest`。

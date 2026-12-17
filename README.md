@@ -1,0 +1,32 @@
+# NoteX
+
+擬物化電子教科書閱讀器（Windows）：木書櫃、仿真捲頁翻書、劃記與打字、可收合 LaTeX 便利貼、
+一鍵截圖問 AI，以及旁邊的 Python（SymPy）／LaTeX 計算紙。給讀工程的人一邊讀課本一邊算數學。
+
+目前進度：**M0 技術驗證完成**（見 docs/M0_REPORT.md），下一步是 M1 書櫃。
+
+## 執行（開發模式）
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\pip install -r requirements.lock.txt
+.venv\Scripts\python tools\make_sample_pdf.py
+.venv\Scripts\python -m notex samples\engineering_math.pdf
+```
+→ / PageDown 下一頁、← / PageUp 上一頁、拖曳頁面右下角捲頁、Ctrl+O 開其他 PDF。
+
+## 測試與打包
+```powershell
+.venv\Scripts\python -m pytest -q
+.venv\Scripts\pyinstaller packaging\notex.spec --noconfirm
+dist\NoteX\NoteX.exe --selftest
+```
+
+## 文件
+| 檔案 | 內容 |
+| --- | --- |
+| docs/HANDOFF.md | 現況、下一步、指令、慣例（接手先讀） |
+| docs/ROADMAP.md | 里程碑 M0–M6、39 項功能、MVP 驗收情境 |
+| docs/ARCHITECTURE.md | 行程架構、模組地圖、資料表、座標慣例 |
+| docs/UI_SPEC.md | 擬物化視覺、便利貼行為、快捷鍵 |
+| docs/DECISIONS.md | 技術決策與踩過的坑 |
+| docs/M0_REPORT.md | M0 實測數字 |

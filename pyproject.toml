@@ -1,0 +1,29 @@
+[project]
+name = "notex"
+version = "0.0.1"
+description = "擬物化電子教科書閱讀器：書櫃、仿真翻頁、劃記、便利貼與 Python/LaTeX 計算紙"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "PySide6>=6.8",
+    "PyMuPDF>=1.24",
+    "sympy>=1.13",
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "matplotlib>=3.9",
+    "pint>=0.24",
+    "ipykernel>=6.29",
+    "jupyter_client>=8.6",
+    "ziamath>=0.12",
+    "latex2mathml>=3.77",
+    "pygments>=2.18",
+    "antlr4-python3-runtime==4.11",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyinstaller>=6.10"]
+
+[project.scripts]
+notex = "notex.__main__:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
