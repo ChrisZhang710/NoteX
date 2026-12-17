@@ -54,7 +54,7 @@ def test_render_clip(client, sample_pdf):
 
 def test_search(client, sample_pdf):
     info = client.open(sample_pdf).result(timeout=30)
-    rects = client.search(info["doc"], page=4, text="初值定理").result(timeout=30)
+    rects = client.search(info["doc"], page=4, text="初值定理").result(timeout=30)["rects"]
     assert len(rects) >= 1
 
 

@@ -49,6 +49,10 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/reader.py` | ✅ | ReaderWindow：捲頁檢視（PageCurlWidget）↔ 放大檢視（PageCanvas）、渲染快取與預渲染、高解析度重繪、目錄／書籤抽屜、頁面滑桿、跳頁 |
 | `notex/core/pagenum.py` | ✅ | PageNumbers：頁序 ↔ 印刷頁碼（PDF 標籤或 page_offset、羅馬數字、#N） |
 | `notex/core/annotations.py` | ✅ | AnnotationStore（strokes、notes 的 CRUD、每頁 revision）、UndoStack 與指令物件 |
+| `notex/ui/drawer.py` | ✅ | Drawer：左側皮革抽屜（目錄、書籤、筆記、搜尋），只顯示與發訊號 |
+| `notex/ui/book_search.py` | ✅ | BookSearch：整本書搜尋，一次問渲染行程一頁，不擋翻頁 |
+| `notex/ui/tint.py` | ✅ | 紙張顏色（米白、護眼綠、夜間）與夜間筆跡換色 |
+| `notex/ui/theme.py` | ✅ | 對話框、選單、捲軸的固定淺色主題 |
 | `notex/ui/annotate.py` | ✅ | Annotator：工具的滑鼠互動、便利貼標籤停留展開與釘選、捲頁合成圖、截圖加劃記 |
 | `notex/ui/ink.py` | ✅ | 劃記畫法（筆跡平滑、螢光筆 Multiply、便利貼標籤排列）與「文字＋LaTeX」排版 layout_rich |
 | `notex/ui/notes.py` | ✅ | NoteCard（展開的便利貼）、NoteEditor（原始碼＋即時預覽） |

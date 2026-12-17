@@ -1,7 +1,8 @@
 """劃記預覽：鋼筆、螢光筆、LaTeX 文字方塊、便利貼（收合、停留展開、釘選）、捲頁合成、截圖。
 
 用法：.venv\\Scripts\\python spikes\\annotate_preview.py
-輸出：spikes/out/annot_*.png（含 annot_snip.png = 截圖功能複製到剪貼簿的那張、annot_grid_*.png = 插入的方格紙頁）。
+輸出：spikes/out/annot_*.png（含 annot_snip.png = 截圖功能複製到剪貼簿的那張、annot_grid_*.png = 插入的方格紙頁、
+annot_night_*／cream_notes／search = 紙張顏色、筆記清單、搜尋）。
 """
 
 from __future__ import annotations
@@ -107,7 +108,17 @@ def main() -> None:
         (10, snip),
         (1500, lambda: r.last_snip and r.last_snip.save(str(OUT / "annot_snip.png"))),
         (10, lambda: r.pencil.set_tool("hand")),
-        (10, r.insert_grid_page),                  # 在第 3 頁後插入方格紙，寫一段計算
+        # 紙張顏色、筆記清單、搜尋
+        (10, lambda: r.set_page_tint("night")),
+        (500, lambda: shot("night_curl")),
+        (10, lambda: r.pencil.set_tool("pen")),
+        (900, lambda: shot("night_canvas")),
+        (10, lambda: (r.pencil.set_tool("hand"), r.set_page_tint("cream"), r.toggle_drawer(), r.drawer.show_tab(2))),
+        (900, lambda: shot("cream_notes")),
+        (10, lambda: (r.set_page_tint("white"), r.open_search(), r.drawer.query.setText("拉氏轉換"))),
+        (1800, lambda: shot("search")),
+        (10, r.toggle_drawer),
+        (600, r.insert_grid_page),                  # 在第 3 頁後插入方格紙，寫一段計算
         (300, grid_content),
         (900, lambda: shot("grid_curl")),
         (10, lambda: r.pencil.set_tool("pen")),

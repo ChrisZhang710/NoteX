@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import shutil
@@ -461,18 +462,72 @@ class Library:
             return True
 
     def delete(self, book_id: str) -> Path:
-        """把書移到書庫的 trash/ 資料夾（不永久刪除），並從資料庫移除。回傳 trash 裡的位置。"""
+        """把書移到書庫的 trash/ 資料夾（不永久刪除），並從資料庫移除。回傳 trash 裡的位置。
+
+        劃記、便利貼、書籤、插入頁、計算紙一起存成 trash 裡的 notex-data.json，restore() 可以整本救回。
+        """
         book = self.get(book_id)
-        trash = self.root / "trash"
-        trash.mkdir(exist_ok=True)
-        dest = trash / f"{time.strftime('%Y%m%d-%H%M%S')}_{book_id}"
+        dest = self.root / "trash" / f"{time.strftime('%Y%m%d-%H%M%S')}_{book_id}"
+        data = json.dumps(self._dump_book(book_id), ensure_ascii=False)
         if book.folder.exists():
+            dest.parent.mkdir(exist_ok=True)
             shutil.move(str(book.folder), dest)
-            # 留一份書名，日後從 trash 手動救回時看得懂是哪本
-            (dest / "title.txt").write_text(book.title, encoding="utf-8")
+        else:
+            dest.mkdir(parents=True)
+        (dest / "title.txt").write_text(book.title, encoding="utf-8")  # 用檔案總管看時認得出是哪本
+        (dest / "notex-data.json").write_text(data, encoding="utf-8")
         with self._lock:
             self._db.execute("DELETE FROM books WHERE id=?", (book_id,))
         return dest
+
+    _BOOK_TABLES = ("pages", "bookmarks", "strokes", "notes", "cells")
+
+    def _dump_book(self, book_id: str) -> dict:
+        """一本書在資料庫裡的全部內容（bytes 以 {"b64": …} 表示）。"""
+        def plain(row) -> dict:
+            return {k: {"b64": base64.b64encode(v).decode()} if isinstance(v, bytes) else v
+                    for k, v in dict(row).items()}
+
+        with self._lock:
+            out = {"schema": SCHEMA_VERSION,
+                   "books": [plain(self._db.execute("SELECT * FROM books WHERE id=?", (book_id,)).fetchone())]}
+            for table in self._BOOK_TABLES:
+                rows = self._db.execute(f"SELECT * FROM {table} WHERE book_id=?", (book_id,)).fetchall()
+                out[table] = [plain(r) for r in rows]
+        return out
+
+    def trashed(self) -> list[tuple[Path, str]]:
+        """trash 裡可以還原的書：[(資料夾, 書名)]，最近刪的在前。"""
+        folders = sorted((self.root / "trash").glob("*/notex-data.json"), reverse=True)
+        return [(f.parent, (f.parent / "title.txt").read_text(encoding="utf-8")) for f in folders]
+
+    def restore(self, folder: Path) -> Book:
+        """把 trash 裡的一本書連同劃記、計算紙放回書櫃。"""
+        data = json.loads((folder / "notex-data.json").read_text(encoding="utf-8"))
+        book = data["books"][0]
+        existing = self.find_by_sha1(book["sha1"])
+        if existing is not None:
+            raise DuplicateBookError(existing)
+        home = self.root / "books" / book["id"]
+        shutil.move(str(folder), home)
+        with self._lock:
+            self._db.execute("BEGIN")
+            try:
+                for table in ("books", *self._BOOK_TABLES):
+                    known = {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}
+                    for row in data.get(table, []):
+                        row = {k: base64.b64decode(v["b64"]) if isinstance(v, dict) else v
+                               for k, v in row.items() if k in known}
+                        self._db.execute(f"INSERT INTO {table}({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                                         tuple(row.values()))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                shutil.move(str(home), folder)  # 資料庫沒成功，檔案也放回去
+                raise
+        (home / "notex-data.json").unlink()
+        (home / "title.txt").unlink()
+        return self.get(book["id"])
 
 
 def _plausible_title(title: str) -> bool:

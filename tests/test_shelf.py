@@ -136,3 +136,46 @@ def test_skin_textures_cached(app):
     again = skin.texture("wood")  # 第二次從 PNG 快取讀
     assert again.size() == wood.size()
     assert time.perf_counter() - t0 < 10
+
+
+@pytest.fixture
+def window(app, lib):
+    from PySide6.QtCore import QObject, Signal
+
+    from notex.ui.shelf import ShelfWindow
+
+    class FakeImporter(QObject):
+        started = Signal(str)
+        finished = Signal(str)
+        failed = Signal(str, str)
+        duplicate = Signal(str, str)
+
+    w = ShelfWindow(lib, FakeImporter(), None)
+    yield w
+    w.deleteLater()
+
+
+def shown(w):
+    return sorted(s.book.title for s in w.view.slots)
+
+
+def test_search_covers_all_shelves(window, lib):
+    lib.move_to_shelf(next(b for b in lib.books() if b.title == "書3").id, "大二上")
+    window.reload()
+    assert "書3" not in shown(window)
+    window.search.setText("書3")
+    assert shown(window) == ["書3"]
+    window.search.setText("沒有這本")
+    assert shown(window) == [] and "沒有這本" in window.view.empty_hint
+    window.search.clear()
+    assert window.bar.title == window.shelf
+
+
+def test_restore_from_menu(window, lib):
+    book = next(b for b in lib.books() if b.title == "書2")
+    folder = lib.delete(book.id)
+    window.reload()
+    assert "書2" not in shown(window)
+    window._restore(folder)
+    assert "書2" in shown(window)
+    window._restore(folder)  # 資料夾已經不在：提示失敗，不當掉

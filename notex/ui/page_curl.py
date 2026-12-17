@@ -27,7 +27,7 @@ import time
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QSurfaceFormat
+from PySide6.QtGui import QColor, QImage, QPainter, QSurfaceFormat, QVector3D
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture,
                               QOpenGLVertexArrayObject)
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
@@ -99,6 +99,7 @@ uniform sampler2D uTex;
 uniform int uIsUnder;
 uniform int uCurl;
 uniform float uShadowWidth;
+uniform vec3 uPaper;                         // 紙背的顏色
 out vec4 fragColor;
 void main() {
     vec3 c = texture(uTex, vUV).rgb;
@@ -108,8 +109,7 @@ void main() {
         return;
     }
     if (!gl_FrontFacing) {
-        vec3 paper = vec3(0.975, 0.965, 0.94);
-        c = mix(paper, c, 0.10);   // 紙背：淡淡透出正面的字
+        c = mix(uPaper, c, 0.10);   // 紙背：淡淡透出正面的字
     }
     fragColor = vec4(c * vShade, 1.0);
 }
@@ -175,6 +175,7 @@ class PageCurlWidget(QOpenGLWidget):
         self._bg_state = None
         self.curl_enabled = True
         self.turn_duration = 0.45  # 秒；0 表示不要動畫
+        self.paper_back = (0.975, 0.965, 0.94)  # 紙背的顏色（RGB 0–1），跟著紙張顏色換
         # 捲頁狀態
         self._corner = QPointF()       # 被拉起的書角（頁面空間）
         self._mouse = QPointF()        # 目前拉到哪
@@ -275,7 +276,7 @@ class PageCurlWidget(QOpenGLWidget):
             # PySide6 6.12 的 setUniformValue 不接受字串名稱（只收 bytes 或位置），統一先查位置。
             self._loc = {name: prog.uniformLocation(name) for name in (
                 "uPageSize", "uOrigin", "uView", "uAxisPoint", "uAxisNormal", "uRadius", "uCurl",
-                "uIsUnder", "uZBias", "uTex", "uShadowWidth")}
+                "uIsUnder", "uZBias", "uTex", "uShadowWidth", "uPaper")}
             verts = _grid_vertices(GRID)
             self._nverts = len(verts)
             self._vao = QOpenGLVertexArrayObject(self)
@@ -390,6 +391,7 @@ class PageCurlWidget(QOpenGLWidget):
         self._set("uPageSize", float(w), float(h))
         self._set("uTex", 0)
         self._set("uShadowWidth", float(w * 0.08))
+        self._set("uPaper", QVector3D(*self.paper_back))
         curl = 1 if (self._curling and self.curl_enabled) else 0
         axis_point, normal, radius = self._axis()
         self._set("uAxisPoint", axis_point)

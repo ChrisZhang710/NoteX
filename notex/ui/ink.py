@@ -19,7 +19,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient
 
 from ..core.annotations import Note, Stroke
 from ..mathx.latex import LatexError, render_latex, split_text_math
-from . import skin
+from . import skin, tint
 
 PEN_COLORS = ["#1B1B1B", "#1A4FA0", "#C62828", "#2E7D32"]
 HIGHLIGHT_COLORS = ["#FFE14D", "#9BE564", "#FF9EC7", "#7FD3FF"]
@@ -105,19 +105,19 @@ def stroke_path(points, origin: QPointF, zoom: float) -> QPainterPath:
     return path
 
 
-def paint_stroke(p: QPainter, s: Stroke, origin: QPointF, zoom: float) -> None:
+def paint_stroke(p: QPainter, s: Stroke, origin: QPointF, zoom: float, night: bool = False) -> None:
+    """night：之後會被夜間模式反相，顏色先換好（見 tint.ink_color）。"""
     path = stroke_path(s.points, origin, zoom)
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     if s.tool == "highlighter":
         # Multiply：螢光筆疊在黑字上字還是黑的，疊兩次也不會越塗越不透明得太誇張
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
-        color = QColor(s.color)
-        pen = QPen(color, s.width * zoom)
+        pen = QPen(QColor(tint.ink_color(s.color, night)), s.width * zoom)
         pen.setCapStyle(Qt.PenCapStyle.FlatCap if len(s.points) > 1 else Qt.PenCapStyle.SquareCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     else:
-        pen = QPen(QColor(s.color), max(0.6, s.width * zoom))
+        pen = QPen(QColor(tint.ink_color(s.color, night)), max(0.6, s.width * zoom))
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
     p.setPen(pen)
@@ -245,9 +245,10 @@ def layout_rich(body: str, px: float, max_width: float, color: str = "#202020", 
 
 
 # ---- 文字方塊 -------------------------------------------------------------------
-def textbox_layout(n: Note, zoom: float, dpr: float = 1.0) -> RichLayout:
+def textbox_layout(n: Note, zoom: float, dpr: float = 1.0, night: bool = False) -> RichLayout:
     width = n.w * zoom if n.w > 0 else 10_000.0
-    return layout_rich(n.body, n.font_pt * zoom, width, n.color if n.color.startswith("#") else "#1A1A1A", dpr)
+    color = tint.ink_color(n.color if n.color.startswith("#") else "#1A1A1A", night)
+    return layout_rich(n.body, n.font_pt * zoom, width, color, dpr)
 
 
 def textbox_rect(n: Note, origin: QPointF, zoom: float) -> QRectF:
@@ -255,8 +256,8 @@ def textbox_rect(n: Note, origin: QPointF, zoom: float) -> QRectF:
     return QRectF(origin.x() + n.x * zoom, origin.y() + n.y * zoom, max(lay.width, 8), max(lay.height, 8))
 
 
-def paint_textbox(p: QPainter, n: Note, origin: QPointF, zoom: float, dpr: float = 1.0) -> None:
-    lay = textbox_layout(n, zoom, dpr)
+def paint_textbox(p: QPainter, n: Note, origin: QPointF, zoom: float, dpr: float = 1.0, night: bool = False) -> None:
+    lay = textbox_layout(n, zoom, dpr, night)
     lay.paint(p, QPointF(origin.x() + n.x * zoom, origin.y() + n.y * zoom))
 
 
@@ -363,25 +364,31 @@ def paint_sticky_tabs(p: QPainter, notes: list[Note], origin: QPointF, page_w_pt
     p.restore()
 
 
-def paint_page_annotations(p: QPainter, strokes: list[Stroke], notes: list[Note], origin: QPointF,
-                           page_size_pt: tuple[float, float], zoom: float, dpr: float = 1.0,
-                           tabs: bool = True, tab_scale: float = 1.0, hidden: set[str] | None = None,
-                           hovered: str | None = None, tab_out: float = TAB_OUT) -> None:
-    """一頁的全部劃記：螢光筆（最底）→ 鋼筆 → 文字方塊 → 便利貼標籤（最上）。"""
+def paint_highlights(p: QPainter, rects, origin: QPointF, zoom: float) -> None:
+    """搜尋結果的標記（畫在染色之後，各種紙色都看得清楚）。"""
+    p.save()
+    p.setPen(QPen(QColor(214, 120, 0, 200), 1))
+    p.setBrush(QColor(255, 176, 32, 80))
+    for x0, y0, x1, y1 in rects:
+        p.drawRect(QRectF(origin.x() + x0 * zoom, origin.y() + y0 * zoom, (x1 - x0) * zoom, (y1 - y0) * zoom)
+                   .adjusted(-1, -1, 1, 1))
+    p.restore()
+
+
+def paint_page_ink(p: QPainter, strokes: list[Stroke], notes: list[Note], origin: QPointF,
+                   page_size_pt: tuple[float, float], zoom: float, dpr: float = 1.0,
+                   hidden: set[str] | None = None, night: bool = False) -> None:
+    """寫在紙上的劃記：螢光筆（最底）→ 鋼筆 → 文字方塊。便利貼標籤是介面，另外用 paint_sticky_tabs 畫。"""
     hidden = hidden or set()
     p.save()
-    p.setClipRect(QRectF(origin.x() - 1, origin.y() - 1, page_size_pt[0] * zoom + tab_out * tab_scale + 4,
-                         page_size_pt[1] * zoom + 2))
+    p.setClipRect(QRectF(origin.x() - 1, origin.y() - 1, page_size_pt[0] * zoom + 2, page_size_pt[1] * zoom + 2))
     for s in strokes:
         if s.tool == "highlighter" and s.id not in hidden:
-            paint_stroke(p, s, origin, zoom)
+            paint_stroke(p, s, origin, zoom, night)
     for s in strokes:
         if s.tool != "highlighter" and s.id not in hidden:
-            paint_stroke(p, s, origin, zoom)
+            paint_stroke(p, s, origin, zoom, night)
     for n in notes:
         if n.kind == "textbox" and n.id not in hidden:
-            paint_textbox(p, n, origin, zoom, dpr)
-    if tabs:
-        paint_sticky_tabs(p, [n for n in notes if n.id not in hidden], origin, *page_size_pt, zoom,
-                          tab_scale, hovered, tab_out)
+            paint_textbox(p, n, origin, zoom, dpr, night)
     p.restore()

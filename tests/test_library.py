@@ -230,3 +230,62 @@ def test_insert_and_delete_grid_pages(tmp_path):
     lib.finish_import(book.id, 3)
     assert lib.page_keys(book.id) == ["p0", g2.key, "p1", "p2", g3.key]
     lib.close()
+
+
+def test_restore_brings_back_everything(lib, sample_pdf):
+    """刪除再還原：劃記（含二進位筆跡）、便利貼、書籤、插入頁、計算紙都要回來。"""
+    from notex.core.annotations import AnnotationStore, Note, Stroke
+    from notex.core.cells import CellStore
+
+    book = lib.add_file(sample_pdf)
+    lib.finish_import(book.id, 12)
+    lib.toggle_bookmark(book.id, "p2", "第 ii 頁")
+    grid = lib.insert_page(book.id, "p3")
+    store = AnnotationStore(lib, book.id)
+    stroke = Stroke.new("p1", "pen", "#1A3C8B", 1.2, [(10.5, 20.25), (30.0, 40.0)])
+    store.add_stroke(stroke)
+    store.save_note(Note.new("p1", "sticky", 5, 6, "標題\n$x^2$"))
+    CellStore(lib, book.id).add("p1", "python", "1+1")
+    before = lib._dump_book(book.id)
+
+    folder = lib.delete(book.id)
+    assert [(f, t) for f, t in lib.trashed()] == [(folder, "工程數學")]
+    back = lib.restore(folder)
+    assert back.id == book.id and (back.folder / "original.pdf").exists()
+    assert lib._dump_book(book.id) == before
+    assert AnnotationStore(lib, book.id).strokes("p1")[0].points == stroke.points
+    assert grid.key in lib.page_keys(book.id)
+    assert lib.trashed() == []
+    assert not (back.folder / "notex-data.json").exists()
+
+
+def test_restore_refuses_duplicate_and_keeps_trash(lib, sample_pdf):
+    from notex.core.library import DuplicateBookError
+
+    folder = lib.delete(lib.add_file(sample_pdf).id)
+    lib.add_file(sample_pdf)
+    with pytest.raises(DuplicateBookError):
+        lib.restore(folder)
+    assert (folder / "original.pdf").exists() and len(lib.trashed()) == 1
+
+
+def test_restore_failure_puts_files_back(lib, sample_pdf):
+    import json
+    import sqlite3
+
+    folder = lib.delete(lib.add_file(sample_pdf).id)
+    f = folder / "notex-data.json"
+    data = json.loads(f.read_text(encoding="utf-8"))
+    data["bookmarks"] = [{"book_id": "不存在的書", "page_key": "p1", "title": "", "created_at": 0}]
+    f.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(sqlite3.IntegrityError):
+        lib.restore(folder)
+    assert (folder / "original.pdf").exists()
+    assert lib.books() == []
+
+
+def test_restore_covers_every_book_table(lib):
+    """新增有 book_id 的資料表時，忘了加進 _BOOK_TABLES 會讓還原漏資料。"""
+    names = [r[0] for r in lib._db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+    owned = {t for t in names if any(c[1] == "book_id" for c in lib._db.execute(f"PRAGMA table_info({t})"))}
+    assert owned == set(lib._BOOK_TABLES)

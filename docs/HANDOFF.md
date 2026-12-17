@@ -1,6 +1,6 @@
 # 交接說明（接手的 Claude 先讀這份）
 
-最後更新：2026-12-18，M4 完成時。
+最後更新：2026-12-18，v1 第一批（搜尋、紙色、還原）完成時。
 
 ## 這是什麼
 NoteX：Windows 原生的擬物化電子教科書閱讀器，給讀工程的學生用。
@@ -35,6 +35,8 @@ cd C:\Users\0710r\Desktop\NoteX
 .venv\Scripts\python spikes\reader_preview.py      # 閱讀器各狀態截圖與 JSON 摘要
 .venv\Scripts\python spikes\annotate_preview.py    # 劃記、便利貼、截圖的截圖
 .venv\Scripts\python spikes\math_preview.py          # 計算紙截圖（真的核心）
+.venv\Scripts\python spikes\mvp_acceptance.py        # MVP 驗收情境 8 步（450 頁、真視窗、真核心；要看到 ALL PASS）
+ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Setup 6、先打包 EXE）
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。
 - 套件版本鎖在 `requirements.lock.txt`；重建：`.venv\Scripts\pip install -r requirements.lock.txt`。
@@ -46,7 +48,7 @@ cd C:\Users\0710r\Desktop\NoteX
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 79 項（`pytest`），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（M2 時打包）。
+- 測試 129 項（`pytest`），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（v1 第一批時打包）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
   （ui/notes.py、ui/annotate.py、ui/ink.py）、一鍵截圖（ui/snip.py）、自動存檔與復原重做（core/annotations.py，schema v3）、
@@ -56,10 +58,14 @@ cd C:\Users\0710r\Desktop\NoteX
   `ui/math_cells.py`（一格的畫面）、`ui/code_edit.py`（程式碼框、上色、縮排）、`mathx/worker.py`（背景執行緒、排隊、中斷、重啟）、
   `core/cells.py`（資料）。結果可貼到書頁（自動找空白處）；文字方塊可用文字工具（T）拖曳。截圖：`spikes\math_preview.py`。
 
+- **UI 美化完成（2026-12-18）**：亞麻桌面與書頁厚度（skin.paint_desk）、木紋皮紋重做、固定淺色主題（ui/theme.py）。
+- **M5（2026-12-18）**：驗收情境 8 步全過、EXE 自檢通過；安裝檔只有腳本。
+- **v1 第一批（2026-12-18）**：書櫃搜尋與還原移除的書、書內搜尋（Ctrl+F）、筆記清單、紙張顏色、翻頁速度、Shift 直線。
+
 ## 下一步
-1. UI 美化（進行中）。
-2. M5 打包驗收：安裝檔、跑完 ROADMAP 的 MVP 驗收情境 8 步。
-3. v1 功能（ROADMAP 功能清單）。
+1. M5 收尾：問使用者要不要裝 Inno Setup 6，裝了就編譯 packaging\notex.iss 並實際安裝一次（還沒編譯過）。
+2. v1 其餘功能（ROADMAP 沒打勾的）。建議順序：匯出合併劃記的 PDF、書內連結與返回、自動裁白邊、套索。
+3. 內建 AI 面板與 M6 手寫辨識要使用者先決定（金鑰、費用、模型下載）。
 已知小問題（M3 留下的）：便利貼同側太多時還沒有疊成「+3」。
 
 ## 慣例
@@ -71,10 +77,9 @@ cd C:\Users\0710r\Desktop\NoteX
 - 新增依賴：裝進 .venv、加到 pyproject.toml、重新 `pip freeze > requirements.lock.txt`，打包有資料檔的套件要加進 packaging/notex.spec 的 collect_all 清單。
 
 ## 已知問題／待辦
-- 對話框（封面編輯器、確認框）跟著 Windows 深色模式變深色，和擬物化風格不太搭；之後可考慮固定淺色調色盤。
-- 書櫃還沒有書名搜尋與清單檢視（v1）。
+- 書櫃還沒有清單檢視（v1）。
+- 2026-12-18 以前刪掉的書（trash 裡沒有 notex-data.json）不會出現在還原選單，只能手動重新匯入 original 檔。
 - 開大檔時 ReaderWindow.open_book 會在主執行緒等渲染行程開檔（含讀每頁頁碼標籤），上千頁的書可能停頓約 1 秒；之後可改成非同步。
-- 捲頁速度／關閉動畫還沒有設定畫面（turn_duration 已支援）。
 - 捲頁：翻到後段紙張會疊到書脊左邊（像攤開的雙頁）並略超出頁面下緣；單頁模式時考慮淡出，或做雙頁模式。
 - 渲染量測用的是簡單的假教科書；請使用者提供一本真實（最好是掃描版）教科書再量一次（放到 samples\，不進 git）。
 - 核心啟動時 ipykernel 會印「Kernel is running over TCP without encryption」警告：只聽 127.0.0.1 且有 HMAC，可忽略。

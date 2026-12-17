@@ -23,11 +23,11 @@ from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen, QPixmap, QTransform
-from PySide6.QtWidgets import (QFileDialog, QFrame, QInputDialog, QMenu, QMessageBox, QScrollArea, QToolTip,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFileDialog, QFrame, QInputDialog, QLineEdit, QMenu, QMessageBox, QScrollArea,
+                               QToolTip, QVBoxLayout, QWidget)
 
 from ..core.importer import BookImporter
-from ..core.library import DEFAULT_SHELF, Book, Library
+from ..core.library import DEFAULT_SHELF, Book, DuplicateBookError, Library
 from . import skin
 from .chrome import MetalBar, MetalButton, show_toast
 
@@ -41,6 +41,7 @@ PLANK_FRONT = 18      # 層板前緣厚度
 ROW_H = ROW_TOP_GAP + BOOK_H + PLANK_TOP + PLANK_FRONT
 TOP_PAD = 8
 BADGE_R = 13          # 編輯模式刪除徽章半徑
+EMPTY_HINT = "把 PDF 或 EPUB 拖到這裡，或按右上角「＋ 匯入」"
 SORT_LABELS = {"recent": "最近閱讀", "title": "書名", "added": "加入時間"}
 
 
@@ -62,7 +63,7 @@ class ShelfView(QWidget):
         self.books: list[Book] = []
         self.slots: list[_Slot] = []
         self.editing = False
-        self.empty_hint = "把 PDF 或 EPUB 拖到這裡，或按右上角「＋ 匯入」"
+        self.empty_hint = EMPTY_HINT
         self._hover: str | None = None
         self._flash: dict[str, float] = {}       # book_id → 開始閃爍的時間（重複匯入時提示是哪本）
         self._covers: dict[tuple, QPixmap] = {}  # (id, rev, w, h, dpr) → 縮好的封面
@@ -468,6 +469,15 @@ class ShelfWindow(QWidget):
         self.bar.add_left(self.btn_edit)
         self.btn_shelf = MetalButton("書架 ▾")
         self.btn_shelf.clicked.connect(self._shelf_menu)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("搜尋書名或作者")
+        self.search.setClearButtonEnabled(True)
+        self.search.setFixedWidth(180)
+        self.search.setStyleSheet("QLineEdit { background: rgba(255,255,255,225); color: #26303F; border-radius: 13px;"
+                                  " border: 1px solid #44587A; padding: 4px 12px; }"
+                                  "QLineEdit:focus { background: white; border-color: #24508F; }")
+        self.search.textChanged.connect(lambda _t: self.reload())
+        self.bar.add_right(self.search)
         self.bar.add_right(self.btn_shelf)
         self.btn_import = MetalButton("＋ 匯入")
         self.btn_import.clicked.connect(self.choose_files)
@@ -492,13 +502,25 @@ class ShelfWindow(QWidget):
         importer.started.connect(lambda _id: self.reload())
         importer.finished.connect(self._import_finished)
         importer.failed.connect(lambda _p, msg: show_toast(self, msg, 4000))
-        importer.duplicate.connect(lambda _p, bid: self.view.flash(bid))
+        importer.duplicate.connect(self._duplicate)
         self.reload()
 
     # ---- 資料 -----------------------------------------------------------
     def reload(self) -> None:
-        self.view.set_books(self.library.books(shelf=self.shelf, order=self.order))
-        self.bar.set_title(self.shelf)
+        """有搜尋字時找全部書架，否則只列目前書架。"""
+        query = self.search.text().strip().lower()
+        books = self.library.books(shelf=None if query else self.shelf, order=self.order)
+        if query:
+            books = [b for b in books if query in b.title.lower() or query in b.author.lower()]
+        self.view.empty_hint = f"找不到「{self.search.text().strip()}」" if query else EMPTY_HINT
+        self.view.set_books(books)
+        self.bar.set_title("搜尋全部書架" if query else self.shelf)
+
+    def _duplicate(self, _path: str, book_id: str) -> None:
+        """重複匯入：切到那本書所在的書架再閃，不然看不到是哪一本。"""
+        self.search.clear()
+        self._switch_shelf(self.library.get(book_id).shelf)
+        self.view.flash(book_id)
 
     def _import_finished(self, book_id: str) -> None:
         self.reload()
@@ -562,7 +584,7 @@ class ShelfWindow(QWidget):
             return
         box = QMessageBox(QMessageBox.Icon.Question, "刪除書本",
                           f"要從書櫃移除「{book.title}」嗎？\n\n"
-                          f"書、劃記與計算紙會移到書庫的 trash 資料夾，需要時可以手動找回。",
+                          f"之後可以從「書架」選單的「還原移除的書」整本救回，劃記與計算紙也會一起回來。",
                           QMessageBox.StandardButton.Cancel, self)
         delete_btn = box.addButton("移除", QMessageBox.ButtonRole.DestructiveRole)
         box.exec()
@@ -657,7 +679,24 @@ class ShelfWindow(QWidget):
             a.setCheckable(True)
             a.setChecked(key == self.order)
             a.triggered.connect(lambda _=False, k=key: self._set_order(k))
+        trash = menu.addMenu("還原移除的書")
+        items = self.library.trashed()[:20]
+        trash.setEnabled(bool(items))
+        for folder, title in items:
+            trash.addAction(title).triggered.connect(lambda _=False, f=folder: self._restore(f))
         menu.exec(self.btn_shelf.mapToGlobal(self.btn_shelf.rect().bottomLeft()))
+
+    def _restore(self, folder: Path) -> None:
+        try:
+            book = self.library.restore(folder)
+        except DuplicateBookError as exc:
+            show_toast(self, f"{exc}，不用還原", 3000)
+            return
+        except (OSError, ValueError, KeyError) as exc:
+            show_toast(self, f"還原失敗：{exc}", 4000)
+            return
+        self._switch_shelf(book.shelf)
+        show_toast(self, f"已還原「{book.title}」")
 
     def _switch_shelf(self, name: str) -> None:
         self.shelf = name

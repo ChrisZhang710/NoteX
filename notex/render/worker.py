@@ -7,7 +7,7 @@
     {"op": "close",   "id", "doc"}
     {"op": "render",  "id", "doc", "page", "scale", "clip": [x0,y0,x1,y1] | None, "priority": int}
                                                           → 回 {"ok", "shm", "w", "h", "stride", "ms"}
-    {"op": "search",  "id", "doc", "page", "text"}        → 回 {"ok", "rects": [[x0,y0,x1,y1], ...]}
+    {"op": "search",  "id", "doc", "page", "text"}        → 回 {"ok", "result": {"rects": [[x0,y0,x1,y1], …], "snippet"}}
     {"op": "cancel",  "ids": [...]}                       取消還沒開始的 render（不回覆）
     {"op": "release", "shm": name}                        主行程複製完畫素後歸還共享記憶體（不回覆）
     {"op": "quit"}
@@ -40,6 +40,15 @@ def _doc_info(doc) -> dict:
     meta = doc.metadata or {}
     return {"page_count": doc.page_count, "sizes": sizes, "labels": labels, "toc": doc.get_toc(simple=True),
             "metadata": {"title": (meta.get("title") or "").strip(), "author": (meta.get("author") or "").strip()}}
+
+
+def _snippet(page_text: str, query: str, before: int = 14, after: int = 40) -> str:
+    """搜尋結果的前後文（第一個符合的地方）。找不到時（例如跨行斷字）給頁面開頭。"""
+    text, query = " ".join(page_text.split()), " ".join(query.split())
+    i = text.lower().find(query.lower())
+    start = max(0, i - before)
+    end = max(i, 0) + len(query) + after
+    return ("…" if start > 0 else "") + text[start:end] + ("…" if end < len(text) else "")
 
 
 def worker_main(req_q, resp_q) -> None:
@@ -79,9 +88,11 @@ def worker_main(req_q, resp_q) -> None:
                         doc.close()
                     resp_q.put({"id": req["id"], "ok": True})
                 elif op == "search":
-                    page = docs[req["doc"]][req["page"]]
-                    rects = [list(r) for r in page.search_for(req["text"])]
-                    resp_q.put({"id": req["id"], "ok": True, "rects": rects})
+                    page = docs[req["doc"]][req["page"]]  # 要留著參考：textpage 只握弱參考
+                    tp = page.get_textpage()
+                    rects = [list(r) for r in page.search_for(req["text"], textpage=tp)]
+                    snippet = _snippet(tp.extractText(), req["text"]) if rects else ""
+                    resp_q.put({"id": req["id"], "ok": True, "result": {"rects": rects, "snippet": snippet}})
                 else:
                     resp_q.put({"id": req["id"], "ok": False, "error": f"未知的操作 {op}"})
             except Exception as exc:

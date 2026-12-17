@@ -183,10 +183,12 @@ def paint_metal_bar(p: QPainter, rect: QRectF) -> None:
     p.drawLine(QPointF(rect.left(), rect.bottom() - 0.5), QPointF(rect.right(), rect.bottom() - 0.5))
 
 
-def paint_desk(p: QPainter, area: QRectF, page: QRectF | None, progress: float = 0.0, spread: float = 1.0) -> None:
+def paint_desk(p: QPainter, area: QRectF, page: QRectF | None, progress: float = 0.0, spread: float = 1.0,
+               night: bool = False) -> None:
     """閱讀器的桌面：深色亞麻布、四周暗角；page 給了就再畫書的厚度（左右露出的頁緣）與投影。
 
     progress（0–1）：讀到哪裡。已讀的頁堆在左邊、未讀的在右邊，所以兩側厚度會慢慢此消彼長。
+    night：夜間模式，頁緣調暗，不然兩條亮邊很刺眼。
     spread：頁緣最大厚度的倍率（放大檢視時頁面很大，頁緣跟著大一點才自然）。
     """
     p.save()
@@ -208,12 +210,13 @@ def paint_desk(p: QPainter, area: QRectF, page: QRectF | None, progress: float =
         p.setBrush(QColor(0, 0, 0, 13))
         p.drawRoundedRect(block.adjusted(-i * 1.1, -i * 0.4, i * 1.1, i * 1.7), 3 + i, 3 + i)
     p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-    p.fillRect(block, QColor("#D9CFB9"))
+    base, light, dark = ("#4A453C", "#5E584C", "#353129") if night else ("#D9CFB9", "#FBF6EA", "#B9AC90")
+    p.fillRect(block, QColor(base))
     for x0, x1, step in ((page.left(), block.left(), -1.5), (page.right(), block.right(), 1.5)):
         n = int(abs(x1 - x0) / 1.5)
         for i in range(n + 1):  # 一條一條的頁緣
             x = x0 + i * step
-            p.setPen(QPen(QColor("#FBF6EA") if i % 2 == 0 else QColor("#B9AC90"), 1))
+            p.setPen(QPen(QColor(light if i % 2 == 0 else dark), 1))
             p.drawLine(QPointF(x, block.top() + i * 0.35), QPointF(x, block.bottom() - 1 - i * 0.2))
     p.setPen(QPen(QColor(70, 55, 30, 150), 1))
     p.drawLine(QPointF(block.left() + 1, block.bottom()), QPointF(block.right() - 1, block.bottom()))

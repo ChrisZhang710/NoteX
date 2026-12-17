@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication
 
 from ..core.annotations import (AddStroke, AnnotationStore, DeleteNote, DeleteStrokes, Note, SaveNote, Stroke,
                                 UndoStack)
-from . import ink
+from . import ink, tint
 from .notes import NoteCard, NoteEditor
 
 if TYPE_CHECKING:
@@ -100,19 +100,27 @@ class Annotator(QObject):
         return next((n for n in notes if n.id == note_id), None)
 
     # ---- 畫 -------------------------------------------------------------
-    def paint_canvas(self, p: QPainter, origin: QPointF, zoom: float) -> None:
-        page = self.reader.page
-        strokes, notes = self.page_data(page)
+    def paint_canvas_ink(self, p: QPainter, origin: QPointF, zoom: float) -> None:
+        """寫在紙上的東西（之後會一起染色）。"""
+        strokes, notes = self.page_data(self.reader.page)
+        night = self.reader.page_tint == "night"
+        dpr = self.reader.devicePixelRatioF()
         hidden = {s.id for s in self.erasing} if self.erasing else set()
         if self.drag is not None:
             hidden.add(self.drag[0].id)
-        ink.paint_page_annotations(p, strokes, notes, origin, self.reader.page_size_pt(), zoom,
-                                   self.reader.devicePixelRatioF(), hovered=self.hover_id, hidden=hidden)
+        ink.paint_page_ink(p, strokes, notes, origin, self.reader.page_size_pt(), zoom, dpr, hidden, night)
         if self.live is not None:
-            ink.paint_stroke(p, self.live, origin, zoom)
+            ink.paint_stroke(p, self.live, origin, zoom, night)
+        if self.drag is not None:
+            ink.paint_textbox(p, self.drag[1], origin, zoom, dpr, night)
+
+    def paint_canvas_overlay(self, p: QPainter, origin: QPointF, zoom: float) -> None:
+        """介面元素：便利貼標籤、拖曳外框、橡皮擦游標（不染色）。"""
+        _, notes = self.page_data(self.reader.page)
+        ink.paint_highlights(p, self.reader.search_rects(self.reader.page), origin, zoom)
+        ink.paint_sticky_tabs(p, notes, origin, *self.reader.page_size_pt(), zoom, hovered=self.hover_id)
         if self.drag is not None:
             note = self.drag[1]
-            ink.paint_textbox(p, note, origin, zoom, self.reader.devicePixelRatioF())
             p.setPen(QPen(QColor(45, 106, 214, 180), 1, Qt.PenStyle.DashLine))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(ink.textbox_rect(note, origin, zoom).adjusted(-4, -3, 4, 3))
@@ -125,11 +133,13 @@ class Annotator(QObject):
             p.restore()
 
     def composite(self, page: int, image: QImage, scale: float) -> QImage:
-        """捲頁用：頁面圖 + 劃記（scale = 圖的每 point 像素數）。沒有劃記時直接回傳原圖。"""
+        """捲頁用：頁面圖 + 劃記 + 紙張顏色（scale = 圖的每 point 像素數）。都沒有時直接回傳原圖。"""
         strokes, notes = self.page_data(page)
-        if not strokes and not notes:
+        mode = self.reader.page_tint
+        found = self.reader.search_rects(page)
+        if not strokes and not notes and not found and mode == "white":
             return image
-        key = (scale, self.revision(page), image.cacheKey())
+        key = (scale, self.revision(page), image.cacheKey(), mode, str(found))
         cached = self._composites.get(page)
         if cached is not None and cached[0] == key:
             return cached[1]
@@ -137,8 +147,11 @@ class Annotator(QObject):
         dpr = self.reader.devicePixelRatioF()
         p = QPainter(img)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        ink.paint_page_annotations(p, strokes, notes, QPointF(0, 0), self.reader.page_size_pt(page), scale, dpr,
-                                   tab_scale=dpr, tab_out=0)
+        size = self.reader.page_size_pt(page)
+        ink.paint_page_ink(p, strokes, notes, QPointF(0, 0), size, scale, dpr, night=mode == "night")
+        tint.paint(p, QRectF(img.rect()), mode)
+        ink.paint_highlights(p, found, QPointF(0, 0), scale)
+        ink.paint_sticky_tabs(p, notes, QPointF(0, 0), *size, scale, dpr, out=0)
         p.end()
         self._composites[page] = (key, img)
         for old in sorted(self._composites, key=lambda q: -abs(q - self.reader.page))[COMPOSITE_CACHE:]:
@@ -153,8 +166,7 @@ class Annotator(QObject):
         img = image.convertToFormat(QImage.Format.Format_RGB32)
         p = QPainter(img)
         origin = QPointF(-clip[0] * scale, -clip[1] * scale)
-        ink.paint_page_annotations(p, strokes, notes, origin, self.reader.page_size_pt(page), scale, 1.0,
-                                   tabs=False)
+        ink.paint_page_ink(p, strokes, notes, origin, self.reader.page_size_pt(page), scale)
         p.end()
         return img
 
@@ -195,7 +207,8 @@ class Annotator(QObject):
             return True
         return False
 
-    def move(self, tool: str, pos: QPointF, origin: QPointF, zoom: float) -> None:
+    def move(self, tool: str, pos: QPointF, origin: QPointF, zoom: float, straight: bool = False) -> None:
+        """straight：按住 Shift，筆跡變成起點到游標的直線；接近水平或垂直時自動對齊。"""
         pt = self.to_page(pos, origin, zoom)
         if self.drag is not None:
             before, note, start = self.drag
@@ -206,7 +219,17 @@ class Annotator(QObject):
                 note.y = min(max(before.y + d.y() / zoom, 0.0), h - 10)
                 self.reader.canvas.update()
             return
-        if self.live is not None:
+        if self.live is not None and straight:
+            x0, y0 = self.live.points[0]
+            w, h = self.reader.page_size_pt()
+            x, y = min(max(pt.x(), 0.0), w), min(max(pt.y(), 0.0), h)
+            if abs(y - y0) < abs(x - x0) * 0.06:
+                y = y0
+            elif abs(x - x0) < abs(y - y0) * 0.06:
+                x = x0
+            self.live.points[1:] = [(x, y)]
+            self.reader.canvas.update()
+        elif self.live is not None:
             last = self.live.points[-1]
             if abs(last[0] - pt.x()) * zoom + abs(last[1] - pt.y()) * zoom >= MIN_POINT_DIST_PX:
                 w, h = self.reader.page_size_pt()

@@ -1,0 +1,235 @@
+"""閱讀器左側的皮革抽屜：目錄、書籤、筆記（便利貼與文字方塊）、搜尋四個分頁。
+
+只負責顯示與發訊號，不碰書庫也不碰渲染行程：內容由 ReaderWindow 塞進來（set_toc／set_bookmarks／set_notes／
+add_hit），點了項目發 pageChosen(page_key)。搜尋的執行在 ui/book_search.py。
+
+按鍵：抽屜裡的按鍵不會漏給閱讀器（否則在搜尋框按 Esc 會關書、按方向鍵會翻頁）；Esc 發 escaped。
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QPushButton, QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+
+from ..core.pagenum import PageNumbers
+from . import skin
+
+TOC, MARKS, NOTES, SEARCH = range(4)
+SEARCH_DELAY_MS = 350
+MIN_AUTO_CHARS = 2  # 打字時自動搜尋至少要幾個字；按 Enter 不受限
+_KEY = Qt.ItemDataRole.UserRole
+
+
+class Drawer(QFrame):
+    pageChosen = Signal(str)        # page_key
+    searchRequested = Signal(str)   # 空字串 = 清掉搜尋
+    tabChanged = Signal(int)
+    escaped = Signal()
+
+    STYLE = """
+        QTreeWidget, QListWidget { background: transparent; border: none; color: #F3E6CF; font-size: 10.5pt; }
+        QTreeWidget::item, QListWidget::item { padding: 4px 2px; }
+        QTreeWidget::item:selected, QListWidget::item:selected { background: rgba(255,255,255,45); color: white; }
+        QTreeWidget::item:hover, QListWidget::item:hover { background: rgba(255,255,255,22); }
+        QHeaderView::section { background: transparent; }
+        QPushButton { color: #F3E6CF; background: rgba(0,0,0,60); border: 1px solid rgba(0,0,0,120);
+                      padding: 5px 4px; font-weight: bold; }
+        QPushButton:checked { background: rgba(255,255,255,40); color: white; }
+        QLabel { color: rgba(243,230,207,160); padding: 12px; }
+        QLineEdit { background: rgba(255,250,240,235); color: #2B2117; border: 1px solid rgba(0,0,0,140);
+                    border-radius: 4px; padding: 5px 8px; font-size: 10.5pt; }
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setFixedWidth(300)
+        self.setStyleSheet(self.STYLE)
+        tabs = QHBoxLayout()
+        tabs.setSpacing(0)
+        self.tabs: list[QPushButton] = []
+        for i, name in enumerate(("目錄", "書籤", "筆記", "搜尋")):
+            b = QPushButton(name)
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False, i=i: self.show_tab(i))
+            tabs.addWidget(b)
+            self.tabs.append(b)
+
+        self.toc = QTreeWidget()
+        self.toc.setHeaderHidden(True)
+        self.toc.setColumnCount(2)
+        self.toc.setIndentation(14)
+        header = self.toc.header()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)        # 標題吃掉剩下的寬度
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)  # 頁碼靠右
+        self.toc.itemActivated.connect(self._toc_activated)
+        self.toc.itemClicked.connect(self._toc_activated)
+        self.marks = self._list()
+        self.notes = self._list()
+        self.hits = self._list()
+        self.hits.setWordWrap(True)
+        self.empty_toc = self._hint("這本書沒有內建目錄。")
+        self.empty_marks = self._hint("還沒有書籤。按工具列的 ☆ 或 Ctrl+D 把目前頁加入書籤。")
+        self.empty_notes = self._hint("還沒有便利貼或文字方塊。按 N 在滑鼠的位置新增便利貼。")
+
+        self.query = QLineEdit()
+        self.query.setPlaceholderText("搜尋內文與自己的筆記")
+        self.query.setClearButtonEnabled(True)
+        self.status = self._hint("")
+        self.status.setStyleSheet("padding: 4px 2px;")
+        self.search_page = QWidget()
+        sl = QVBoxLayout(self.search_page)
+        sl.setContentsMargins(0, 10, 8, 0)
+        sl.setSpacing(4)
+        sl.addWidget(self.query)
+        sl.addWidget(self.status)
+        sl.addWidget(self.hits, 1)
+        self._search_timer = QTimer(self, singleShot=True, interval=SEARCH_DELAY_MS)
+        self._search_timer.timeout.connect(self._auto_search)
+        self.query.textChanged.connect(self._query_changed)
+        self.query.returnPressed.connect(self._search_now)
+
+        self.stack = QStackedWidget()
+        for w in (self.toc, self.empty_toc, self.marks, self.empty_marks, self.notes, self.empty_notes,
+                  self.search_page):
+            self.stack.addWidget(w)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(10, 12, 10, 10)
+        lay.addLayout(tabs)
+        lay.addWidget(self.stack, 1)
+        self.tab = TOC
+        self.show_tab(TOC)
+
+    def _list(self) -> QListWidget:
+        w = QListWidget()
+        w.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        w.itemClicked.connect(lambda it: self.pageChosen.emit(it.data(_KEY)))
+        return w
+
+    @staticmethod
+    def _hint(text: str) -> QLabel:
+        lab = QLabel(text)
+        lab.setWordWrap(True)
+        lab.setAlignment(Qt.AlignmentFlag.AlignTop)
+        return lab
+
+    # ---- 分頁 -----------------------------------------------------------
+    def show_tab(self, i: int) -> None:
+        changed, self.tab = i != self.tab, i
+        for k, b in enumerate(self.tabs):
+            b.setChecked(k == i)
+        if changed:
+            self.tabChanged.emit(i)
+        self._show_content()
+
+    def _show_content(self) -> None:
+        self.stack.setCurrentWidget({
+            TOC: self.toc if self.toc.topLevelItemCount() else self.empty_toc,
+            MARKS: self.marks if self.marks.count() else self.empty_marks,
+            NOTES: self.notes if self.notes.count() else self.empty_notes,
+            SEARCH: self.search_page}[self.tab])
+
+    def set_toc(self, toc: list, nums: PageNumbers) -> None:
+        """toc：[[層級, 標題, 第幾頁(1 起算，可能是 -1)], ...]"""
+        self.toc.clear()
+        parents: list[QTreeWidgetItem] = []
+        for entry in toc:
+            level, title, page = entry[0], entry[1], entry[2]
+            index = page - 1 if page and page > 0 else -1
+            item = QTreeWidgetItem([title, nums.label(index) if index >= 0 else ""])
+            item.setData(0, _KEY, f"p{index}" if index >= 0 else None)
+            item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            item.setToolTip(0, title)
+            parents = parents[: max(0, level - 1)]
+            if parents:
+                parents[-1].addChild(item)
+            else:
+                self.toc.addTopLevelItem(item)
+            parents.append(item)
+        self.toc.expandToDepth(0)
+        self._show_content()
+
+    @staticmethod
+    def _fill(widget: QListWidget, rows: list[tuple[str, str]]) -> None:
+        """整個換掉內容，但保留捲動位置（加一張便利貼時清單不會跳回最上面）。"""
+        bar = widget.verticalScrollBar()
+        pos = bar.value()
+        widget.clear()
+        for key, text in rows:
+            it = QListWidgetItem(text)
+            it.setData(_KEY, key)
+            it.setToolTip(text)
+            widget.addItem(it)
+        bar.setValue(pos)
+
+    def set_bookmarks(self, marks: list[tuple[str, str]]) -> None:
+        self._fill(self.marks, [(key, f"🔖  {title}") for key, title in marks])
+        self._show_content()
+
+    def set_notes(self, notes: list[tuple[str, str]]) -> None:
+        """[(page_key, 顯示文字)]，依頁序。"""
+        self._fill(self.notes, notes)
+        self._show_content()
+
+    def _toc_activated(self, item: QTreeWidgetItem, _col: int = 0) -> None:
+        key = item.data(0, _KEY)
+        if key:
+            self.pageChosen.emit(key)
+
+    # ---- 搜尋 -----------------------------------------------------------
+    def focus_search(self) -> None:
+        self.show_tab(SEARCH)
+        self.query.setFocus()
+        self.query.selectAll()
+
+    def _query_changed(self, text: str) -> None:
+        if text.strip():
+            self._search_timer.start()
+        else:
+            self._search_now()
+
+    def _auto_search(self) -> None:
+        if len(self.query.text().strip()) >= MIN_AUTO_CHARS:
+            self._search_now()
+
+    def _search_now(self) -> None:
+        self._search_timer.stop()
+        self.clear_hits()
+        self.searchRequested.emit(self.query.text().strip())
+
+    def reset_search(self) -> None:
+        """換書：清掉搜尋字與結果，不發訊號。"""
+        self._search_timer.stop()
+        self.query.blockSignals(True)
+        self.query.clear()
+        self.query.blockSignals(False)
+        self.clear_hits()
+
+    def clear_hits(self) -> None:
+        self.hits.clear()
+        self.status.setText("")
+
+    def add_hit(self, page_key: str, text: str) -> None:
+        it = QListWidgetItem(text)
+        it.setData(_KEY, page_key)
+        self.hits.addItem(it)
+
+    # ---- 事件 -----------------------------------------------------------
+    def keyPressEvent(self, ev) -> None:
+        if ev.key() == Qt.Key.Key_Escape:
+            self.escaped.emit()
+        ev.accept()
+
+    def paintEvent(self, ev) -> None:
+        p = QPainter(self)
+        p.fillRect(self.rect(), skin.brush("leather"))
+        # 右側縫線與陰影
+        p.setPen(QPen(QColor(230, 200, 150, 120), 1.2, Qt.PenStyle.DashLine))
+        p.drawLine(self.width() - 7, 4, self.width() - 7, self.height() - 4)
+        g = QLinearGradient(self.width() - 4, 0, self.width(), 0)
+        g.setColorAt(0, QColor(0, 0, 0, 0))
+        g.setColorAt(1, QColor(0, 0, 0, 120))
+        p.fillRect(QRectF(self.width() - 4, 0, 4, self.height()), g)

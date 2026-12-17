@@ -80,6 +80,7 @@ class RenderClient(QObject):
                            "clip": list(clip) if clip else None, "priority": priority})
 
     def search(self, doc_id: int, page: int, text: str) -> Future:
+        """在一頁裡找字（不分大小寫）。結果是 {"rects": [[x0,y0,x1,y1], …], "snippet": 前後文}。"""
         return self._send({"op": "search", "doc": doc_id, "page": page, "text": text})
 
     def cancel(self, req_ids) -> None:
@@ -131,7 +132,7 @@ class RenderClient(QObject):
                 fut.set_result(RenderResult(req_id, image, msg["ms"]))
             self.rendered.emit(req_id, image)
         elif fut is not None and not fut.cancelled():
-            result = msg.get("info", msg.get("rects", True))
+            result = msg.get("info", msg.get("result", True))
             if isinstance(result, dict) and fut.__dict__.get("doc_id"):
                 result = {**result, "doc": fut.doc_id}
             fut.set_result(result)

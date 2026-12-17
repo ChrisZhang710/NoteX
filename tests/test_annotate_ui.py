@@ -262,3 +262,46 @@ def test_sticky_tab_keeps_its_color():
     (_, r), = ink.sticky_tabs([note], 400, 400, 1.0, out=0)
     c = img.pixelColor(int(r.right()) - 3, int(r.center().y()))
     assert abs(c.red() - 0xFF) < 12 and abs(c.green() - 0xE6) < 14 and abs(c.blue() - 0x80) < 20
+
+
+def test_shift_draws_straight_line(reader):
+    annot = reader.annot
+    reader.pencil.set_tool("pen")
+    o, z = reader.canvas.page_rect().topLeft(), reader.zoom
+    annot.press("pen", QPointF(canvas_point(reader, (100, 100))), o, z)
+    for pt in ((150, 160), (220, 90), (300, 104)):  # 亂晃，最後接近水平
+        annot.move("pen", QPointF(canvas_point(reader, pt)), o, z, straight=True)
+    annot.release("pen", QPointF(canvas_point(reader, (300, 104))), o, z)
+    s, = annot.store.strokes(f"p{reader.page}")
+    assert len(s.points) == 2
+    assert s.points[0][1] == s.points[1][1]  # 自動對齊水平
+    assert abs(s.points[1][0] - 300) < 2
+
+
+def test_page_tint_shown_but_not_in_snip(reader):
+    """夜間：捲頁圖與放大檢視都變暗，截圖仍是原色，設定會記住。"""
+    annot = reader.annot
+    img, scale = reader.fit_images[reader.page]
+    try:
+        reader.set_page_tint("night")
+        assert reader.library.setting("page_tint", "white") == "night"
+        comp = annot.composite(reader.page, img, scale)
+        assert comp is not img and comp.pixelColor(5, 5).lightness() < 60 < img.pixelColor(5, 5).lightness()
+        assert annot.paint_snip(img, reader.page, scale, (0, 0, 100, 100)) is img
+        reader.pencil.set_tool("pen")
+        shot = reader.canvas.grab().toImage()
+        corner = reader.canvas.page_rect().topLeft() * shot.devicePixelRatio()
+        assert shot.pixelColor(int(corner.x()) + 12, int(corner.y()) + 12).lightness() < 60
+    finally:
+        reader.set_page_tint("white")
+    assert annot.composite(reader.page, img, scale) is img
+
+
+def test_turn_duration_is_remembered(reader):
+    from notex.ui.reader import TURN_SPEEDS
+
+    try:
+        reader.set_turn_duration(0.0)
+        assert reader.library.setting("turn_duration", 1) == 0.0
+    finally:
+        reader.set_turn_duration(TURN_SPEEDS["標準"])

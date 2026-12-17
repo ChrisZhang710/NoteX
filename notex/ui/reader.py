@@ -3,7 +3,7 @@
 結構：
     ReaderWindow
       ├─ MetalBar：‹書櫃｜書名｜目錄、書籤、頁碼（點了跳頁）
-      ├─ 中間：左側皮革抽屜（目錄／書籤）＋ 鉛筆盒（PencilCase）＋ 檢視區（QStackedWidget）
+      ├─ 中間：左側皮革抽屜（目錄／書籤／筆記／搜尋，見 ui/drawer.py）＋ 鉛筆盒（PencilCase）＋ 檢視區（QStackedWidget）
       │     ├─ PageCurlWidget：「適合頁面」大小，拖書角捲頁、點左右邊緣翻頁、滾輪翻頁
       │     │   （劃記先合成進頁面圖再交給它，見 Annotator.composite）
       │     └─ QScrollArea → PageCanvas：放大檢視與書寫，可平移；劃記即時畫在這裡
@@ -27,18 +27,19 @@ from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QListWidget, QListWidgetItem,
-                               QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QSplitter, QStackedWidget,
-                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QScrollArea, QSlider,
+                               QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import APP_NAME
 from ..core.library import Book, Library, LibraryError, PageEntry
 from ..core.pagenum import PageNumbers
 from ..mathx.worker import KernelWorker
 from ..render.client import RenderClient
-from . import ink, skin
+from . import ink, skin, tint
 from .annotate import Annotator
+from .book_search import BookSearch
 from .chrome import MetalBar, MetalButton, show_toast
+from .drawer import Drawer
 from .math_panel import MathPanel
 from .page_curl import PageCurlWidget
 from .pencil_case import PencilCase
@@ -51,6 +52,7 @@ HIRES_MAX_PIXELS = 24_000_000  # 放大時整頁渲染的上限（約 4000×6000
 ZOOM_MIN, ZOOM_MAX = 0.25, 8.0  # 相對「適合寬度」
 ZOOM_STEP = 1.25
 SNIP_MAX_PIXELS = 16_000_000
+TURN_SPEEDS = {"慢": 0.8, "標準": 0.45, "快": 0.25, "不要動畫": 0.0}  # 秒
 TOOL_CURSORS = {"hand": Qt.CursorShape.OpenHandCursor, "pen": Qt.CursorShape.CrossCursor,
                 "highlighter": Qt.CursorShape.CrossCursor, "eraser": Qt.CursorShape.BlankCursor,
                 "text": Qt.CursorShape.IBeamCursor, "sticky": Qt.CursorShape.PointingHandCursor}
@@ -96,7 +98,10 @@ class PageCanvas(QWidget):
                 target = QRectF(r.left() + x0 * z, r.top() + y0 * z, (x1 - x0) * z, (y1 - y0) * z)
                 p.drawImage(target, hi["image"])
         if reader.annot is not None:
-            reader.annot.paint_canvas(p, r.topLeft(), reader.zoom)
+            reader.annot.paint_canvas_ink(p, r.topLeft(), reader.zoom)
+        tint.paint(p, r.intersected(QRectF(ev.rect())), reader.page_tint)
+        if reader.annot is not None:
+            reader.annot.paint_canvas_overlay(p, r.topLeft(), reader.zoom)
         if reader.is_bookmarked():
             paint_ribbon(p, QRectF(r.right() - 56, r.top() - 4, 24, 70))
 
@@ -107,7 +112,8 @@ class PageCanvas(QWidget):
         sa = self.reader.scroll
         view = QRectF(sa.horizontalScrollBar().value(), sa.verticalScrollBar().value(),
                       sa.viewport().width(), sa.viewport().height())
-        skin.paint_desk(p, view, page, self.reader.reading_progress(), spread=1.4)
+        skin.paint_desk(p, view, page, self.reader.reading_progress(), spread=1.4,
+                        night=self.reader.page_tint == "night")
 
     # 手形：拖曳平移、點便利貼標籤；其他工具交給 Annotator。
     # 不管哪個工具，按住中鍵或空白鍵拖曳都是平移。
@@ -145,7 +151,8 @@ class PageCanvas(QWidget):
         if annot is None:
             return
         origin = self.page_rect().topLeft()
-        annot.move(self._tool(), ev.position(), origin, reader.zoom)
+        annot.move(self._tool(), ev.position(), origin, reader.zoom,
+                   straight=bool(ev.modifiers() & Qt.KeyboardModifier.ShiftModifier))
         tab = annot.tab_at(ev.position(), origin, reader.zoom) if not ev.buttons() else None
         annot.hover(tab)
         if tab is not None:
@@ -222,118 +229,6 @@ class RibbonOverlay(QWidget):
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         paint_ribbon(p, QRectF(2, 0, 24, 72))
-
-
-class Drawer(QFrame):
-    """左側皮革抽屜：目錄與書籤兩個分頁。"""
-
-    pageChosen = Signal(str)  # page_key
-
-    STYLE = """
-        QTreeWidget, QListWidget { background: transparent; border: none; color: #F3E6CF; font-size: 10.5pt; }
-        QTreeWidget::item, QListWidget::item { padding: 4px 2px; }
-        QTreeWidget::item:selected, QListWidget::item:selected { background: rgba(255,255,255,45); color: white; }
-        QTreeWidget::item:hover, QListWidget::item:hover { background: rgba(255,255,255,22); }
-        QHeaderView::section { background: transparent; }
-        QPushButton { color: #F3E6CF; background: rgba(0,0,0,60); border: 1px solid rgba(0,0,0,120);
-                      padding: 5px 14px; font-weight: bold; }
-        QPushButton:checked { background: rgba(255,255,255,40); color: white; }
-        QLabel { color: rgba(243,230,207,160); padding: 12px; }
-    """
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedWidth(300)
-        self.setStyleSheet(self.STYLE)
-        self.tab_toc = QPushButton("目錄")
-        self.tab_marks = QPushButton("書籤")
-        for i, b in enumerate((self.tab_toc, self.tab_marks)):
-            b.setCheckable(True)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.clicked.connect(lambda _=False, i=i: self.show_tab(i))
-        tabs = QHBoxLayout()
-        tabs.setSpacing(0)
-        tabs.addWidget(self.tab_toc)
-        tabs.addWidget(self.tab_marks)
-        self.toc = QTreeWidget()
-        self.toc.setHeaderHidden(True)
-        self.toc.setColumnCount(2)
-        self.toc.setIndentation(14)
-        header = self.toc.header()
-        header.setStretchLastSection(False)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)        # 標題吃掉剩下的寬度
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)  # 頁碼靠右
-        self.toc.itemActivated.connect(self._activated)
-        self.toc.itemClicked.connect(self._activated)
-        self.marks = QListWidget()
-        self.marks.itemClicked.connect(lambda it: self.pageChosen.emit(it.data(Qt.ItemDataRole.UserRole)))
-        self.empty_toc = QLabel("這本書沒有內建目錄。")
-        self.empty_marks = QLabel("還沒有書籤。按工具列的 ☆ 或 Ctrl+D 把目前頁加入書籤。")
-        for lab in (self.empty_toc, self.empty_marks):
-            lab.setWordWrap(True)
-            lab.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.stack = QStackedWidget()
-        for w in (self.toc, self.empty_toc, self.marks, self.empty_marks):
-            self.stack.addWidget(w)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(10, 12, 10, 10)
-        lay.addLayout(tabs)
-        lay.addWidget(self.stack, 1)
-        self._tab = 0
-        self.show_tab(0)
-
-    def show_tab(self, i: int) -> None:
-        self._tab = i
-        self.tab_toc.setChecked(i == 0)
-        self.tab_marks.setChecked(i == 1)
-        if i == 0:
-            self.stack.setCurrentWidget(self.toc if self.toc.topLevelItemCount() else self.empty_toc)
-        else:
-            self.stack.setCurrentWidget(self.marks if self.marks.count() else self.empty_marks)
-
-    def set_toc(self, toc: list, nums: PageNumbers) -> None:
-        """toc：[[層級, 標題, 第幾頁(1 起算，可能是 -1)], ...]"""
-        self.toc.clear()
-        parents: list[QTreeWidgetItem] = []
-        for entry in toc:
-            level, title, page = entry[0], entry[1], entry[2]
-            index = page - 1 if page and page > 0 else -1
-            item = QTreeWidgetItem([title, nums.label(index) if index >= 0 else ""])
-            item.setData(0, Qt.ItemDataRole.UserRole, f"p{index}" if index >= 0 else None)
-            item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            item.setToolTip(0, title)
-            parents = parents[: max(0, level - 1)]
-            if parents:
-                parents[-1].addChild(item)
-            else:
-                self.toc.addTopLevelItem(item)
-            parents.append(item)
-        self.toc.expandToDepth(0)
-        self.show_tab(self._tab)
-
-    def set_bookmarks(self, marks: list[tuple[str, str]]) -> None:
-        self.marks.clear()
-        for key, title in marks:
-            it = QListWidgetItem(f"🔖  {title}")
-            it.setData(Qt.ItemDataRole.UserRole, key)
-            self.marks.addItem(it)
-        self.show_tab(self._tab)
-
-    def _activated(self, item: QTreeWidgetItem, _col: int = 0) -> None:
-        key = item.data(0, Qt.ItemDataRole.UserRole)
-        if key:
-            self.pageChosen.emit(key)
-
-    def paintEvent(self, ev) -> None:
-        p = QPainter(self)
-        p.fillRect(self.rect(), skin.brush("leather"))
-        # 右側縫線與陰影
-        p.setPen(QPen(QColor(230, 200, 150, 120), 1.2, Qt.PenStyle.DashLine))
-        p.drawLine(self.width() - 7, 4, self.width() - 7, self.height() - 4)
-        g = QLinearGradient(self.width() - 4, 0, self.width(), 0)
-        g.setColorAt(0, QColor(0, 0, 0, 0))
-        g.setColorAt(1, QColor(0, 0, 0, 120))
-        p.fillRect(QRectF(self.width() - 4, 0, 4, self.height()), g)
 
 
 class BottomBar(QWidget):
@@ -414,6 +309,7 @@ class ReaderWindow(QWidget):
         self.annot: Annotator | None = None
         self.space_down = False
         self.last_snip: QImage | None = None
+        self.page_tint = library.setting("page_tint", "white")  # 紙張顏色，見 tint.MODES
         self._snip_overlay: SnipOverlay | None = None
 
         # ---- 工具列 ----
@@ -423,7 +319,7 @@ class ReaderWindow(QWidget):
         back.clicked.connect(self.close_book)
         self.bar.add_left(back)
         self.btn_drawer = MetalButton("目錄")
-        self.btn_drawer.setToolTip("目錄與書籤（Ctrl+T）")
+        self.btn_drawer.setToolTip("目錄、書籤、筆記（Ctrl+T）、搜尋（Ctrl+F）")
         self.btn_drawer.clicked.connect(self.toggle_drawer)
         self.bar.add_left(self.btn_drawer)
         self.btn_mark = MetalButton("☆")
@@ -435,9 +331,11 @@ class ReaderWindow(QWidget):
         self.btn_math = MetalButton("計算紙")
         self.btn_math.setToolTip("Python／SymPy 計算紙（Ctrl+M）")
         self.btn_math.clicked.connect(self.toggle_math)
-        self.bar.add_right(self.btn_mark)
-        self.bar.add_right(self.btn_page)
-        self.bar.add_right(self.btn_math)
+        self.btn_view = MetalButton("顯示 ▾")
+        self.btn_view.setToolTip("紙張顏色、翻頁動畫")
+        self.btn_view.clicked.connect(self._view_menu)
+        for b in (self.btn_mark, self.btn_page, self.btn_view, self.btn_math):
+            self.bar.add_right(b)
 
         # ---- 檢視區 ----
         self.curl = PageCurlWidget()
@@ -450,7 +348,10 @@ class ReaderWindow(QWidget):
         self.curl.glFailed.connect(self._gl_failed)
         self.curl.installEventFilter(self)
         self.curl.setMouseTracking(True)
-        self.curl.paint_background = lambda p, area, page: skin.paint_desk(p, area, page, self.reading_progress())
+        self.curl.paint_background = lambda p, area, page: skin.paint_desk(
+            p, area, page, self.reading_progress(), night=self.page_tint == "night")
+        self.curl.turn_duration = float(library.setting("turn_duration", TURN_SPEEDS["標準"]))
+        self.curl.paper_back = tint.PAPER_BACK.get(self.page_tint, tint.PAPER_BACK["white"])
         self.ribbon = RibbonOverlay(self.curl)
         self.ribbon.hide()
         self.canvas = PageCanvas(self)
@@ -470,6 +371,13 @@ class ReaderWindow(QWidget):
         self.drawer = Drawer()
         self.drawer.hide()
         self.drawer.pageChosen.connect(self.go_to_key)
+        self.drawer.searchRequested.connect(self._search)
+        self.drawer.escaped.connect(lambda: self.views.currentWidget().setFocus())
+        self.found: dict[str, list] = {}  # 搜尋結果：page_key → [[x0,y0,x1,y1], …]，畫在頁面上
+        self.searcher = BookSearch(client, self)
+        self.searcher.hit.connect(self._search_hit)
+        self.searcher.progress.connect(lambda i, n: self.drawer.status.setText(f"搜尋中… {i} / {n} 頁"))
+        self.searcher.finished.connect(self._search_finished)
         middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(0)
@@ -528,6 +436,7 @@ class ReaderWindow(QWidget):
 
         shortcuts = [
             ("Ctrl+G", self.ask_go_to), ("Ctrl+D", self.toggle_bookmark), ("Ctrl+T", self.toggle_drawer),
+            ("Ctrl+F", self.open_search),
             ("Ctrl+=", lambda: self.zoom_by(ZOOM_STEP)), ("Ctrl++", lambda: self.zoom_by(ZOOM_STEP)),
             ("Ctrl+-", lambda: self.zoom_by(1 / ZOOM_STEP)), ("Ctrl+0", self.zoom_fit_page),
             ("Ctrl+2", self.zoom_fit_width), ("Home", lambda: self.go_to(0)),
@@ -546,6 +455,7 @@ class ReaderWindow(QWidget):
 
     # ---- 開關書 ---------------------------------------------------------
     def open_book(self, book: Book) -> bool:
+        self._clear_search()
         if self.doc is not None:  # 換書：先收掉上一本（不發 closed）
             self.client.cancel(list(self.pending))
             self.client.close_doc(self.doc["doc"])
@@ -568,6 +478,7 @@ class ReaderWindow(QWidget):
         self.bar.set_title(book.title)
         self.drawer.set_toc(doc.get("toc") or [], self.nums)
         self._reload_bookmarks()
+        self._reload_notes()
         s = self.bottom.slider
         s.blockSignals(True)
         s.setRange(0, max(0, self.page_count() - 1))
@@ -601,6 +512,7 @@ class ReaderWindow(QWidget):
             self.client.cancel(list(self.pending))
             self.client.close_doc(self.doc["doc"])
         self.book, self.doc = None, None
+        self._clear_search()
         self._dispose_annotator()
         self.math.set_book(None)
         self.fit_images, self.hires, self.pending = {}, None, {}
@@ -947,14 +859,16 @@ class ReaderWindow(QWidget):
             front_img = self.annot.composite(self.page, front_img, front[1])
             if under is not None:
                 under_img = self.annot.composite(self.page + 1, under_img, under[1])
-        self.curl.background_key = round(self.reading_progress() * 18)  # 頁緣厚度差半個像素以上才重畫背景
+        # 頁緣厚度差半個像素以上、或切換夜間模式才重畫背景
+        self.curl.background_key = (round(self.reading_progress() * 18), self.page_tint == "night")
         self.curl.setPages(front_img, under_img, self._curl_key(self.page, front[1]),
                            self._curl_key(self.page + 1, under[1]) if under else None)
         self._update_ribbon()
 
     def _curl_key(self, page: int, scale: float) -> tuple:
-        """捲頁貼圖快取的 key：劃記改了（revision 變了）就要重新上傳。"""
-        return (self.page_key(page), scale, self.annot.revision(page) if self.annot else 0)
+        """捲頁貼圖快取的 key：看得到的內容變了（劃記、紙色、搜尋標記）就要重新上傳。"""
+        return (self.page_key(page), scale, self.annot.revision(page) if self.annot else 0, self.page_tint,
+                str(self.search_rects(page)))
 
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
@@ -1056,9 +970,97 @@ class ReaderWindow(QWidget):
         else:
             self.ribbon.hide()
 
+    def _reload_notes(self) -> None:
+        """抽屜「筆記」分頁：整本書的便利貼與文字方塊，依頁序、頁內由上到下。"""
+        notes = [(self._index[n.page_key], n.y, n) for n in self.annot.store.notes() if n.page_key in self._index] \
+            if self.annot is not None else []
+        notes.sort(key=lambda row: row[:2])
+        self.drawer.set_notes([(n.page_key, f"{self.page_tag(n.page_key)}　{n.title}") for _, _, n in notes])
+
     def toggle_drawer(self) -> None:
-        self.drawer.setVisible(not self.drawer.isVisible())
+        show = not self.drawer.isVisible()
+        if not show:
+            self._clear_search()  # 標記跟著抽屜一起收掉
+            if self.drawer.isAncestorOf(self.focusWidget() or self):
+                self.views.currentWidget().setFocus()
+        self.drawer.setVisible(show)
         self._resize_timer.start()
+
+    # ---- 搜尋 -----------------------------------------------------------------
+    def open_search(self) -> None:
+        if not self.drawer.isVisible():
+            self.toggle_drawer()
+        self.drawer.focus_search()
+
+    def search_rects(self, page: int) -> list:
+        return self.found.get(self.page_key(page), []) if self.found and 0 <= page < len(self.pages) else []
+
+    def _search(self, text: str) -> None:
+        self.searcher.stop()
+        had, self.found = bool(self.found), {}
+        if had:
+            self._refresh_page()
+        if not text or not self.doc or self.annot is None:
+            return
+        for n in sorted(self.annot.store.notes(), key=lambda n: self._index.get(n.page_key, 0)):
+            if text.lower() in n.body.lower() and n.page_key in self._index:
+                self.drawer.add_hit(n.page_key, f"{self.page_tag(n.page_key)}　📝 {n.title}")
+        self.searcher.start(self.doc["doc"], self.doc["page_count"], text)
+
+    def _search_hit(self, pdf_page: int, rects: list, snippet: str) -> None:
+        key = f"p{pdf_page}"
+        if key not in self._index:
+            return
+        self.found[key] = rects
+        self.drawer.add_hit(key, f"{self.page_tag(key)}　{snippet}")
+        if self._index[key] in (self.page, self.page + 1):
+            self._refresh_page()
+
+    def _search_finished(self, pages: int, stopped: bool) -> None:
+        if stopped:
+            text = f"符合的地方太多，只列前 {pages} 頁。多打幾個字縮小範圍。"
+        elif self.drawer.hits.count():
+            text = f"找到 {self.drawer.hits.count()} 筆"
+        else:
+            text = "找不到。掃描版的書沒有文字可以搜尋。"
+        self.drawer.status.setText(text)
+
+    def _clear_search(self) -> None:
+        self.drawer.reset_search()
+        self._search("")
+
+    def _refresh_page(self) -> None:
+        """重畫目前頁（內容沒變、疊在上面的東西變了）。翻頁動畫中不動，翻完會自己重畫。"""
+        self.canvas.update()
+        if self.doc and self.mode == "curl" and not self.curl.isAnimating():
+            self._show_curl()
+
+    # ---- 顯示設定 -------------------------------------------------------------
+    def _view_menu(self) -> None:
+        menu = QMenu(self)
+        menu.addSection("紙張顏色")
+        for mode, name in tint.MODES.items():
+            a = menu.addAction(name)
+            a.setCheckable(True)
+            a.setChecked(mode == self.page_tint)
+            a.triggered.connect(lambda _=False, m=mode: self.set_page_tint(m))
+        menu.addSection("翻頁動畫")
+        for name, seconds in TURN_SPEEDS.items():
+            a = menu.addAction(name)
+            a.setCheckable(True)
+            a.setChecked(abs(self.curl.turn_duration - seconds) < 0.01)
+            a.triggered.connect(lambda _=False, s=seconds: self.set_turn_duration(s))
+        menu.exec(self.btn_view.mapToGlobal(self.btn_view.rect().bottomLeft()))
+
+    def set_page_tint(self, mode: str) -> None:
+        self.page_tint = mode
+        self.library.set_setting("page_tint", mode)
+        self.curl.paper_back = tint.PAPER_BACK[mode]
+        self._refresh_page()
+
+    def set_turn_duration(self, seconds: float) -> None:
+        self.curl.turn_duration = seconds
+        self.library.set_setting("turn_duration", seconds)
 
     # ---- 計算紙（M4）----------------------------------------------------------
     def toggle_math(self) -> None:
@@ -1235,6 +1237,7 @@ class ReaderWindow(QWidget):
         s.setRange(0, max(0, self.page_count() - 1))
         s.blockSignals(False)
         self._reload_bookmarks()
+        self._reload_notes()
         self.math.refresh_labels()
 
     def show_page_menu(self, global_pos) -> None:
@@ -1281,6 +1284,7 @@ class ReaderWindow(QWidget):
             show_toast(self, names.get(tool, tool), 700)
 
     def annotations_changed(self, page: int) -> None:
+        self._reload_notes()
         if page == self.page:
             self.canvas.update()
         if self.mode == "curl" and page in (self.page, self.page + 1) and not self.curl.isAnimating():
