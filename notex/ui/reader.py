@@ -1,14 +1,16 @@
-"""閱讀器畫面（M2）。
+"""閱讀器畫面（M2 閱讀、M3 劃記）。
 
 結構：
     ReaderWindow
       ├─ MetalBar：‹書櫃｜書名｜目錄、書籤、頁碼（點了跳頁）
-      ├─ 中間：左側皮革抽屜（目錄／書籤）＋ 檢視區（QStackedWidget）
+      ├─ 中間：左側皮革抽屜（目錄／書籤）＋ 鉛筆盒（PencilCase）＋ 檢視區（QStackedWidget）
       │     ├─ PageCurlWidget：「適合頁面」大小，拖書角捲頁、點左右邊緣翻頁、滾輪翻頁
-      │     └─ QScrollArea → PageCanvas：放大檢視，可平移；M3 的劃記會畫在這裡
+      │     │   （劃記先合成進頁面圖再交給它，見 Annotator.composite）
+      │     └─ QScrollArea → PageCanvas：放大檢視與書寫，可平移；劃記即時畫在這裡
       └─ BottomBar：頁面滑桿、縮放按鈕
 
-兩種檢視的切換規則：縮放 ≤ 適合頁面 → 捲頁檢視；放大 → PageCanvas。顯示卡不支援捲頁（glFailed）時一律用 PageCanvas。
+兩種檢視的切換規則：縮放 ≤ 適合頁面且工具是手形 → 捲頁檢視；放大或選了其他工具 → PageCanvas。
+顯示卡不支援捲頁（glFailed）時一律用 PageCanvas。劃記的互動邏輯在 ui/annotate.py（Annotator）。
 
 渲染（全部經 RenderClient，主執行緒不碰 PyMuPDF）：
 - 「適合頁面」解析度的整頁圖：目前頁前後各 PREFETCH 頁，快取 FIT_CACHE 頁。捲頁檢視與放大時的底圖都用它。
@@ -20,7 +22,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QScrollArea, QSlider, QStackedWidget, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -30,8 +32,11 @@ from ..core.library import Book, Library
 from ..core.pagenum import PageNumbers
 from ..render.client import RenderClient
 from . import skin
+from .annotate import Annotator
 from .chrome import MetalBar, MetalButton, show_toast
 from .page_curl import PageCurlWidget
+from .pencil_case import PencilCase
+from .snip import SnipOverlay
 
 PREFETCH = 2
 FIT_CACHE = 9
@@ -39,6 +44,10 @@ PAGE_MARGIN = 24               # 頁面四周留白（與 PageCurlWidget 一致�
 HIRES_MAX_PIXELS = 24_000_000  # 放大時整頁渲染的上限（約 4000×6000），超過改用 clip
 ZOOM_MIN, ZOOM_MAX = 0.25, 8.0  # 相對「適合寬度」
 ZOOM_STEP = 1.25
+SNIP_MAX_PIXELS = 16_000_000
+TOOL_CURSORS = {"hand": Qt.CursorShape.OpenHandCursor, "pen": Qt.CursorShape.CrossCursor,
+                "highlighter": Qt.CursorShape.CrossCursor, "eraser": Qt.CursorShape.BlankCursor,
+                "text": Qt.CursorShape.IBeamCursor, "sticky": Qt.CursorShape.PointingHandCursor}
 
 
 class PageCanvas(QWidget):
@@ -80,30 +89,80 @@ class PageCanvas(QWidget):
                 z = reader.zoom
                 target = QRectF(r.left() + x0 * z, r.top() + y0 * z, (x1 - x0) * z, (y1 - y0) * z)
                 p.drawImage(target, hi["image"])
+        if reader.annot is not None:
+            reader.annot.paint_canvas(p, r.topLeft(), reader.zoom)
         if reader.is_bookmarked():
             paint_ribbon(p, QRectF(r.right() - 56, r.top() - 4, 24, 70))
 
-    # 拖曳平移（M3 選了畫筆時改成書寫）
+    # 手形：拖曳平移、點便利貼標籤；其他工具交給 Annotator。
+    # 不管哪個工具，按住中鍵或空白鍵拖曳都是平移。
+    def _tool(self) -> str:
+        return self.reader.pencil.tool
+
     def mousePressEvent(self, ev) -> None:
-        if ev.button() == Qt.MouseButton.LeftButton:
-            sa = self.reader.scroll
+        reader = self.reader
+        annot = reader.annot
+        pan = ev.button() == Qt.MouseButton.MiddleButton or (
+            ev.button() == Qt.MouseButton.LeftButton and (self._tool() == "hand" or reader.space_down))
+        if ev.button() == Qt.MouseButton.LeftButton and annot is not None and not reader.space_down:
+            tab = annot.tab_at(ev.position(), self.page_rect().topLeft(), reader.zoom)
+            if tab is not None:
+                annot.toggle_pin(tab.id)
+                return
+            if self._tool() != "hand" and annot.press(self._tool(), ev.position(), self.page_rect().topLeft(),
+                                                      reader.zoom):
+                return
+        if pan:
+            sa = reader.scroll
             self._pan = (ev.globalPosition(), sa.horizontalScrollBar().value(), sa.verticalScrollBar().value())
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
     def mouseMoveEvent(self, ev) -> None:
+        reader = self.reader
         if self._pan is not None:
             start, hx, vy = self._pan
             d = ev.globalPosition() - start
-            sa = self.reader.scroll
+            sa = reader.scroll
             sa.horizontalScrollBar().setValue(int(hx - d.x()))
             sa.verticalScrollBar().setValue(int(vy - d.y()))
+            return
+        annot = reader.annot
+        if annot is None:
+            return
+        origin = self.page_rect().topLeft()
+        annot.move(self._tool(), ev.position(), origin, reader.zoom)
+        tab = annot.tab_at(ev.position(), origin, reader.zoom) if not ev.buttons() else None
+        annot.hover(tab)
+        if tab is not None:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.setCursor(TOOL_CURSORS.get(self._tool(), Qt.CursorShape.ArrowCursor))
 
     def mouseReleaseEvent(self, ev) -> None:
-        self._pan = None
-        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        if self._pan is not None:
+            self._pan = None
+            self.setCursor(TOOL_CURSORS.get(self._tool(), Qt.CursorShape.ArrowCursor))
+            return
+        if self.reader.annot is not None:
+            self.reader.annot.release(self._tool(), ev.position(), self.page_rect().topLeft(), self.reader.zoom)
+
+    def leaveEvent(self, ev) -> None:
+        if self.reader.annot is not None:
+            self.reader.annot.leave()
+            self.reader.annot.hover(None)
 
     def mouseDoubleClickEvent(self, ev) -> None:
-        self.reader.zoom_fit_page()
+        reader = self.reader
+        annot = reader.annot
+        if annot is not None:
+            origin = self.page_rect().topLeft()
+            tab = annot.tab_at(ev.position(), origin, reader.zoom)
+            box = annot.textbox_at(ev.position(), origin, reader.zoom)
+            if tab is not None or box is not None:
+                annot.edit_note(tab or box)
+                return
+        if self._tool() == "hand":
+            reader.zoom_fit_page()
 
 
 def paint_ribbon(p: QPainter, r: QRectF) -> None:
@@ -323,6 +382,10 @@ class ReaderWindow(QWidget):
         self.pending: dict[int, tuple] = {}  # req_id -> ("fit", 頁, scale) 或 ("hires", 頁, scale, clip)
         self.bookmarked: set[str] = set()
         self._wheel_acc = 0
+        self.annot: Annotator | None = None
+        self.space_down = False
+        self.last_snip: QImage | None = None
+        self._snip_overlay: SnipOverlay | None = None
 
         # ---- 工具列 ----
         self.bar = MetalBar("", self)
@@ -353,6 +416,7 @@ class ReaderWindow(QWidget):
         self.curl.centerClicked.connect(self.toggle_chrome)
         self.curl.glFailed.connect(self._gl_failed)
         self.curl.installEventFilter(self)
+        self.curl.setMouseTracking(True)
         self.ribbon = RibbonOverlay(self.curl)
         self.ribbon.hide()
         self.canvas = PageCanvas(self)
@@ -374,7 +438,11 @@ class ReaderWindow(QWidget):
         middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(0)
+        self.pencil = PencilCase()
+        self.pencil.toolChanged.connect(self._tool_changed)
+        self.pencil.snipRequested.connect(self.start_snip)
         middle.addWidget(self.drawer)
+        middle.addWidget(self.pencil)
         middle.addWidget(self.views, 1)
 
         self.bottom = BottomBar()
@@ -408,6 +476,11 @@ class ReaderWindow(QWidget):
             ("Ctrl+-", lambda: self.zoom_by(1 / ZOOM_STEP)), ("Ctrl+0", self.zoom_fit_page),
             ("Ctrl+2", self.zoom_fit_width), ("Home", lambda: self.go_to(0)),
             ("End", lambda: self.go_to(self.page_count() - 1)),
+            ("V", lambda: self.pencil.set_tool("hand")), ("P", lambda: self.pencil.set_tool("pen")),
+            ("H", lambda: self.pencil.set_tool("highlighter")), ("E", lambda: self.pencil.set_tool("eraser")),
+            ("T", lambda: self.pencil.set_tool("text")), ("N", self.new_sticky_at_cursor),
+            ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
+            ("Ctrl+Shift+S", self.start_snip), ("Ctrl+Shift+N", self.toggle_all_notes),
         ]
         for keys, fn in shortcuts:
             sc = QShortcut(QKeySequence(keys), self)
@@ -426,6 +499,8 @@ class ReaderWindow(QWidget):
             QMessageBox.critical(self, APP_NAME, f"無法開啟「{book.title}」：\n{str(exc).splitlines()[0]}")
             return False
         self.book, self.doc = book, doc
+        self._dispose_annotator()
+        self.annot = Annotator(self, book.id)
         self.nums = PageNumbers(doc["labels"], book.page_offset)
         self.fit_images, self.hires, self.pending = {}, None, {}
         self.curl.clear()
@@ -440,7 +515,10 @@ class ReaderWindow(QWidget):
         s.setRange(0, max(0, doc["page_count"] - 1))
         s.setValue(self.page)
         s.blockSignals(False)
-        if book.zoom and book.zoom > 0 and self._fit_width_zoom() > 0:
+        if self.pencil.tool != "hand":
+            self.zoom = self._fit_page_zoom()
+            self._set_mode("canvas")
+        elif book.zoom and book.zoom > 0 and self._fit_width_zoom() > 0:
             self.zoom = book.zoom * self._fit_width_zoom()
             self._set_mode("canvas")
         else:
@@ -454,15 +532,23 @@ class ReaderWindow(QWidget):
     def close_book(self) -> None:
         if self.book is not None and self.doc is not None:
             n = self.doc["page_count"]
-            rel = self.zoom / self._fit_width_zoom() if self.mode == "canvas" and self.curl_ok else 0.0
+            zoomed = self.mode == "canvas" and self.curl_ok and self.zoom > self._fit_page_zoom() * 1.001
+            rel = self.zoom / self._fit_width_zoom() if zoomed else 0.0
             self.library.record_reading(self.book.id, f"p{self.page}", (self.page + 1) / n if n else 0,
                                         zoom=rel)
             self.client.cancel(list(self.pending))
             self.client.close_doc(self.doc["doc"])
         self.book, self.doc = None, None
+        self._dispose_annotator()
         self.fit_images, self.hires, self.pending = {}, None, {}
         self.curl.clear()
         self.closed.emit()
+
+    def _dispose_annotator(self) -> None:
+        if self.annot is not None:
+            self.annot.dispose()
+            self.annot.deleteLater()
+            self.annot = None
 
     def page_count(self) -> int:
         return self.doc["page_count"] if self.doc else 0
@@ -492,25 +578,30 @@ class ReaderWindow(QWidget):
         base = self.zoom if self.mode == "canvas" else self._fit_page_zoom()
         self.set_zoom(base * factor, anchor)
 
+    def _curl_allowed(self) -> bool:
+        return self.curl_ok and self.pencil.tool == "hand"
+
     def zoom_fit_page(self) -> None:
         if not self.doc:
             return
-        if self.curl_ok:
+        if self._curl_allowed():
             self._set_mode("curl")
             self._show_curl()
         else:
-            self.set_zoom(self._fit_page_zoom())
+            self.set_zoom(self._fit_page_zoom(), allow_curl=False)
+            self.scroll.horizontalScrollBar().setValue(0)
+            self.scroll.verticalScrollBar().setValue(0)
 
     def zoom_fit_width(self) -> None:
         self.set_zoom(self._fit_width_zoom())
 
-    def set_zoom(self, zoom: float, anchor: QPointF | None = None) -> None:
+    def set_zoom(self, zoom: float, anchor: QPointF | None = None, allow_curl: bool = True) -> None:
         """anchor：視窗（viewport）座標，縮放後這個點下面的內容不動。"""
         if not self.doc:
             return
         fw = self._fit_width_zoom()
         zoom = max(ZOOM_MIN * fw, min(ZOOM_MAX * fw, zoom))
-        if self.curl_ok and zoom <= self._fit_page_zoom() * 1.001:
+        if allow_curl and self._curl_allowed() and zoom <= self._fit_page_zoom() * 1.001:
             self.zoom_fit_page()
             return
         vp = self.scroll.viewport()
@@ -535,6 +626,7 @@ class ReaderWindow(QWidget):
         self.canvas.update()
         self._hires_timer.start()
         self._update_labels()
+        self._relayout_cards()
 
     def _resize_canvas(self) -> None:
         w, h = self.page_size_pt()
@@ -555,6 +647,7 @@ class ReaderWindow(QWidget):
         self.views.currentWidget().setFocus()
         self._update_labels()
         self._update_ribbon()
+        self._relayout_cards()
 
     # ---- 頁面切換 ---------------------------------------------------------
     def go_to(self, index: int) -> None:
@@ -577,6 +670,7 @@ class ReaderWindow(QWidget):
         if self.mode == "curl" and self.page + 1 in self.fit_images and not self.curl.isAnimating():
             self.ribbon.hide()
             self.curl.turnForward()
+            self._relayout_cards()
         elif self.mode == "canvas":
             self.go_to(self.page + 1)
         elif not self.curl.isAnimating():
@@ -589,8 +683,10 @@ class ReaderWindow(QWidget):
         if self.mode == "curl" and prev in self.fit_images:
             self.ribbon.hide()
             img, sc = self.fit_images[prev]
+            img = self.annot.composite(prev, img, sc) if self.annot else img
             self.page = prev
-            self.curl.turnBackward(img, (prev, sc))
+            self.curl.turnBackward(img, self._curl_key(prev, sc))
+            self._relayout_cards()  # 動畫中先收起卡片
             self._after_page_change(show=False)
         else:
             self.go_to(prev)
@@ -607,6 +703,7 @@ class ReaderWindow(QWidget):
         if direction == 1:
             self.page += 1
         self._after_page_change()
+        self._relayout_cards()
 
     def _after_page_change(self, show: bool = True) -> None:
         self._request_around()
@@ -617,6 +714,7 @@ class ReaderWindow(QWidget):
                 self.canvas.update()
         self._update_labels()
         self._update_ribbon()
+        self._relayout_cards()
 
     # ---- 渲染 -----------------------------------------------------------
     def _fit_scale(self, page: int) -> float:
@@ -693,6 +791,8 @@ class ReaderWindow(QWidget):
             elif self.mode == "canvas" and page == self.page:
                 self.canvas.update()
                 self._hires_timer.start()
+        elif info[0] == "snip":
+            self._finish_snip(info, image)
         else:
             _, page, scale, clip = info
             if page == self.page and abs(scale - self.zoom * self.devicePixelRatioF()) < 1e-6:
@@ -702,7 +802,7 @@ class ReaderWindow(QWidget):
     def _on_failed(self, req_id: int, message: str) -> None:
         info = self.pending.pop(req_id, None)
         if info is not None:
-            show_toast(self, f"第 {info[1] + 1} 頁渲染失敗：{message.splitlines()[0]}", 4000)
+            show_toast(self, f"第 {info[1] + 1} 頁{'截圖' if info[0] == 'snip' else '渲染'}失敗：{message.splitlines()[0]}", 4000)
 
     def _show_curl(self) -> None:
         front = self.fit_images.get(self.page)
@@ -710,9 +810,18 @@ class ReaderWindow(QWidget):
             self.curl.clear()
             return
         under = self.fit_images.get(self.page + 1)
-        self.curl.setPages(front[0], under[0] if under else None, (self.page, front[1]),
-                           (self.page + 1, under[1]) if under else None)
+        front_img, under_img = front[0], under[0] if under else None
+        if self.annot is not None:
+            front_img = self.annot.composite(self.page, front_img, front[1])
+            if under is not None:
+                under_img = self.annot.composite(self.page + 1, under_img, under[1])
+        self.curl.setPages(front_img, under_img, self._curl_key(self.page, front[1]),
+                           self._curl_key(self.page + 1, under[1]) if under else None)
         self._update_ribbon()
+
+    def _curl_key(self, page: int, scale: float) -> tuple:
+        """捲頁貼圖快取的 key：劃記改了（revision 變了）就要重新上傳。"""
+        return (page, scale, self.annot.revision(page) if self.annot else 0)
 
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
@@ -726,6 +835,7 @@ class ReaderWindow(QWidget):
             self._resize_canvas()
             self._hires_timer.start()
         self._request_around()  # 適合頁面的解析度變很多時會重新渲染
+        self._relayout_cards()
 
     def _gl_failed(self, message: str) -> None:
         self.curl_ok = False
@@ -837,13 +947,30 @@ class ReaderWindow(QWidget):
 
     def eventFilter(self, obj, ev) -> bool:
         t = ev.type()
+        if obj is self.curl and self.annot is not None and t in (
+                QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick):
+            # 捲頁檢視上的便利貼標籤：停留展開、點一下釘選、雙擊編輯（其他點擊交給捲頁元件）
+            geo = self.view_geometry()
+            tab = self.annot.tab_at(ev.position(), *geo) if geo and not self.curl.isAnimating() else None
+            if t == QEvent.Type.MouseMove:
+                self.annot.hover(tab if not ev.buttons() else None)
+                self.curl.setCursor(Qt.CursorShape.PointingHandCursor if tab else Qt.CursorShape.ArrowCursor)
+                if ev.buttons():
+                    self._relayout_cards()
+            elif tab is not None and ev.button() == Qt.MouseButton.LeftButton:
+                if t == QEvent.Type.MouseButtonDblClick:
+                    self.annot.edit_note(tab)
+                else:
+                    self.annot.toggle_pin(tab.id)
+                return True
         if t == QEvent.Type.Wheel:
             mods = ev.modifiers()
             if mods & Qt.KeyboardModifier.ControlModifier:
                 anchor = ev.position() if obj is self.scroll.viewport() else None
                 self.zoom_by(ZOOM_STEP if ev.angleDelta().y() > 0 else 1 / ZOOM_STEP, anchor)
                 return True
-            if obj is self.curl:
+            vbar = self.scroll.verticalScrollBar()
+            if obj is self.curl or (obj is self.scroll.viewport() and vbar.maximum() == 0):
                 # 適合頁面時滾輪翻頁（累積一格 120 才翻，觸控板的小幅滾動不會亂翻）
                 self._wheel_acc += ev.angleDelta().y()
                 if self._wheel_acc <= -120:
@@ -853,6 +980,11 @@ class ReaderWindow(QWidget):
                     self._wheel_acc = 0
                     self.prev_page()
                 return True
+        if t in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease) and obj is self.scroll \
+                and ev.key() == Qt.Key.Key_Space and self.pencil.tool != "hand":
+            if not ev.isAutoRepeat():
+                self.space_down = t == QEvent.Type.KeyPress  # 書寫時按住空白鍵拖曳＝平移
+            return True
         if t == QEvent.Type.KeyPress and obj is self.scroll:
             vbar = self.scroll.verticalScrollBar()
             key = ev.key()
@@ -869,9 +1001,129 @@ class ReaderWindow(QWidget):
             self._resize_canvas()
         return super().eventFilter(obj, ev)
 
+    # ---- 劃記（M3）--------------------------------------------------------------
+    def view_geometry(self) -> tuple[QPointF, float] | None:
+        """目前頁面左上角在 self.views 座標系的位置、以及每 point 幾個邏輯像素。
+
+        捲頁檢視的 curl、放大檢視的 scroll 都放在 views 的 (0, 0)，所以 curl 座標 = views 座標。
+        """
+        if not self.doc:
+            return None
+        if self.mode == "curl":
+            x, y, w, _ = self.curl._page_rect()
+            return QPointF(x, y), w / self.page_size_pt()[0]
+        r = self.canvas.page_rect()
+        top_left = self.canvas.mapTo(self.views, r.topLeft().toPoint())
+        return QPointF(top_left), self.zoom
+
+    def _tool_changed(self, tool: str) -> None:
+        if tool != "hand" and self.mode == "curl" and self.doc:
+            # 書寫要用 PageCanvas：維持「適合頁面」的大小，只是換成可書寫的檢視
+            self.zoom_fit_page()
+        self.canvas.setCursor(TOOL_CURSORS.get(tool, Qt.CursorShape.ArrowCursor))
+        names = {"hand": "手形", "pen": "鋼筆", "highlighter": "螢光筆", "eraser": "橡皮擦", "text": "文字方塊",
+                 "sticky": "便利貼"}
+        if self.doc:
+            show_toast(self, names.get(tool, tool), 700)
+
+    def annotations_changed(self, page: int) -> None:
+        if page == self.page:
+            self.canvas.update()
+        if self.mode == "curl" and page in (self.page, self.page + 1) and not self.curl.isAnimating():
+            self._show_curl()
+        self._relayout_cards()
+
+    def _relayout_cards(self) -> None:
+        if self.annot is not None:
+            self.annot.relayout_cards()
+
+    def undo(self) -> None:
+        if self.annot is None:
+            return
+        cmd = self.annot.undo.undo()
+        if cmd is None:
+            show_toast(self, "沒有可以復原的動作", 1000)
+        else:
+            self._reveal_change(cmd.page_key)
+
+    def redo(self) -> None:
+        if self.annot is None:
+            return
+        cmd = self.annot.undo.redo()
+        if cmd is None:
+            show_toast(self, "沒有可以重做的動作", 1000)
+        else:
+            self._reveal_change(cmd.page_key)
+
+    def _reveal_change(self, page_key: str) -> None:
+        """復原的動作在別頁時跳過去，讓使用者看到發生了什麼。"""
+        page = _page_index(page_key, self.page_count())
+        if page != self.page:
+            self.go_to(page)
+
+    def new_sticky_at_cursor(self) -> None:
+        """N：滑鼠在頁面上就直接在那裡新增便利貼，否則切到便利貼工具。"""
+        geo = self.view_geometry()
+        if self.annot is not None and geo is not None:
+            pos = QPointF(self.views.mapFromGlobal(QCursor.pos()))
+            origin, zoom = geo
+            pt = QPointF((pos.x() - origin.x()) / zoom, (pos.y() - origin.y()) / zoom)
+            w, h = self.page_size_pt()
+            if 0 <= pt.x() <= w and 0 <= pt.y() <= h and self.views.rect().contains(pos.toPoint()):
+                self.annot.new_note("sticky", pt)
+                return
+        self.pencil.set_tool("sticky")
+
+    def toggle_all_notes(self) -> None:
+        if self.annot is not None:
+            self.annot.toggle_all_pins()
+
+    # ---- 一鍵截圖 -------------------------------------------------------------
+    def start_snip(self) -> None:
+        if not self.doc or self._snip_overlay is not None or self.curl.isAnimating():
+            return
+        self._snip_overlay = SnipOverlay(self.views)
+        self._snip_overlay.selected.connect(self._snip_selected)
+        self._snip_overlay.cancelled.connect(self._snip_done)
+
+    def _snip_done(self) -> None:
+        self._snip_overlay = None
+
+    def _snip_selected(self, rect) -> None:
+        self._snip_overlay = None
+        geo = self.view_geometry()
+        if geo is None:
+            return
+        origin, zoom = geo
+        w, h = self.page_size_pt()
+        x0 = max(0.0, (rect.left() - origin.x()) / zoom)
+        y0 = max(0.0, (rect.top() - origin.y()) / zoom)
+        x1 = min(w, (rect.right() + 1 - origin.x()) / zoom)
+        y1 = min(h, (rect.bottom() + 1 - origin.y()) / zoom)
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            show_toast(self, "框選範圍不在頁面上", 1500)
+            return
+        clip = (x0, y0, x1, y1)
+        # 從 PDF 重新渲染：螢幕看到的 2 倍、至少 3 倍（216 DPI），太大就降
+        scale = max(3.0, zoom * self.devicePixelRatioF() * 2)
+        area = (x1 - x0) * (y1 - y0)
+        if area * scale * scale > SNIP_MAX_PIXELS:
+            scale = (SNIP_MAX_PIXELS / area) ** 0.5
+        fut = self.client.render(self.doc["doc"], self.page, scale, clip=clip, priority=-2)
+        self.pending[fut.req_id] = ("snip", self.page, scale, clip)
+
+    def _finish_snip(self, info: tuple, image: QImage) -> None:
+        _, page, scale, clip = info
+        if self.annot is not None:
+            image = self.annot.paint_snip(image, page, scale, clip)
+        QGuiApplication.clipboard().setImage(image)
+        self.last_snip = image
+        show_toast(self, f"已複製截圖（{image.width()}×{image.height()}），可直接貼到 AI 對話", 2200)
+
+
+
 
 def _page_index(page_key: str | None, count: int) -> int:
     if page_key and page_key.startswith("p") and page_key[1:].isdigit():
         return max(0, min(int(page_key[1:]), max(0, count - 1)))
     return 0
-

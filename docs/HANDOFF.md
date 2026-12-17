@@ -1,6 +1,6 @@
 # 交接說明（接手的 Claude 先讀這份）
 
-最後更新：2026-12-18，M2 完成時。
+最後更新：2026-12-18，M3 大部分完成時。
 
 ## 這是什麼
 NoteX：Windows 原生的擬物化電子教科書閱讀器，給讀工程的學生用。
@@ -33,6 +33,7 @@ cd C:\Users\0710r\Desktop\NoteX
 .venv\Scripts\ruff check .                       # 靜態檢查（每階段結束跑）
 .venv\Scripts\python spikes\shelf_preview.py       # 書櫃各狀態截圖（暫時書庫在 spikes\out\devlib）
 .venv\Scripts\python spikes\reader_preview.py      # 閱讀器各狀態截圖與 JSON 摘要
+.venv\Scripts\python spikes\annotate_preview.py    # 劃記、便利貼、截圖的截圖
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。
 - 套件版本鎖在 `requirements.lock.txt`；重建：`.venv\Scripts\pip install -r requirements.lock.txt`。
@@ -44,21 +45,23 @@ cd C:\Users\0710r\Desktop\NoteX
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 62 項（`pytest`），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過。
+- 測試 74 項（`pytest`），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（M2 時打包）。
 
-## 下一步：M3 劃記
-建議順序（每一步都寫測試、截圖看過）：
-1. `core/annotations.py`：schema v3 加 strokes、notes 資料表（欄位見 ARCHITECTURE.md），提供 CRUD；
-   復原／重做做成「指令物件」堆疊（每本書一個，關書清空）。
-2. 工具列加鉛筆盒（手形 V、鋼筆 P、螢光筆 H、橡皮擦 E、文字 T、便利貼 N）。選了畫筆時，即使是適合頁面也用 PageCanvas
-   （ReaderWindow.set_zoom 目前縮到適合頁面會自動切回捲頁，要加「目前工具不是手形就不切」）。
-3. PageCanvas 畫筆跡：座標一律存 PDF point（page_rect().topLeft() + pt × zoom 換算）；螢光筆用 Multiply 混色不蓋字；
-   滑鼠移動時用 QPainterPath 平滑；放開時存檔（自動存檔＝每一筆都寫資料庫）。
-4. 捲頁檢視顯示劃記：把「頁面圖＋劃記」合成後交給 PageCurlWidget，key 加上劃記版本號。
-5. 文字方塊與便利貼：內容含 `$…$` 時用 mathx/latex.py 的 split_text_math + render_latex 排版；便利貼收合／展開規格見 UI_SPEC.md。
-6. 一鍵截圖 Ctrl+Shift+S：在目前檢視上拖框 → 換算成 PDF 座標 → RenderClient.render(clip=…, scale=2×螢幕) → 剪貼簿。
-7. 插入方格紙頁：pages 資料表已預留 kind=grid；閱讀器目前用「PDF 頁序」當頁碼，要改成依 Library.page_keys() 的閱讀順序
-   （這是 M3 最大的重構，建議最後做，並先寫測試）。
+- **M3 劃記大部分完成**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
+  （ui/notes.py、ui/annotate.py、ui/ink.py）、一鍵截圖（ui/snip.py）、自動存檔與復原重做（core/annotations.py，schema v3）。
+  截圖：`spikes\annotate_preview.py`。
+
+## 下一步：M3 收尾 → M4 計算紙
+1. **插入方格紙頁**（M3 最後一項，也是最大的重構）：
+   - pages 資料表已有 kind（pdf / grid）與 ord；Library.page_keys() 回傳閱讀順序。
+   - 閱讀器目前把「頁序」當 PDF 頁碼（self.page、fit_images 的 key、劃記的 page_key = f"p{頁序}"）。
+     要改成：閱讀器的 self.page 是「閱讀順序的索引」，另有 self.keys[i] = page_key，PDF 頁才去 RenderClient 渲染，
+     grid 頁在主行程用 QPainter 畫方格（不用 PyMuPDF，符合 D2）。劃記的 page_key 已經是字串，不用改資料。
+   - 新增 grid 頁的 key 建議 `g<uuid8>`，ord 用前後兩頁的中間值（REAL）避免重排。
+   - 先寫測試：插入、刪除、翻頁經過 grid 頁、印刷頁碼跳頁不受影響、書籤指到 grid 頁。
+2. **M4 計算紙**：右側可拖寬度的面板，用 mathx/kernel（M0 已驗證的 KernelClient）跑 SymPy，結果用 latex.py 排版；
+   每格記住「在哪一頁算的」（UI_SPEC「計算紙」）。
+3. 已知小問題：便利貼同側太多時還沒有疊成「+3」；文字方塊不能拖曳移動（要移動只能刪掉重寫）。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。

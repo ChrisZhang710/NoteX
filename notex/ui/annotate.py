@@ -1,0 +1,401 @@
+"""劃記控制器：把工具（鉛筆盒）、畫布滑鼠事件、便利貼卡片、復原重做接到閱讀器上。
+
+ReaderWindow 每開一本書建立一個 Annotator（關書時丟掉）。分工：
+- 資料：core/annotations.py（AnnotationStore、UndoStack）
+- 畫法：ui/ink.py
+- 這裡：互動狀態（正在畫的筆、橡皮擦擦到哪些、滑鼠停在哪個標籤上、哪些卡片展開）
+
+座標：滑鼠事件進來時是「某個元件上的像素」，用 view_geometry() 取得頁面左上角在那個元件上的位置與縮放，
+換成 PDF point 後才存。
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QTimer
+from PySide6.QtGui import QColor, QImage, QPainter, QPen
+
+from ..core.annotations import (AddStroke, AnnotationStore, DeleteNote, DeleteStrokes, Note, SaveNote, Stroke,
+                                UndoStack)
+from . import ink
+from .notes import NoteCard, NoteEditor
+
+if TYPE_CHECKING:
+    from .reader import ReaderWindow
+
+HOVER_OPEN_MS = 300
+HOVER_CLOSE_MS = 500
+ERASER_RADIUS_PX = 7
+MIN_POINT_DIST_PX = 0.8
+COMPOSITE_CACHE = 6
+
+
+class Annotator(QObject):
+    def __init__(self, reader: "ReaderWindow", book_id: str):
+        super().__init__(reader)
+        self.reader = reader
+        self.store = AnnotationStore(reader.library, book_id)
+        self.undo = UndoStack(self.store, on_change=self._changed)
+        self._page_cache: dict[str, tuple[int, list[Stroke], list[Note]]] = {}
+        self._composites: dict[int, tuple[tuple, QImage]] = {}
+        # 互動狀態
+        self.live: Stroke | None = None          # 正在畫的筆跡
+        self.erasing: list[Stroke] | None = None  # 這次拖曳擦到的筆跡
+        self.eraser_pos: QPointF | None = None    # 橡皮擦游標（畫布座標）
+        self.hover_id: str | None = None
+        self._card_hovered = False
+        self.hover_card = NoteCard(reader.views)
+        self._wire_card(self.hover_card)
+        self.pinned_cards: dict[str, NoteCard] = {}
+        self._open_timer = QTimer(self, singleShot=True, interval=HOVER_OPEN_MS)
+        self._open_timer.timeout.connect(self._open_hover)
+        self._close_timer = QTimer(self, singleShot=True, interval=HOVER_CLOSE_MS)
+        self._close_timer.timeout.connect(self._close_hover)
+
+    def dispose(self) -> None:
+        self.hover_card.deleteLater()
+        for c in self.pinned_cards.values():
+            c.deleteLater()
+        self.pinned_cards.clear()
+
+    # ---- 資料 -----------------------------------------------------------
+    @staticmethod
+    def key(page: int) -> str:
+        return f"p{page}"
+
+    def page_data(self, page: int) -> tuple[list[Stroke], list[Note]]:
+        k = self.key(page)
+        rev = self.store.revision(k)
+        cached = self._page_cache.get(k)
+        if cached is None or cached[0] != rev:
+            cached = (rev, self.store.strokes(k), self.store.notes(k))
+            self._page_cache[k] = cached
+        return cached[1], cached[2]
+
+    def revision(self, page: int) -> int:
+        return self.store.revision(self.key(page))
+
+    def _changed(self, page_key: str) -> None:
+        page = int(page_key[1:]) if page_key[1:].isdigit() else -1
+        self._composites.pop(page, None)
+        self.reader.annotations_changed(page)
+
+    def find_note(self, note_id: str) -> Note | None:
+        _, notes = self.page_data(self.reader.page)
+        return next((n for n in notes if n.id == note_id), None)
+
+    # ---- 畫 -------------------------------------------------------------
+    def paint_canvas(self, p: QPainter, origin: QPointF, zoom: float) -> None:
+        page = self.reader.page
+        strokes, notes = self.page_data(page)
+        hidden = {s.id for s in self.erasing} if self.erasing else set()
+        ink.paint_page_annotations(p, strokes, notes, origin, self.reader.page_size_pt(), zoom,
+                                   self.reader.devicePixelRatioF(), hovered=self.hover_id, hidden=hidden)
+        if self.live is not None:
+            ink.paint_stroke(p, self.live, origin, zoom)
+        if self.eraser_pos is not None:
+            p.save()
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor(80, 80, 80, 200), 1))
+            p.setBrush(QColor(255, 255, 255, 90))
+            p.drawEllipse(self.eraser_pos, ERASER_RADIUS_PX, ERASER_RADIUS_PX)
+            p.restore()
+
+    def composite(self, page: int, image: QImage, scale: float) -> QImage:
+        """捲頁用：頁面圖 + 劃記（scale = 圖的每 point 像素數）。沒有劃記時直接回傳原圖。"""
+        strokes, notes = self.page_data(page)
+        if not strokes and not notes:
+            return image
+        key = (scale, self.revision(page), image.cacheKey())
+        cached = self._composites.get(page)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        img = image.convertToFormat(QImage.Format.Format_RGB32)
+        dpr = self.reader.devicePixelRatioF()
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        ink.paint_page_annotations(p, strokes, notes, QPointF(0, 0), self.reader.page_size_pt(page), scale, dpr,
+                                   tab_scale=dpr, tab_out=0)
+        p.end()
+        self._composites[page] = (key, img)
+        for old in sorted(self._composites, key=lambda q: -abs(q - self.reader.page))[COMPOSITE_CACHE:]:
+            del self._composites[old]
+        return img
+
+    def paint_snip(self, image: QImage, page: int, scale: float, clip: tuple[float, float, float, float]) -> QImage:
+        """截圖：在重新渲染的高解析度圖上加筆跡與文字方塊（不畫便利貼標籤）。"""
+        strokes, notes = self.page_data(page)
+        if not strokes and not any(n.kind == "textbox" for n in notes):
+            return image
+        img = image.convertToFormat(QImage.Format.Format_RGB32)
+        p = QPainter(img)
+        origin = QPointF(-clip[0] * scale, -clip[1] * scale)
+        ink.paint_page_annotations(p, strokes, notes, origin, self.reader.page_size_pt(page), scale, 1.0,
+                                   tabs=False)
+        p.end()
+        return img
+
+    # ---- 書寫（畫布座標）---------------------------------------------------
+    def to_page(self, pos: QPointF, origin: QPointF, zoom: float) -> QPointF:
+        return QPointF((pos.x() - origin.x()) / zoom, (pos.y() - origin.y()) / zoom)
+
+    def press(self, tool: str, pos: QPointF, origin: QPointF, zoom: float) -> bool:
+        """畫布上按下滑鼠。回傳 True 表示事件已處理（不要平移）。"""
+        pt = self.to_page(pos, origin, zoom)
+        w, h = self.reader.page_size_pt()
+        inside = 0 <= pt.x() <= w and 0 <= pt.y() <= h
+        page_key = self.key(self.reader.page)
+        if tool in ("pen", "highlighter"):
+            if not inside:
+                return True
+            width = ink.PEN_WIDTH if tool == "pen" else ink.HIGHLIGHT_WIDTH
+            self.live = Stroke.new(page_key, tool, self.reader.pencil.color(tool), width, [(pt.x(), pt.y())])
+            self._close_hover()
+            return True
+        if tool == "eraser":
+            self.erasing = []
+            self._erase_at(pt, zoom)
+            self.eraser_pos = pos
+            return True
+        if tool == "text":
+            if not inside:
+                return True
+            hit = self.textbox_at(pos, origin, zoom)
+            if hit is not None:
+                self.edit_note(hit)
+            else:
+                self.new_note("textbox", pt)
+            return True
+        if tool == "sticky":
+            if inside:
+                self.new_note("sticky", pt)
+            return True
+        return False
+
+    def move(self, tool: str, pos: QPointF, origin: QPointF, zoom: float) -> None:
+        pt = self.to_page(pos, origin, zoom)
+        if self.live is not None:
+            last = self.live.points[-1]
+            if abs(last[0] - pt.x()) * zoom + abs(last[1] - pt.y()) * zoom >= MIN_POINT_DIST_PX:
+                w, h = self.reader.page_size_pt()
+                self.live.points.append((min(max(pt.x(), 0.0), w), min(max(pt.y(), 0.0), h)))
+                self.reader.canvas.update()
+        elif tool == "eraser":
+            self.eraser_pos = pos
+            if self.erasing is not None:
+                self._erase_at(pt, zoom)
+            self.reader.canvas.update()
+
+    def release(self, tool: str, pos: QPointF, origin: QPointF, zoom: float) -> None:
+        if self.live is not None:
+            stroke, self.live = self.live, None
+            if stroke.tool == "highlighter" and len(stroke.points) == 1:
+                self.reader.canvas.update()
+                return  # 螢光筆只點一下不算
+            self.undo.push(AddStroke(stroke))
+        elif self.erasing is not None:
+            hits, self.erasing = self.erasing, None
+            if hits:
+                self.undo.push(DeleteStrokes(hits))
+            self.reader.canvas.update()
+
+    def leave(self) -> None:
+        if self.eraser_pos is not None:
+            self.eraser_pos = None
+            self.reader.canvas.update()
+
+    def _erase_at(self, pt: QPointF, zoom: float) -> None:
+        strokes, _ = self.page_data(self.reader.page)
+        taken = {s.id for s in self.erasing}
+        for s in strokes:
+            if s.id not in taken and s.hit(pt.x(), pt.y(), ERASER_RADIUS_PX / zoom):
+                self.erasing.append(s)
+                taken.add(s.id)
+
+    def textbox_at(self, pos: QPointF, origin: QPointF, zoom: float) -> Note | None:
+        _, notes = self.page_data(self.reader.page)
+        for n in reversed(notes):
+            if n.kind == "textbox" and ink.textbox_rect(n, origin, zoom).adjusted(-3, -3, 3, 3).contains(pos):
+                return n
+        return None
+
+    # ---- 便利貼標籤（任何檢視的元件座標）-------------------------------------
+    def tab_at(self, pos: QPointF, origin: QPointF, zoom: float) -> Note | None:
+        _, notes = self.page_data(self.reader.page)
+        w, h = self.reader.page_size_pt()
+        out = ink.TAB_OUT if self.reader.mode == "canvas" else 0
+        for n, r in ink.sticky_tabs(notes, w, h, zoom, out=out):
+            if r.translated(origin).contains(pos):
+                return n
+        return None
+
+    def hover(self, note: Note | None) -> None:
+        """閱讀器在滑鼠移動時呼叫（傳入目前滑鼠下的標籤）。"""
+        if self.live is not None or self.erasing is not None:
+            return  # 正在畫的時候不展開
+        new_id = note.id if note else None
+        if new_id == self.hover_id:
+            if new_id is not None:
+                self._close_timer.stop()
+            return
+        old = self.hover_id
+        self.hover_id = new_id
+        if new_id is not None:
+            self._close_timer.stop()
+            if self.hover_card.isVisible() and self.hover_card.note and self.hover_card.note.id != new_id:
+                self._open_hover()  # 已經有卡片開著：直接換內容，不用再等
+            else:
+                self._open_timer.start()
+        else:
+            self._open_timer.stop()
+            if not self._card_hovered:
+                self._close_timer.start()
+        if old != new_id and self.reader.mode == "canvas":
+            self.reader.canvas.update()
+
+    def _open_hover(self) -> None:
+        note = self.find_note(self.hover_id) if self.hover_id else None
+        if note is None or note.pinned:
+            return
+        self.hover_card.set_note(note)
+        self.hover_card.show()
+        self.hover_card.raise_()
+        self.relayout_cards()
+
+    def _close_hover(self) -> None:
+        self._open_timer.stop()
+        if self._card_hovered:
+            return
+        self.hover_card.hide()
+        if self.hover_id is not None:
+            self.hover_id = None
+            if self.reader.mode == "canvas":
+                self.reader.canvas.update()
+
+    def _wire_card(self, card: NoteCard) -> None:
+        card.pinToggled.connect(self.toggle_pin)
+        card.editRequested.connect(lambda nid: self._edit_by_id(nid))
+        card.hoverChanged.connect(lambda inside, c=card: self._card_hover(c, inside))
+
+    def _card_hover(self, card: NoteCard, inside: bool) -> None:
+        if card is not self.hover_card:
+            return
+        self._card_hovered = inside
+        if inside:
+            self._close_timer.stop()
+        else:
+            self._close_timer.start()
+
+    def relayout_cards(self) -> None:
+        """依目前檢視重新擺放展開的卡片（換頁、捲動、縮放、翻頁動畫後呼叫）。"""
+        geo = self.reader.view_geometry()
+        animating = self.reader.mode == "curl" and self.reader.curl.isAnimating()
+        if geo is None or animating:
+            self.hover_card.hide()
+            for c in self.pinned_cards.values():
+                c.hide()
+            return
+        origin, zoom = geo
+        _, notes = self.page_data(self.reader.page)
+        w, h = self.reader.page_size_pt()
+        out = ink.TAB_OUT if self.reader.mode == "canvas" else 0
+        tabs = {n.id: r.translated(origin) for n, r in ink.sticky_tabs(notes, w, h, zoom, out=out)}
+        # 釘選的卡片
+        pinned = [n for n in notes if n.kind == "sticky" and n.pinned]
+        for nid in list(self.pinned_cards):
+            if nid not in {n.id for n in pinned}:
+                self.pinned_cards.pop(nid).deleteLater()
+        area = QRectF(self.reader.views.rect())
+        next_top = area.top() + 4
+        for n in pinned:
+            card = self.pinned_cards.get(n.id)
+            if card is None:
+                card = NoteCard(self.reader.views)
+                self._wire_card(card)
+                self.pinned_cards[n.id] = card
+            card.set_note(n)
+            next_top = self._place(card, tabs.get(n.id), area, next_top)
+            card.show()
+            card.raise_()
+        if self.hover_card.isVisible() and self.hover_card.note is not None:
+            self._place(self.hover_card, tabs.get(self.hover_card.note.id), area, area.top() + 4)
+            self.hover_card.raise_()
+
+    @staticmethod
+    def _place(card: NoteCard, tab: QRectF | None, area: QRectF, min_top: float) -> float:
+        if tab is None:
+            card.hide()
+            return min_top
+        x = tab.left() - card.width() - 2
+        if x < area.left() + 4:
+            x = area.left() + 4
+        y = max(min_top, tab.top() - 6)
+        if y + card.height() > area.bottom() - 4:
+            y = max(area.top() + 4, area.bottom() - 4 - card.height())
+        card.move(QPoint(int(x), int(y)))
+        return y + card.height() + 4
+
+    def toggle_pin(self, note_id: str) -> None:
+        note = self.find_note(note_id)
+        if note is None:
+            return
+        note.pinned = not note.pinned
+        self.store.save_note(note)  # 釘選只是顯示狀態，不進復原堆疊
+        if note.pinned and self.hover_card.note and self.hover_card.note.id == note_id:
+            self._card_hovered = False
+            self.hover_card.hide()
+        self._changed(note.page_key)
+
+    def toggle_all_pins(self) -> None:
+        _, notes = self.page_data(self.reader.page)
+        stickies = [n for n in notes if n.kind == "sticky"]
+        if not stickies:
+            return
+        target = not all(n.pinned for n in stickies)
+        for n in stickies:
+            n.pinned = target
+            self.store.save_note(n)
+        self.hover_card.hide()
+        self._changed(self.key(self.reader.page))
+
+    # ---- 新增／編輯 -------------------------------------------------------
+    def new_note(self, kind: str, pt: QPointF) -> None:
+        if kind == "sticky":
+            note = Note.new(self.key(self.reader.page), "sticky", pt.x(), pt.y(), "", color=ink.NOTE_COLORS[0])
+        else:
+            note = Note.new(self.key(self.reader.page), "textbox", pt.x(), pt.y(), "",
+                            color=self.reader.pencil.color("text"), font_pt=11.0)
+            w, _ = self.reader.page_size_pt()
+            note.w = max(60.0, w - pt.x() - 24)  # 寫到頁面右邊界前自動換行
+        dlg = NoteEditor(note, self.reader, is_new=True)
+        if dlg.exec() and dlg.result_action == "save":
+            vals = dlg.values()
+            if not vals["body"].strip():
+                return
+            for k, v in vals.items():
+                setattr(note, k, v)
+            self.undo.push(SaveNote(note))
+
+    def _edit_by_id(self, note_id: str) -> None:
+        note = self.find_note(note_id)
+        if note is not None:
+            self.edit_note(note)
+
+    def edit_note(self, note: Note) -> None:
+        self._card_hovered = False
+        self.hover_card.hide()
+        dlg = NoteEditor(note, self.reader)
+        if not dlg.exec():
+            return
+        if dlg.result_action == "delete":
+            self.undo.push(DeleteNote(note))
+        elif dlg.result_action == "save":
+            vals = dlg.values()
+            if not vals["body"].strip():
+                self.undo.push(DeleteNote(note))
+                return
+            after = Note(**{**note.__dict__, **vals})
+            if after != note:
+                self.undo.push(SaveNote(after, before=note))
+

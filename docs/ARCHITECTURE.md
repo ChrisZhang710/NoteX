@@ -48,6 +48,12 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/skin.py` | ✅ | 材質用 numpy 雜訊產生並快取 PNG（木紋、層板、亞麻、皮革）、布面書皮、金屬列、浮雕字 |
 | `notex/ui/reader.py` | ✅ | ReaderWindow：捲頁檢視（PageCurlWidget）↔ 放大檢視（PageCanvas）、渲染快取與預渲染、高解析度重繪、目錄／書籤抽屜、頁面滑桿、跳頁 |
 | `notex/core/pagenum.py` | ✅ | PageNumbers：頁序 ↔ 印刷頁碼（PDF 標籤或 page_offset、羅馬數字、#N） |
+| `notex/core/annotations.py` | ✅ | AnnotationStore（strokes、notes 的 CRUD、每頁 revision）、UndoStack 與指令物件 |
+| `notex/ui/annotate.py` | ✅ | Annotator：工具的滑鼠互動、便利貼標籤停留展開與釘選、捲頁合成圖、截圖加劃記 |
+| `notex/ui/ink.py` | ✅ | 劃記畫法（筆跡平滑、螢光筆 Multiply、便利貼標籤排列）與「文字＋LaTeX」排版 layout_rich |
+| `notex/ui/notes.py` | ✅ | NoteCard（展開的便利貼）、NoteEditor（原始碼＋即時預覽） |
+| `notex/ui/pencil_case.py` | ✅ | 鉛筆盒：工具畫成實物、顏色圓點 |
+| `notex/ui/snip.py` | ✅ | 截圖拖框遮罩 |
 | `notex/core/annotations.py` | ⬜ M3 | 筆跡、便利貼、文字方塊、插入頁的儲存與復原 |
 | `notex/ui/ink.py` | ⬜ M3 | 劃記圖層與工具 |
 | `notex/ui/sticky.py` | ⬜ M3 | 可收合便利貼 |
@@ -91,6 +97,9 @@ NoteX.exe（主行程，Qt 主執行緒）
   所以 頁面座標 → 畫布座標 = page_rect().topLeft() + 頁面座標 × zoom（M3 劃記用這條）。
 - 書庫存的縮放（books.zoom）是「相對適合寬度」的倍數；0 表示適合頁面（捲頁檢視）。
 - 介面顯示的百分比：100% = 實際大小（96 DPI），即 zoom × 72 / 96。
+- 劃記一律存 PDF point（頁面左上為原點）。ink.py 的函式收 origin（頁面左上角像素位置）與 zoom（每 point 幾像素），
+  同一套畫在 PageCanvas（螢幕）、捲頁合成圖（zoom = 貼圖的 scale）、截圖（zoom = 截圖 scale、origin 為負的 clip 左上）。
+- ReaderWindow.view_geometry() 給出頁面在 self.views 上的 origin 與 zoom（捲頁或放大檢視都適用），便利貼卡片與截圖都靠它換算。
 
 ## 測試
 - `tests/`：pytest，無視窗（conftest 設 QT_QPA_PLATFORM=offscreen）。

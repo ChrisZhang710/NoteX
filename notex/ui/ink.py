@@ -1,0 +1,298 @@
+"""劃記的畫法（筆跡、文字方塊、便利貼標籤）與「文字＋LaTeX」排版。
+
+座標換算：所有函式收 origin（頁面左上角在畫布上的位置，像素）與 zoom（每個 PDF point 幾個像素）。
+同一套函式畫在三個地方：
+- PageCanvas（放大／書寫檢視，即時畫）
+- 捲頁檢視的合成圖（頁面圖 + 劃記，交給 PageCurlWidget 當貼圖）
+- 截圖（從 PDF 重新渲染的高解析度圖 + 劃記）
+所以 zoom 是「畫在那張圖上的像素比例」，不一定是螢幕的。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
+
+from ..core.annotations import Note, Stroke
+from ..mathx.latex import LatexError, render_latex, split_text_math
+from . import skin
+
+PEN_COLORS = ["#1B1B1B", "#1A4FA0", "#C62828", "#2E7D32"]
+HIGHLIGHT_COLORS = ["#FFE14D", "#9BE564", "#FF9EC7", "#7FD3FF"]
+NOTE_COLORS = ["#FFE680", "#B8F0A0", "#FFB8D9", "#A8DDFF"]  # 黃＝疑問、綠＝重點、粉紅＝考試範圍、藍＝自訂
+PEN_WIDTH = 1.4         # point
+HIGHLIGHT_WIDTH = 11.0  # point
+TAB_H = 22              # 便利貼標籤高度（像素，縮放時不變）
+TAB_MAX_W = 128
+TAB_OUT = 10            # 標籤突出頁緣多少像素
+
+
+# ---- 筆跡 ---------------------------------------------------------------------
+def stroke_path(points, origin: QPointF, zoom: float) -> QPainterPath:
+    """用中點二次曲線把點連成平滑路徑（滑鼠取樣不均時看起來比較像手寫）。"""
+    path = QPainterPath()
+    pts = [QPointF(origin.x() + x * zoom, origin.y() + y * zoom) for x, y in points]
+    if not pts:
+        return path
+    path.moveTo(pts[0])
+    if len(pts) == 1:
+        path.lineTo(pts[0] + QPointF(0.01, 0))
+        return path
+    if len(pts) == 2:
+        path.lineTo(pts[1])
+        return path
+    for a, b in zip(pts[1:-1], pts[2:], strict=False):
+        mid = (a + b) / 2
+        path.quadTo(a, mid)
+    path.lineTo(pts[-1])
+    return path
+
+
+def paint_stroke(p: QPainter, s: Stroke, origin: QPointF, zoom: float) -> None:
+    path = stroke_path(s.points, origin, zoom)
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    if s.tool == "highlighter":
+        # Multiply：螢光筆疊在黑字上字還是黑的，疊兩次也不會越塗越不透明得太誇張
+        p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Multiply)
+        color = QColor(s.color)
+        pen = QPen(color, s.width * zoom)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap if len(s.points) > 1 else Qt.PenCapStyle.SquareCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    else:
+        pen = QPen(QColor(s.color), max(0.6, s.width * zoom))
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(path)
+    p.restore()
+
+
+# ---- 文字＋LaTeX 排版 ----------------------------------------------------------
+@dataclass
+class _Item:
+    kind: str          # text / math / error
+    x: float
+    y: float           # text：基線；math：上緣
+    text: str = ""
+    image: QImage | None = None
+    w: float = 0.0
+    h: float = 0.0
+
+
+@dataclass
+class RichLayout:
+    items: list[_Item]
+    width: float
+    height: float
+    font: QFont
+    color: QColor
+
+    def paint(self, p: QPainter, top_left: QPointF) -> None:
+        p.save()
+        p.setFont(self.font)
+        for it in self.items:
+            if it.kind == "math":
+                p.drawImage(QRectF(top_left.x() + it.x, top_left.y() + it.y, it.w, it.h), it.image)
+            else:
+                p.setPen(QColor("#C62828") if it.kind == "error" else self.color)
+                p.drawText(QPointF(top_left.x() + it.x, top_left.y() + it.y), it.text)
+        p.restore()
+
+
+_TOKEN_RE = re.compile(r"[A-Za-z0-9_.,;:!?'\"()\[\]{}+\-*/=<>^%&|~@#\\]+[ \t]*|[ \t]+|\n|.", re.S)
+
+
+def layout_rich(body: str, px: float, max_width: float, color: str = "#202020", dpr: float = 1.0) -> RichLayout:
+    """把「文字 + $公式$ + $$獨立公式$$」排成數行。px = 字的像素大小；max_width = 最大寬度（像素）。
+
+    英數字以單字換行、中文以字換行；行內公式當作一個不可拆的字。公式排版失敗時以紅字顯示原始碼。
+    """
+    font = skin.ui_font(10)
+    font.setPixelSize(max(1, round(px)))
+    fm = QFontMetricsF(font)
+    ascent, descent = fm.ascent(), fm.descent()
+    line_gap = px * 0.35
+    items: list[_Item] = []
+    lines: list[list[_Item]] = [[]]
+    x = 0.0
+    widest = 0.0
+
+    def new_line():
+        nonlocal x
+        lines.append([])
+        x = 0.0
+
+    def place(item: _Item, advance: float):
+        nonlocal x, widest
+        if x > 0 and x + advance > max_width:
+            new_line()
+            if item.kind == "text" and not item.text.strip():
+                return  # 行首的空白丟掉
+        item.x = x
+        lines[-1].append(item)
+        x += advance
+        widest = max(widest, x)
+
+    for seg in split_text_math(body):
+        if seg.kind == "text":
+            for tok in _TOKEN_RE.findall(seg.text):
+                if tok == "\n":
+                    new_line()
+                    continue
+                place(_Item("text", 0, 0, tok), fm.horizontalAdvance(tok))
+        else:
+            inline = seg.kind == "inline"
+            try:
+                img = render_latex(seg.text, size=px * (1.0 if inline else 1.15), color=color, inline=inline,
+                                   scale=dpr)
+                w, h = img.width() / dpr, img.height() / dpr
+                item = _Item("math", 0, 0, image=img, w=w, h=h)
+            except LatexError:
+                raw = f"${seg.text}$" if inline else f"$${seg.text}$$"
+                item = _Item("error", 0, 0, raw, w=fm.horizontalAdvance(raw), h=ascent + descent)
+            if inline:
+                place(item, item.w)
+            else:
+                if lines[-1]:
+                    new_line()
+                place(item, item.w)
+                lines[-1].append(_Item("display-end", 0, 0))
+                new_line()
+
+    y = 0.0
+    for i, line in enumerate(lines):
+        real = [it for it in line if it.kind != "display-end"]
+        is_display = any(it.kind == "display-end" for it in line)
+        # 行高：文字的 ascent/descent 與公式高度取大（公式垂直置中在文字中線）
+        mid = ascent * 0.62  # 基線上方的「中線」位置
+        up, down = ascent, descent
+        for it in real:
+            if it.kind == "math":
+                up = max(up, mid + it.h / 2)
+                down = max(down, it.h / 2 - mid)
+        baseline = y + up
+        if is_display and real:
+            offset = max(0.0, (max_width - real[0].w) / 2) if max_width < 10_000 else 0.0
+            real[0].x += offset
+            widest = max(widest, real[0].x + real[0].w)
+        for it in real:
+            if it.kind == "math":
+                it.y = baseline - mid - it.h / 2
+            else:
+                it.y = baseline
+            items.append(it)
+        y = baseline + down + (line_gap if i < len(lines) - 1 else 0)
+    return RichLayout(items, widest, y, font, QColor(color))
+
+
+# ---- 文字方塊 -------------------------------------------------------------------
+def textbox_layout(n: Note, zoom: float, dpr: float = 1.0) -> RichLayout:
+    width = n.w * zoom if n.w > 0 else 10_000.0
+    return layout_rich(n.body, n.font_pt * zoom, width, n.color if n.color.startswith("#") else "#1A1A1A", dpr)
+
+
+def textbox_rect(n: Note, origin: QPointF, zoom: float) -> QRectF:
+    lay = textbox_layout(n, zoom)
+    return QRectF(origin.x() + n.x * zoom, origin.y() + n.y * zoom, max(lay.width, 8), max(lay.height, 8))
+
+
+def paint_textbox(p: QPainter, n: Note, origin: QPointF, zoom: float, dpr: float = 1.0) -> None:
+    lay = textbox_layout(n, zoom, dpr)
+    lay.paint(p, QPointF(origin.x() + n.x * zoom, origin.y() + n.y * zoom))
+
+
+# ---- 便利貼標籤 ------------------------------------------------------------------
+def _tab_font(scale: float = 1.0) -> QFont:
+    f = skin.ui_font(9, bold=True)
+    f.setPixelSize(max(1, round(12 * scale)))
+    return f
+
+
+def sticky_tabs(notes: list[Note], page_w_pt: float, page_h_pt: float, zoom: float,
+                scale: float = 1.0, out: float = TAB_OUT) -> list[tuple[Note, QRectF]]:
+    """便利貼標籤的位置（相對頁面左上角的像素）。標籤貼在右側頁緣、依註解位置由上往下排，不重疊。
+
+    scale：標籤本身的大小倍率（螢幕上 = 1；畫進高解析度貼圖時 = 螢幕倍率）。
+    out：標籤突出頁緣多少（邏輯像素）；畫進捲頁貼圖時是 0，因為貼圖外面畫不到。
+    """
+    tabs = sorted((n for n in notes if n.kind == "sticky"), key=lambda n: (n.y, n.created_at))
+    fm = QFontMetricsF(_tab_font(scale))
+    h = TAB_H * scale
+    result: list[tuple[Note, QRectF]] = []
+    next_free = 4 * scale
+    page_h = page_h_pt * zoom
+    for n in tabs:
+        # 左邊 12（釘選紅點的位置）+ 文字 + 右邊 6 + 突出頁緣的部分
+        w = min((TAB_MAX_W + out) * scale, fm.horizontalAdvance(n.title) + (18 + out) * scale)
+        y = max(next_free, n.y * zoom - h / 2)
+        y = min(y, page_h - h - 2 * scale) if y + h > page_h else y
+        x = page_w_pt * zoom - w + out * scale
+        result.append((n, QRectF(x, y, w, h)))
+        next_free = y + h + 3 * scale
+    return result
+
+
+def paint_sticky_tabs(p: QPainter, notes: list[Note], origin: QPointF, page_w_pt: float, page_h_pt: float,
+                      zoom: float, scale: float = 1.0, hovered: str | None = None, out: float = TAB_OUT) -> None:
+    font = _tab_font(scale)
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for n, r in sticky_tabs(notes, page_w_pt, page_h_pt, zoom, scale, out):
+        r = r.translated(origin)
+        anchor = QPointF(origin.x() + n.x * zoom, origin.y() + n.y * zoom)
+        # 虛線連到註解位置，並在那裡點一個小圓點
+        pen = QPen(QColor(120, 100, 40, 150), 1.0 * scale, Qt.PenStyle.DashLine)
+        p.setPen(pen)
+        p.drawLine(anchor, QPointF(r.left(), r.center().y()))
+        p.setBrush(QColor(n.color).darker(130))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(anchor, 2.6 * scale, 2.6 * scale)
+        # 標籤：紙張色、左側圓角、陰影
+        path = QPainterPath()
+        path.addRoundedRect(r, 4 * scale, 4 * scale)
+        p.fillPath(path.translated(1.2 * scale, 1.8 * scale), QColor(0, 0, 0, 60))
+        color = QColor(n.color)
+        if hovered == n.id:
+            color = color.lighter(108)
+        p.fillPath(path, color)
+        p.setPen(QPen(color.darker(135), 0.8 * scale))
+        p.drawPath(path)
+        if n.pinned:
+            p.setBrush(QColor("#C62828"))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QPointF(r.left() + 7 * scale, r.center().y()), 2.5 * scale, 2.5 * scale)
+        p.setFont(font)
+        p.setPen(QColor(60, 50, 20))
+        text_r = r.adjusted(12 * scale, 0, -(out + 4) * scale, 0)
+        p.drawText(text_r, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                   QFontMetricsF(font).elidedText(n.title, Qt.TextElideMode.ElideRight, text_r.width()))
+    p.restore()
+
+
+def paint_page_annotations(p: QPainter, strokes: list[Stroke], notes: list[Note], origin: QPointF,
+                           page_size_pt: tuple[float, float], zoom: float, dpr: float = 1.0,
+                           tabs: bool = True, tab_scale: float = 1.0, hidden: set[str] | None = None,
+                           hovered: str | None = None, tab_out: float = TAB_OUT) -> None:
+    """一頁的全部劃記：螢光筆（最底）→ 鋼筆 → 文字方塊 → 便利貼標籤（最上）。"""
+    hidden = hidden or set()
+    p.save()
+    p.setClipRect(QRectF(origin.x() - 1, origin.y() - 1, page_size_pt[0] * zoom + tab_out * tab_scale + 4,
+                         page_size_pt[1] * zoom + 2))
+    for s in strokes:
+        if s.tool == "highlighter" and s.id not in hidden:
+            paint_stroke(p, s, origin, zoom)
+    for s in strokes:
+        if s.tool != "highlighter" and s.id not in hidden:
+            paint_stroke(p, s, origin, zoom)
+    for n in notes:
+        if n.kind == "textbox" and n.id not in hidden:
+            paint_textbox(p, n, origin, zoom, dpr)
+    if tabs:
+        paint_sticky_tabs(p, [n for n in notes if n.id not in hidden], origin, *page_size_pt, zoom,
+                          tab_scale, hovered, tab_out)
+    p.restore()
