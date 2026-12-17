@@ -23,6 +23,19 @@ from dataclasses import dataclass, field, replace
 from .library import Library
 
 
+_last_created = 0.0
+
+
+def _created() -> float:
+    """建立時間，保證每次都比上一次大。
+
+    疊放順序靠 created_at 排序；Windows 的 time.time() 連續呼叫常拿到同一個值，同時間的兩筆搬動後順序會亂掉。
+    """
+    global _last_created
+    _last_created = max(time.time(), _last_created + 1e-6)
+    return _last_created
+
+
 @dataclass
 class Stroke:
     id: str
@@ -31,7 +44,7 @@ class Stroke:
     color: str
     width: float
     points: list[tuple[float, float]]
-    created_at: float = field(default_factory=time.time)
+    created_at: float = field(default_factory=_created)
 
     @staticmethod
     def new(page_key: str, tool: str, color: str, width: float, points) -> "Stroke":
@@ -74,7 +87,7 @@ class Note:
     edge: str = "right"
     pinned: bool = False
     font_pt: float = 11.0
-    created_at: float = field(default_factory=time.time)
+    created_at: float = field(default_factory=_created)
     updated_at: float = field(default_factory=time.time)
 
     @staticmethod

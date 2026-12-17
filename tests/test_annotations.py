@@ -84,3 +84,10 @@ def test_annotations_removed_with_book(store, tmp_path):
     with store._lock:
         assert store._db.execute("SELECT COUNT(*) FROM strokes").fetchone()[0] == 0
         assert store._db.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == 0
+
+
+def test_created_at_always_increases():
+    """疊放順序靠 created_at；同時間的兩筆搬動後順序會亂掉。"""
+    times = [Stroke.new("p0", "pen", "#000000", 1, [(0, 0)]).created_at for _ in range(500)]
+    times += [Note.new("p0", "sticky", 0, 0).created_at for _ in range(500)]
+    assert all(b > a for a, b in zip(times, times[1:], strict=False))
