@@ -127,7 +127,7 @@ def test_upgrade_from_schema_v1(tmp_path, sample_pdf):
     book = lib.add_file(sample_pdf)
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
-    db.executescript("DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; DROP TABLE cells; DROP TABLE settings; PRAGMA user_version=1;")
+    db.executescript("DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; DROP TABLE cells; DROP TABLE settings; DROP TABLE snips; PRAGMA user_version=1;")
     db.close()
     lib = Library(tmp_path / "lib")
     assert lib.get(book.id).title == "工程數學"

@@ -10,8 +10,10 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -251,12 +253,37 @@ def textbox_layout(n: Note, zoom: float, dpr: float = 1.0, night: bool = False) 
     return layout_rich(n.body, n.font_pt * zoom, width, color, dpr)
 
 
+@lru_cache(maxsize=32)
+def _decode(body: str) -> QImage:
+    return QImage.fromData(base64.b64decode(body))
+
+
+def note_image(n: Note) -> QImage:
+    """kind=image 的圖。解不開時給一個小灰塊，至少選得到、刪得掉。"""
+    img = _decode(n.body)
+    if img.isNull():
+        img = QImage(40, 30, QImage.Format.Format_RGB32)
+        img.fill(QColor("#BBBBBB"))
+    return img
+
+
 def textbox_rect(n: Note, origin: QPointF, zoom: float) -> QRectF:
+    """文字方塊或圖片在畫布上的範圍。"""
+    if n.kind == "image":
+        img = note_image(n)
+        return QRectF(origin.x() + n.x * zoom, origin.y() + n.y * zoom, n.w * zoom,
+                      n.w * zoom * img.height() / img.width())
     lay = textbox_layout(n, zoom)
     return QRectF(origin.x() + n.x * zoom, origin.y() + n.y * zoom, max(lay.width, 8), max(lay.height, 8))
 
 
 def paint_textbox(p: QPainter, n: Note, origin: QPointF, zoom: float, dpr: float = 1.0, night: bool = False) -> None:
+    if n.kind == "image":
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawImage(textbox_rect(n, origin, zoom), note_image(n))
+        p.restore()
+        return
     lay = textbox_layout(n, zoom, dpr, night)
     lay.paint(p, QPointF(origin.x() + n.x * zoom, origin.y() + n.y * zoom))
 
@@ -378,10 +405,13 @@ def paint_highlights(p: QPainter, rects, origin: QPointF, zoom: float) -> None:
 def paint_page_ink(p: QPainter, strokes: list[Stroke], notes: list[Note], origin: QPointF,
                    page_size_pt: tuple[float, float], zoom: float, dpr: float = 1.0,
                    hidden: set[str] | None = None, night: bool = False) -> None:
-    """寫在紙上的劃記：螢光筆（最底）→ 鋼筆 → 文字方塊。便利貼標籤是介面，另外用 paint_sticky_tabs 畫。"""
+    """寫在紙上的劃記：圖片（最底，才能在圖上寫字）→ 螢光筆 → 鋼筆 → 文字方塊。便利貼標籤是介面，另外用 paint_sticky_tabs 畫。"""
     hidden = hidden or set()
     p.save()
     p.setClipRect(QRectF(origin.x() - 1, origin.y() - 1, page_size_pt[0] * zoom + 2, page_size_pt[1] * zoom + 2))
+    for n in notes:
+        if n.kind == "image" and n.id not in hidden:
+            paint_textbox(p, n, origin, zoom, dpr, night)
     for s in strokes:
         if s.tool == "highlighter" and s.id not in hidden:
             paint_stroke(p, s, origin, zoom, night)

@@ -23,6 +23,7 @@ from ..core.annotations import (AddStroke, AnnotationStore, DeleteNote, DeleteSt
                                 Stroke, UndoStack)
 from ..core.geometry import cut_circle, shape_points
 from . import ink, tint
+from .chrome import show_toast
 from .lasso import Lasso
 from .notes import NoteCard, NoteEditor
 
@@ -173,7 +174,7 @@ class Annotator(QObject):
     def paint_snip(self, image: QImage, page: int, scale: float, clip: tuple[float, float, float, float]) -> QImage:
         """截圖：在重新渲染的高解析度圖上加筆跡與文字方塊（不畫便利貼標籤）。"""
         strokes, notes = self.page_data(page)
-        if not strokes and not any(n.kind == "textbox" for n in notes):
+        if not strokes and not any(n.on_page for n in notes):
             return image
         img = image.convertToFormat(QImage.Format.Format_RGB32)
         p = QPainter(img)
@@ -334,7 +335,7 @@ class Annotator(QObject):
     def textbox_at(self, pos: QPointF, origin: QPointF, zoom: float) -> Note | None:
         _, notes = self.page_data(self.reader.page)
         for n in reversed(notes):
-            if n.kind == "textbox" and ink.textbox_rect(n, origin, zoom).adjusted(-3, -3, 3, 3).contains(pos):
+            if n.on_page and ink.textbox_rect(n, origin, zoom).adjusted(-3, -3, 3, 3).contains(pos):
                 return n
         return None
 
@@ -510,23 +511,32 @@ class Annotator(QObject):
             self.undo.push(SaveNote(note))
 
     def add_textbox(self, body: str, pt: QPointF) -> Note:
-        """不開編輯器直接放一個文字方塊（計算紙的「貼到書頁」）。
-
-        放在離 pt 最近的空白處；整頁都是字時放在 pt，和已有的文字方塊重疊就往下挪。
-        """
-        w, h = self.reader.page_size_pt()
+        """不開編輯器直接放一個文字方塊（計算紙的「貼到書頁」）。"""
+        w, _ = self.reader.page_size_pt()
         note = Note.new(self.key(self.reader.page), "textbox", pt.x(), pt.y(), body,
                         color=self.reader.pencil.color("text"), font_pt=11.0)
         note.w = max(60.0, w - pt.x() - 24)
+        return self._put(note, pt)
+
+    def add_image(self, png_b64: str, pt: QPointF) -> Note:
+        """計算紙的圖表貼到書頁，寬度最多半頁。"""
+        note = Note.new(self.key(self.reader.page), "image", pt.x(), pt.y(), png_b64)
+        note.w = min(260.0, self.reader.page_size_pt()[0] * 0.5)
+        return self._put(note, pt)
+
+    def _put(self, note: Note, pt: QPointF) -> Note:
+        """放在離 pt 最近的空白處；整頁都是字時放在 pt，和已有的文字方塊重疊就往下挪。"""
+        w, h = self.reader.page_size_pt()
         _, notes = self.page_data(self.reader.page)
-        taken = [ink.textbox_rect(n, QPointF(0, 0), 1.0) for n in notes if n.kind == "textbox"]
+        taken = [ink.textbox_rect(n, QPointF(0, 0), 1.0) for n in notes if n.on_page]
         size = ink.textbox_rect(note, QPointF(0, 0), 1.0)
         base = self.reader.fit_images.get(self.reader.page)
         if base is not None and not self.reader.is_grid():
             spot = ink.blank_spot(base[0], base[1], (size.width(), size.height()), pt, taken)
             if spot is not None:
                 note.x, note.y = spot.x(), spot.y()
-                note.w = max(size.width() + 12, w - note.x - 24)  # 不能比量過的內容窄，否則會換行
+                if note.kind == "textbox":
+                    note.w = max(size.width() + 12, w - note.x - 24)  # 不能比量過的內容窄，否則會換行
                 self.undo.push(SaveNote(note))
                 return note
         for r in sorted(taken, key=lambda r: r.top()):
@@ -543,6 +553,9 @@ class Annotator(QObject):
 
     def edit_note(self, note: Note) -> None:
         self.lasso.clear()
+        if note.kind == "image":
+            show_toast(self.reader, "圖片用套索（L）移動、縮放或刪除", 2200)
+            return
         self._card_hovered = False
         self.hover_card.hide()
         dlg = NoteEditor(note, self.reader)

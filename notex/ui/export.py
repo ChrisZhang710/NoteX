@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import base64
 import multiprocessing as mp
 import queue
 from pathlib import Path
@@ -23,6 +24,8 @@ TEXT_SCALE = 4.0  # 文字方塊輸出的解析度：每 point 4 像素 = 288 DP
 
 def _textbox_image(n: Note) -> dict:
     rect = ink.textbox_rect(n, QPointF(0, 0), 1.0)
+    if n.kind == "image":
+        return {"rect": rect.getCoords(), "png": base64.b64decode(n.body)}
     img = QImage(int(rect.width() * TEXT_SCALE) + 8, int(rect.height() * TEXT_SCALE) + 8,
                  QImage.Format.Format_ARGB32_Premultiplied)
     img.fill(Qt.GlobalColor.transparent)
@@ -55,7 +58,7 @@ def build_job(library: Library, book: Book, info: dict, dest: Path) -> dict:
             "strokes": [{"tool": s.tool, "color": s.color, "width": s.width, "points": s.points}
                         for s in store.strokes(e.key)],
             "notes": [{"x": n.x, "y": n.y, "body": n.body, "color": n.color} for n in notes if n.kind == "sticky"],
-            "images": [_textbox_image(n) for n in notes if n.kind == "textbox" and n.body.strip()]})
+            "images": [_textbox_image(n) for n in notes if n.on_page and n.body.strip()]})
     return {"src": str(book.file_path), "dest": str(dest), "pages": pages,
             "grid": {"step": ink.GRID_STEP_PT, "paper": ink.GRID_PAPER, "minor": ink.GRID_MINOR,
                      "major": ink.GRID_MAJOR}}

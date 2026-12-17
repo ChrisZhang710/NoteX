@@ -52,6 +52,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/drawer.py` | ✅ | Drawer：左側皮革抽屜（目錄、書籤、筆記、搜尋），只顯示與發訊號 |
 | `notex/ui/book_search.py` | ✅ | BookSearch：整本書搜尋，一次問渲染行程一頁，不擋翻頁 |
 | `notex/ui/export.py`、`notex/render/export.py` | ✅ | 匯出含劃記的 PDF：主行程收集劃記並排版文字方塊，專用子行程寫檔 |
+| `notex/core/snips.py` | ✅ | 錯題本：截圖 PNG 在書的資料夾 snips/，清單在 snips 表（schema v6） |
 | `notex/core/geometry.py` | ✅ | 筆跡幾何（純函式）：圖形、局部擦除、套索命中、縮放平移 |
 | `notex/ui/lasso.py` | ✅ | Lasso：選取狀態、移動、縮放、刪除（由 Annotator 轉交事件） |
 | `notex/ui/links.py` | ✅ | LinkLayer：書頁連結的命中、停留預覽、點擊；外部網址只收 http／https／mailto 且先詢問 |

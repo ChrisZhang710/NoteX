@@ -28,7 +28,7 @@ from pathlib import Path
 
 from ..paths import default_library_dir
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 SUPPORTED_SUFFIXES = (".pdf", ".epub")
 DEFAULT_SHELF = "我的書櫃"
 
@@ -89,6 +89,19 @@ CREATE TABLE settings(
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+"""
+
+# v6（v1 錯題本）：截圖清單，圖檔在書的資料夾 snips/<id>.png
+_SCHEMA_V6 = """
+CREATE TABLE snips(
+    id         TEXT PRIMARY KEY,
+    book_id    TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page_key   TEXT NOT NULL,
+    title      TEXT NOT NULL DEFAULT '',
+    done       INTEGER NOT NULL DEFAULT 0,  -- 已複習
+    created_at REAL NOT NULL
+);
+CREATE INDEX snips_book ON snips(book_id, created_at);
 """
 
 # v2（M2）：書籤
@@ -231,7 +244,9 @@ class Library:
                 self._db.executescript("BEGIN;" + _SCHEMA_V4 + "PRAGMA user_version=4; COMMIT;")
             if version < 5:
                 self._db.executescript("BEGIN;" + _SCHEMA_V5 + "PRAGMA user_version=5; COMMIT;")
-            # 之後：if version < 6: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
+            if version < 6:
+                self._db.executescript("BEGIN;" + _SCHEMA_V6 + "PRAGMA user_version=6; COMMIT;")
+            # 之後：if version < 7: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
 
     # ---- 介面設定 ---------------------------------------------------------
     def setting(self, key: str, default=None):
@@ -480,7 +495,7 @@ class Library:
             self._db.execute("DELETE FROM books WHERE id=?", (book_id,))
         return dest
 
-    _BOOK_TABLES = ("pages", "bookmarks", "strokes", "notes", "cells")
+    _BOOK_TABLES = ("pages", "bookmarks", "strokes", "notes", "cells", "snips")
 
     def _dump_book(self, book_id: str) -> dict:
         """一本書在資料庫裡的全部內容（bytes 以 {"b64": …} 表示）。"""

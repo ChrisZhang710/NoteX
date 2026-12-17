@@ -98,7 +98,7 @@ class Lasso:
         if self.loop is not None:
             loop, self.loop = self.loop, None
             strokes, notes = self.annot.page_data(self.annot.reader.page)
-            boxes = [n for n in notes if n.kind == "textbox"]
+            boxes = [n for n in notes if n.on_page]
             xs, ys = [p[0] for p in loop], [p[1] for p in loop]
             if (max(xs) - min(xs) + max(ys) - min(ys)) * zoom <= CLICK_PX:  # 點一下：選最上面的那一個
                 x, y = loop[0]

@@ -191,7 +191,7 @@ class CellWidget(QFrame):
         self.btn_run.clicked.connect(lambda: self.runRequested.emit(self, False))
         if not python:
             self.btn_run.hide()  # 不能寫 setVisible(True)：還沒有父元件時會變成獨立視窗閃一下並搶走焦點
-        self.btn_paste = self._button("貼到書頁", "把結果變成目前頁上的文字方塊")
+        self.btn_paste = self._button("貼到書頁", "把結果（算式、文字、圖表）貼到目前頁")
         self.btn_paste.clicked.connect(lambda: self.pasteRequested.emit(self))
         self.btn_del = self._button("✕", "刪除這格（可以馬上復原）")
         self.btn_del.clicked.connect(lambda: self.deleteRequested.emit(self))
@@ -237,7 +237,7 @@ class CellWidget(QFrame):
             self.output.set_rich(self.editor.toPlainText())
         else:
             self.output.set_outputs(c.outputs, c.status)
-        self.btn_paste.setEnabled(self.paste_text() is not None)
+        self.btn_paste.setEnabled(self.paste_text() is not None or self.paste_image() is not None)
         self.state.setText(self._state_text())
 
     def _state_text(self) -> str:
@@ -265,6 +265,14 @@ class CellWidget(QFrame):
                 plain = o.get("data", {}).get("text/plain", "").strip()
                 if plain:
                     return clip_text(plain).replace("$", r"\$")
+        return None
+
+    def paste_image(self) -> str | None:
+        """最後一張圖表（base64 PNG）；沒有就 None。"""
+        for o in reversed(self.cell.outputs):
+            png = o.get("data", {}).get("image/png") if o.get("type") in ("result", "display") else None
+            if png:
+                return png
         return None
 
     def set_state(self, state: str) -> None:

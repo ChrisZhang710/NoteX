@@ -65,7 +65,7 @@ class Stroke:
 class Note:
     id: str
     page_key: str
-    kind: str                      # sticky / textbox
+    kind: str                      # sticky / textbox / image（計算紙的圖表，body 是 base64 的 PNG）
     x: float
     y: float
     body: str = ""
@@ -80,6 +80,11 @@ class Note:
     @staticmethod
     def new(page_key: str, kind: str, x: float, y: float, body: str = "", **kw) -> "Note":
         return Note(uuid.uuid4().hex, page_key, kind, float(x), float(y), body, **kw)
+
+    @property
+    def on_page(self) -> bool:
+        """直接放在頁面上的（文字方塊、圖片），相對於收合在頁緣的便利貼。"""
+        return self.kind != "sticky"
 
     @property
     def title(self) -> str:
@@ -145,12 +150,15 @@ class AnnotationStore:
     # ---- 便利貼與文字方塊 ---------------------------------------------------
     _NOTE_COLS = "id, page_key, kind, x, y, body, w, color, edge, pinned, font_pt, created_at, updated_at"
 
-    def notes(self, page_key: str | None = None) -> list[Note]:
+    def notes(self, page_key: str | None = None, images: bool = True) -> list[Note]:
+        """images=False：不要圖片（內容很大，列清單和搜尋用不到）。"""
         sql = f"SELECT {self._NOTE_COLS} FROM notes WHERE book_id=?"
         args: tuple = (self.book_id,)
         if page_key is not None:
             sql += " AND page_key=?"
             args += (page_key,)
+        if not images:
+            sql += " AND kind != 'image'"
         with self._lock:
             rows = self._db.execute(sql + " ORDER BY created_at", args).fetchall()
         return [Note(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], bool(r[9]), r[10], r[11], r[12])

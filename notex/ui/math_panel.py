@@ -85,6 +85,7 @@ class _Header(QWidget):
 class MathPanel(QWidget):
     pageRequested = Signal(str)       # 跳到某頁（page_key）
     pasteRequested = Signal(str)      # 把文字／公式貼到目前頁
+    imagePasteRequested = Signal(str)  # 把圖表（base64 PNG）貼到目前頁
     escaped = Signal()                # 在面板裡按 Esc
     closeRequested = Signal()
 
@@ -356,8 +357,10 @@ class MathPanel(QWidget):
         self.paper.update()
 
     def _paste(self, w: CellWidget) -> None:
-        text = w.paste_text()
-        if text:
+        image, text = w.paste_image(), w.paste_text()
+        if image:  # 有圖表時只貼圖：旁邊的文字通常是 <Figure …> 或 plot 的回傳值
+            self.imagePasteRequested.emit(image)
+        elif text:
             self.pasteRequested.emit(text)
 
     # ---- 核心回報 ---------------------------------------------------------

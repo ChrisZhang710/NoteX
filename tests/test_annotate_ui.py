@@ -406,3 +406,88 @@ def test_pencil_case_fits_small_window(reader):
     for h in (900, 620, 590, 450):  # 450 = 最小視窗 540 扣掉上下工具列
         reader.pencil.resize(reader.pencil.width(), h)
         assert reader.pencil._option_rects()[-1][2].bottom() <= h
+
+
+# ---- 截圖標註、錯題本、圖表貼頁面 ---------------------------------------------------
+def take_snip(r):
+    origin, zoom = r.view_geometry()
+    r.last_snip = None
+    r._snip_selected(QRect(int(origin.x() + 50 * zoom), int(origin.y() + 60 * zoom), int(200 * zoom), int(100 * zoom)))
+    assert wait_until(lambda: r.last_snip is not None, 10)
+    return r.last_snip
+
+
+def test_snip_caption_and_notebook(reader):
+    from notex.ui.drawer import SNIPS
+
+    lib = reader.library
+    with_caption = take_snip(reader)
+    lib.set_setting("snip_caption", False)
+    try:
+        plain = take_snip(reader)
+    finally:
+        lib.set_setting("snip_caption", True)
+    assert with_caption.width() == plain.width() and with_caption.height() > plain.height() + 10
+    snips = reader.snips.snips()
+    assert len(snips) >= 2 and all(s.path.exists() for s in snips)
+    assert snips[0].page_key == reader.page_key()
+
+    here = reader.page
+    reader.go_to(here + 2)
+    reader.drawer.show_tab(SNIPS)
+    reader.toggle_drawer()
+    items = reader.drawer.snips
+    assert items.count() == len(snips) and not items.item(0).icon().isNull()
+    items.itemClicked.emit(items.item(0))
+    assert reader.page == here
+    reader._snip_action("done", snips[0].id)
+    assert items.item(0).text().startswith("✔")
+    for s in snips:
+        reader._snip_action("delete", s.id)
+    assert items.count() == 0 and not any(s.path.exists() for s in snips)
+    assert reader.drawer.stack.currentWidget() is reader.drawer.empty_snips
+    reader.drawer.show_tab(0)
+    reader.toggle_drawer()
+
+
+def png_b64(w=400, h=300, color="#2060C0"):
+    import base64
+
+    from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtGui import QColor, QImage
+
+    img = QImage(w, h, QImage.Format.Format_RGB32)
+    img.fill(QColor(color))
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG")
+    return base64.b64encode(bytes(buf.data())).decode()
+
+
+def test_paste_plot_move_and_hide_from_lists(reader):
+    reader.pencil.set_tool("lasso")
+    reader.paste_to_page(png_b64(), image=True)
+    n, = reader.annot.store.notes(f"p{reader.page}")
+    from notex.ui import ink
+
+    r = ink.textbox_rect(n, QPointF(0, 0), 1.0)
+    assert abs(r.width() / r.height() - 4 / 3) < 0.01
+    w, h = reader.page_size_pt()
+    assert r.right() <= w and r.bottom() <= h
+    shot = reader.canvas.grab().toImage()
+    c = canvas_point(reader, (r.center().x(), r.center().y())) * shot.devicePixelRatio()
+    assert shot.pixelColor(c).name() == "#2060c0"
+    assert reader.drawer.notes.count() == 0                 # 圖片不列進筆記清單
+    center = (r.center().x(), r.center().y())
+    drag(reader, center, center)
+    assert len(reader.annot.lasso.notes) == 1
+    reader.annot.lasso.delete()
+    assert not reader.annot.store.notes(f"p{reader.page}")
+    reader.undo()
+    assert len(reader.annot.store.notes(f"p{reader.page}")) == 1
+
+
+def test_broken_image_note_is_harmless(reader):
+    reader.annot.undo.push(SaveNote(Note.new(f"p{reader.page}", "image", 100, 100, "AAAA", w=80)))
+    reader.pencil.set_tool("pen")
+    assert not reader.canvas.grab().isNull()

@@ -1,4 +1,4 @@
-"""閱讀器左側的皮革抽屜：目錄、書籤、筆記（便利貼與文字方塊）、搜尋四個分頁。
+"""閱讀器左側的皮革抽屜：目錄、書籤、筆記（便利貼與文字方塊）、錯題本、搜尋五個分頁。
 
 只負責顯示與發訊號，不碰書庫也不碰渲染行程：內容由 ReaderWindow 塞進來（set_toc／set_bookmarks／set_notes／
 add_hit），點了項目發 pageChosen(page_key)。搜尋的執行在 ui/book_search.py。
@@ -8,18 +8,19 @@ add_hit），點了項目發 pageChosen(page_key)。搜尋的執行在 ui/book_s
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
                                QPushButton, QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core.pagenum import PageNumbers
 from . import skin
 
-TOC, MARKS, NOTES, SEARCH = range(4)
+TOC, MARKS, NOTES, SNIPS, SEARCH = range(5)
 SEARCH_DELAY_MS = 350
 MIN_AUTO_CHARS = 2  # 打字時自動搜尋至少要幾個字；按 Enter 不受限
 _KEY = Qt.ItemDataRole.UserRole
+_SNIP = Qt.ItemDataRole.UserRole + 1
 
 
 class Drawer(QFrame):
@@ -27,6 +28,7 @@ class Drawer(QFrame):
     searchRequested = Signal(str)   # 空字串 = 清掉搜尋
     tabChanged = Signal(int)
     escaped = Signal()
+    snipAction = Signal(str, str)   # copy / done / delete, 截圖 id
 
     STYLE = """
         QTreeWidget, QListWidget { background: transparent; border: none; color: #F3E6CF; font-size: 10.5pt; }
@@ -49,7 +51,7 @@ class Drawer(QFrame):
         tabs = QHBoxLayout()
         tabs.setSpacing(0)
         self.tabs: list[QPushButton] = []
-        for i, name in enumerate(("目錄", "書籤", "筆記", "搜尋")):
+        for i, name in enumerate(("目錄", "書籤", "筆記", "錯題", "搜尋")):
             b = QPushButton(name)
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -69,6 +71,12 @@ class Drawer(QFrame):
         self.toc.itemClicked.connect(self._toc_activated)
         self.marks = self._list()
         self.notes = self._list()
+        self.snips = self._list()
+        self.snips.setIconSize(QSize(250, 110))
+        self.snips.setSpacing(4)
+        self.snips.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.snips.customContextMenuRequested.connect(self._snip_menu)
+        self.empty_snips = self._hint("錯題本是空的。用 Ctrl+Shift+S 截圖題目，會自動收進這裡，點一下就回到那一頁。")
         self.hits = self._list()
         self.hits.setWordWrap(True)
         self.empty_toc = self._hint("這本書沒有內建目錄。")
@@ -94,6 +102,7 @@ class Drawer(QFrame):
 
         self.stack = QStackedWidget()
         for w in (self.toc, self.empty_toc, self.marks, self.empty_marks, self.notes, self.empty_notes,
+                  self.snips, self.empty_snips,
                   self.search_page):
             self.stack.addWidget(w)
         lay = QVBoxLayout(self)
@@ -130,6 +139,7 @@ class Drawer(QFrame):
             TOC: self.toc if self.toc.topLevelItemCount() else self.empty_toc,
             MARKS: self.marks if self.marks.count() else self.empty_marks,
             NOTES: self.notes if self.notes.count() else self.empty_notes,
+            SNIPS: self.snips if self.snips.count() else self.empty_snips,
             SEARCH: self.search_page}[self.tab])
 
     def set_toc(self, toc: list, nums: PageNumbers) -> None:
@@ -173,6 +183,29 @@ class Drawer(QFrame):
         """[(page_key, 顯示文字)]，依頁序。"""
         self._fill(self.notes, notes)
         self._show_content()
+
+    def set_snips(self, rows: list[tuple[str, str, str, QIcon]]) -> None:
+        """[(截圖 id, page_key, 文字, 縮圖)]"""
+        bar = self.snips.verticalScrollBar()
+        pos = bar.value()
+        self.snips.clear()
+        for snip_id, key, text, icon in rows:
+            it = QListWidgetItem(icon, text)
+            it.setData(_KEY, key)
+            it.setData(_SNIP, snip_id)
+            self.snips.addItem(it)
+        bar.setValue(pos)
+        self._show_content()
+
+    def _snip_menu(self, pos) -> None:
+        item = self.snips.itemAt(pos)
+        if item is None:
+            return
+        menu, snip_id = QMenu(self), item.data(_SNIP)
+        for action, name in (("copy", "複製圖片"), ("done", "標記／取消「已複習」"), ("delete", "從錯題本刪除")):
+            menu.addAction(name).triggered.connect(
+                lambda _=False, a=action: self.snipAction.emit(a, snip_id))
+        menu.exec(self.snips.viewport().mapToGlobal(pos))
 
     def _toc_activated(self, item: QTreeWidgetItem, _col: int = 0) -> None:
         key = item.data(0, _KEY)

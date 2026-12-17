@@ -25,26 +25,28 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QKeySequence, QLinearGradient, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (QColor, QCursor, QGuiApplication, QIcon, QImage, QImageReader, QKeySequence, QLinearGradient,
+                           QPainter, QPainterPath, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QScrollArea, QSlider,
                                QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 
 from .. import APP_NAME
 from ..core.library import Book, Library, LibraryError, PageEntry
 from ..core.pagenum import PageNumbers
+from ..core.snips import SnipStore
 from ..mathx.worker import KernelWorker
 from ..render.client import RenderClient
 from . import ink, skin, tint
 from .annotate import Annotator
 from .book_search import BookSearch
 from .chrome import MetalBar, MetalButton, show_toast
-from .drawer import Drawer
+from .drawer import SNIPS, Drawer
 from .links import LinkLayer
 from .math_panel import MathPanel
 from .page_curl import PageCurlWidget
 from .pencil_case import PencilCase
-from .snip import SnipOverlay
+from .snip import SnipOverlay, add_caption
 
 PREFETCH = 2
 FIT_CACHE = 9
@@ -350,7 +352,7 @@ class ReaderWindow(QWidget):
         self.btn_math.setToolTip("Python／SymPy 計算紙（Ctrl+M）")
         self.btn_math.clicked.connect(self.toggle_math)
         self.btn_view = MetalButton("顯示 ▾")
-        self.btn_view.setToolTip("紙張顏色、翻頁動畫")
+        self.btn_view.setToolTip("紙張顏色、翻頁動畫、截圖標註")
         self.btn_view.clicked.connect(self._view_menu)
         for b in (self.btn_mark, self.btn_page, self.btn_view, self.btn_math):
             self.bar.add_right(b)
@@ -390,6 +392,10 @@ class ReaderWindow(QWidget):
         self.drawer.hide()
         self.drawer.pageChosen.connect(self.go_to_key)
         self.drawer.searchRequested.connect(self._search)
+        self.drawer.tabChanged.connect(lambda _i: self._reload_snips())
+        self.drawer.snipAction.connect(self._snip_action)
+        self.snips: SnipStore | None = None
+        self._thumbs: dict[str, QIcon] = {}  # 截圖 id → 縮圖
         self.drawer.escaped.connect(lambda: self.views.currentWidget().setFocus())
         self.found: dict[str, list] = {}  # 搜尋結果：page_key → [[x0,y0,x1,y1], …]，畫在頁面上
         self.searcher = BookSearch(client, self)
@@ -408,6 +414,7 @@ class ReaderWindow(QWidget):
         self.math.hide()
         self.math.pageRequested.connect(self._math_page)
         self.math.pasteRequested.connect(self.paste_to_page)
+        self.math.imagePasteRequested.connect(lambda png: self.paste_to_page(png, image=True))
         self.math.escaped.connect(lambda: self.views.currentWidget().setFocus())
         self.math.closeRequested.connect(self.toggle_math)
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -487,6 +494,7 @@ class ReaderWindow(QWidget):
         self.book, self.doc = book, doc
         self._dispose_annotator()
         self.annot = Annotator(self, book.id)
+        self.snips, self._thumbs = SnipStore(self.library, book.id), {}
         self.nums = PageNumbers(doc["labels"], book.page_offset)
         self.fit_images, self.hires, self.pending = {}, None, {}
         self.links.reset()
@@ -501,6 +509,7 @@ class ReaderWindow(QWidget):
         self.drawer.set_toc(doc.get("toc") or [], self.nums)
         self._reload_bookmarks()
         self._reload_notes()
+        self._reload_snips()
         s = self.bottom.slider
         s.blockSignals(True)
         s.setRange(0, max(0, self.page_count() - 1))
@@ -1015,10 +1024,38 @@ class ReaderWindow(QWidget):
 
     def _reload_notes(self) -> None:
         """抽屜「筆記」分頁：整本書的便利貼與文字方塊，依頁序、頁內由上到下。"""
-        notes = [(self._index[n.page_key], n.y, n) for n in self.annot.store.notes() if n.page_key in self._index] \
+        notes = [(self._index[n.page_key], n.y, n) for n in self.annot.store.notes(images=False) if n.page_key in self._index] \
             if self.annot is not None else []
         notes.sort(key=lambda row: row[:2])
         self.drawer.set_notes([(n.page_key, f"{self.page_tag(n.page_key)}　{n.title}") for _, _, n in notes])
+
+    def _reload_snips(self) -> None:
+        """錯題本清單。要解開一堆圖檔，所以只在看得到那一頁時才做。"""
+        if self.snips is None or not self.drawer.isVisible() or self.drawer.tab != SNIPS:
+            return
+        rows = []
+        for s in self.snips.snips():
+            if s.id not in self._thumbs:
+                reader = QImageReader(str(s.path))
+                size = reader.size()
+                if size.isValid():
+                    reader.setScaledSize(size.scaled(QSize(500, 220), Qt.AspectRatioMode.KeepAspectRatio))
+                self._thumbs[s.id] = QIcon(QPixmap.fromImage(reader.read()))
+            rows.append((s.id, s.page_key, ("✔ " if s.done else "") + s.title, self._thumbs[s.id]))
+        self.drawer.set_snips(rows)
+
+    def _snip_action(self, action: str, snip_id: str) -> None:
+        snip = next((s for s in self.snips.snips() if s.id == snip_id), None) if self.snips else None
+        if snip is None:
+            return
+        if action == "copy":
+            QGuiApplication.clipboard().setImage(QImage(str(snip.path)))
+            show_toast(self, "已複製圖片", 1200)
+        elif action == "done":
+            self.snips.set_done(snip.id, not snip.done)
+        elif action == "delete":
+            self.snips.delete(snip)
+        self._reload_snips()
 
     def toggle_drawer(self) -> None:
         show = not self.drawer.isVisible()
@@ -1027,6 +1064,7 @@ class ReaderWindow(QWidget):
             if self.drawer.isAncestorOf(self.focusWidget() or self):
                 self.views.currentWidget().setFocus()
         self.drawer.setVisible(show)
+        self._reload_snips()
         self._resize_timer.start()
 
     # ---- 搜尋 -----------------------------------------------------------------
@@ -1045,7 +1083,7 @@ class ReaderWindow(QWidget):
             self._refresh_page()
         if not text or not self.doc or self.annot is None:
             return
-        for n in sorted(self.annot.store.notes(), key=lambda n: self._index.get(n.page_key, 0)):
+        for n in sorted(self.annot.store.notes(images=False), key=lambda n: self._index.get(n.page_key, 0)):
             if text.lower() in n.body.lower() and n.page_key in self._index:
                 self.drawer.add_hit(n.page_key, f"{self.page_tag(n.page_key)}　📝 {n.title}")
         self.searcher.start(self.doc["doc"], self.doc["page_count"], text)
@@ -1093,6 +1131,11 @@ class ReaderWindow(QWidget):
             a.setCheckable(True)
             a.setChecked(abs(self.curl.turn_duration - seconds) < 0.01)
             a.triggered.connect(lambda _=False, s=seconds: self.set_turn_duration(s))
+        menu.addSeparator()
+        a = menu.addAction("截圖附上書名與頁碼")
+        a.setCheckable(True)
+        a.setChecked(self.library.setting("snip_caption", True))
+        a.triggered.connect(lambda on: self.library.set_setting("snip_caption", bool(on)))
         menu.exec(self.btn_view.mapToGlobal(self.btn_view.rect().bottomLeft()))
 
     def set_page_tint(self, mode: str) -> None:
@@ -1137,7 +1180,7 @@ class ReaderWindow(QWidget):
         else:
             self.go_to_key(key)
 
-    def paste_to_page(self, text: str) -> None:
+    def paste_to_page(self, text: str, image: bool = False) -> None:
         """計算結果貼到目前頁：放在看得到的範圍裡，可以復原、可以用文字工具拖到別處。"""
         geo = self.view_geometry()
         if self.annot is None or geo is None:
@@ -1147,7 +1190,8 @@ class ReaderWindow(QWidget):
         # 看得到的頁面範圍（point）
         x0, y0 = max(0.0, -origin.x() / zoom), max(0.0, -origin.y() / zoom)
         y1 = min(h, (self.views.height() - origin.y()) / zoom)
-        self.annot.add_textbox(text, QPointF(min(x0 + 40, w * 0.6), y0 + (y1 - y0) * 0.4))
+        pt = QPointF(min(x0 + 40, w * 0.6), y0 + (y1 - y0) * 0.4)
+        self.annot.add_image(text, pt) if image else self.annot.add_textbox(text, pt)
         show_toast(self, "已貼到書頁；按 T 後可以拖到想要的位置", 2600)
 
     def toggle_chrome(self) -> None:
@@ -1442,9 +1486,20 @@ class ReaderWindow(QWidget):
         _, page, scale, clip = info
         if self.annot is not None:
             image = self.annot.paint_snip(image, page, scale, clip)
+        if self.library.setting("snip_caption", True):
+            image = add_caption(image, f"{self.book.title}　{self.page_title(page)}", scale)
         QGuiApplication.clipboard().setImage(image)
         self.last_snip = image
-        show_toast(self, f"已複製截圖（{image.width()}×{image.height()}），可直接貼到 AI 對話", 2200)
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buf, "PNG")
+        saved = "，並收進錯題本"
+        try:
+            self.snips.add(self.page_key(page), self.page_title(page), bytes(buf.data()))
+        except OSError as exc:  # 磁碟滿了之類：剪貼簿那份還是好的
+            saved = f"（沒有收進錯題本：{exc.strerror}）"
+        self._reload_snips()
+        show_toast(self, f"已複製截圖（{image.width()}×{image.height()}）{saved}", 2200)
 
 
 

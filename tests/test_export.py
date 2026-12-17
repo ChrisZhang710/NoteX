@@ -121,3 +121,17 @@ def test_exporter_process_and_failure(book, tmp_path):
     assert run(job)[0] == "fail"
     assert dest.read_bytes() == before and not Path(str(dest) + ".part").exists()
     assert not ex.is_busy()
+
+
+def test_pasted_plot_is_exported(book, tmp_path):
+    import base64
+
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 20))
+    pix.set_rect(pix.irect, (200, 0, 0))
+    lib, b, _ = book
+    AnnotationStore(lib, b.id).save_note(
+        Note.new("p4", "image", 100, 650, base64.b64encode(pix.tobytes("png")).decode(), w=80))
+    dest = tmp_path / "out.pdf"
+    export_pdf(build_job(lib, b, info_of(b), dest))
+    box = dark_box(pymupdf.open(dest)[4], (90, 640, 200, 710))
+    assert all(abs(a - e) < 1.5 for a, e in zip(box, (100, 650, 180, 690), strict=True))

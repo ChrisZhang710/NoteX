@@ -135,6 +135,9 @@ def main() -> None:
         (900, lambda: shot("cream_notes")),
         (10, lambda: (r.set_page_tint("white"), r.open_search(), r.drawer.query.setText("拉氏轉換"))),
         (1800, lambda: shot("search")),
+        (10, snip),
+        (900, lambda: (r.drawer.show_tab(3), r._snip_action("done", r.snips.snips()[-1].id))),
+        (300, lambda: shot("snip_book")),
         (10, r.toggle_drawer),
         (600, r.insert_grid_page),                  # 在第 3 頁後插入方格紙，寫一段計算
         (300, grid_content),

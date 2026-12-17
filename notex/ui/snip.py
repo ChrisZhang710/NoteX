@@ -6,10 +6,31 @@ Esc 或右鍵取消。框太小（< 8 px）視為取消，避免誤點。
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from . import skin
+
+
+def add_caption(image: QImage, text: str, scale: float) -> QImage:
+    """在截圖下方加一條白底小字（書名與頁碼），貼給別人或 AI 時知道出處。scale = 每 point 幾像素。"""
+    font = skin.ui_font(9)
+    font.setPixelSize(max(12, round(9 * scale)))
+    fm = QFontMetricsF(font)
+    pad = fm.height() * 0.4
+    bar = int(fm.height() + 2 * pad)
+    out = QImage(image.width(), image.height() + bar, QImage.Format.Format_RGB32)
+    out.fill(QColor("white"))
+    p = QPainter(out)
+    p.drawImage(0, 0, image)
+    p.setPen(QColor("#D0D0D0"))
+    p.drawLine(0, image.height(), image.width(), image.height())
+    p.setFont(font)
+    p.setPen(QColor("#666666"))
+    line = fm.elidedText(text, Qt.TextElideMode.ElideMiddle, image.width() - 2 * pad)
+    p.drawText(QRectF(pad, image.height(), image.width() - 2 * pad, bar), Qt.AlignmentFlag.AlignVCenter, line)
+    p.end()
+    return out
 
 
 class SnipOverlay(QWidget):
