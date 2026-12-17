@@ -7,6 +7,7 @@ Toast：疊在任一元件上方的黑色半透明圓角提示，幾秒後自動
 
 from __future__ import annotations
 
+import shiboken6
 from PySide6.QtCore import QPropertyAnimation, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QWidget
@@ -142,7 +143,8 @@ class Toast(QLabel):
 
     def __init__(self, host: QWidget, text: str, duration: int = 2600):
         super().__init__(text, host)
-        if Toast._current is not None:
+        # 上一個提示可能已隨它的 host 一起被刪掉（C++ 物件不在了），先確認還活著
+        if Toast._current is not None and shiboken6.isValid(Toast._current):
             Toast._current.deleteLater()
         Toast._current = self
         self.setWordWrap(True)

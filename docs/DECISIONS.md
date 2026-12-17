@@ -48,6 +48,10 @@
 - 背景執行緒等 Future 後發 signal 回主執行緒是安全的（queued connection）；但對話框關掉後 emit 會丟 RuntimeError，要接住。
 - `QTimer.singleShot(ms, context, fn)` 帶 context：物件被刪除時計時器自動作廢。
 - 閱讀器要先顯示（setCurrentWidget）再開書，否則依元件大小算的渲染解析度是錯的、字會糊。
+- Python 這邊還拿著、但 C++ 物件已隨父元件刪掉的參考（例如類別變數記住的 Toast）一碰就 RuntimeError。
+  用 `shiboken6.isValid(obj)` 先確認（chrome.Toast）。
+- 單擊與雙擊做不同事時（便利貼標籤：單擊釘選、雙擊編輯），單擊要延到 `QApplication.doubleClickInterval()` 之後才生效，
+  否則雙擊會先觸發一次單擊。
 
 ## D11 2026-12-18 靜態檢查：ruff
 - `.venv\Scripts\ruff check .`（設定在 pyproject.toml：F、E9、B、PLE）。每個階段結束跑一次，抓未使用／未定義名稱等小錯。

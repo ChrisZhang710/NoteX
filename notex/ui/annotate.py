@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
+from PySide6.QtWidgets import QApplication
 
 from ..core.annotations import (AddStroke, AnnotationStore, DeleteNote, DeleteStrokes, Note, SaveNote, Stroke,
                                 UndoStack)
@@ -52,6 +53,10 @@ class Annotator(QObject):
         self._open_timer.timeout.connect(self._open_hover)
         self._close_timer = QTimer(self, singleShot=True, interval=HOVER_CLOSE_MS)
         self._close_timer.timeout.connect(self._close_hover)
+        # 標籤：單擊＝釘選，雙擊＝編輯。單擊延到雙擊間隔過了才生效，雙擊時就不會先切換釘選
+        self._tab_click_id: str | None = None
+        self._tab_click_timer = QTimer(self, singleShot=True)
+        self._tab_click_timer.timeout.connect(self._tab_single_click)
 
     def dispose(self) -> None:
         self.hover_card.deleteLater()
@@ -335,6 +340,20 @@ class Annotator(QObject):
             y = max(area.top() + 4, area.bottom() - 4 - card.height())
         card.move(QPoint(int(x), int(y)))
         return y + card.height() + 4
+
+    def click_tab(self, note: Note) -> None:
+        self._tab_click_id = note.id
+        self._tab_click_timer.start(QApplication.doubleClickInterval())
+
+    def double_click_tab(self, note: Note) -> None:
+        self._tab_click_timer.stop()
+        self._tab_click_id = None
+        self.edit_note(note)
+
+    def _tab_single_click(self) -> None:
+        if self._tab_click_id is not None:
+            self.toggle_pin(self._tab_click_id)
+            self._tab_click_id = None
 
     def toggle_pin(self, note_id: str) -> None:
         note = self.find_note(note_id)

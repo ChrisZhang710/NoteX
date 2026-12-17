@@ -107,7 +107,7 @@ class PageCanvas(QWidget):
         if ev.button() == Qt.MouseButton.LeftButton and annot is not None and not reader.space_down:
             tab = annot.tab_at(ev.position(), self.page_rect().topLeft(), reader.zoom)
             if tab is not None:
-                annot.toggle_pin(tab.id)
+                annot.click_tab(tab)
                 return
             if self._tool() != "hand" and annot.press(self._tool(), ev.position(), self.page_rect().topLeft(),
                                                       reader.zoom):
@@ -157,9 +157,12 @@ class PageCanvas(QWidget):
         if annot is not None:
             origin = self.page_rect().topLeft()
             tab = annot.tab_at(ev.position(), origin, reader.zoom)
+            if tab is not None:
+                annot.double_click_tab(tab)
+                return
             box = annot.textbox_at(ev.position(), origin, reader.zoom)
-            if tab is not None or box is not None:
-                annot.edit_note(tab or box)
+            if box is not None:
+                annot.edit_note(box)
                 return
         if self._tool() == "hand":
             reader.zoom_fit_page()
@@ -936,7 +939,9 @@ class ReaderWindow(QWidget):
         elif key in (Qt.Key.Key_Left, Qt.Key.Key_PageUp, Qt.Key.Key_Up):
             self.prev_page()
         elif key == Qt.Key.Key_Escape:
-            if self.mode == "canvas" and self.curl_ok:
+            if self.pencil.tool != "hand":
+                self.pencil.set_tool("hand")  # 先放下筆
+            elif self.mode == "canvas" and self.curl_ok:
                 self.zoom_fit_page()
             elif not self.bar.isVisible():
                 self.toggle_chrome()
@@ -959,9 +964,9 @@ class ReaderWindow(QWidget):
                     self._relayout_cards()
             elif tab is not None and ev.button() == Qt.MouseButton.LeftButton:
                 if t == QEvent.Type.MouseButtonDblClick:
-                    self.annot.edit_note(tab)
+                    self.annot.double_click_tab(tab)
                 else:
-                    self.annot.toggle_pin(tab.id)
+                    self.annot.click_tab(tab)
                 return True
         if t == QEvent.Type.Wheel:
             mods = ev.modifiers()
@@ -1017,9 +1022,13 @@ class ReaderWindow(QWidget):
         return QPointF(top_left), self.zoom
 
     def _tool_changed(self, tool: str) -> None:
+        if self.annot is not None:
+            self.annot.leave()  # 收掉橡皮擦游標
         if tool != "hand" and self.mode == "curl" and self.doc:
             # 書寫要用 PageCanvas：維持「適合頁面」的大小，只是換成可書寫的檢視
             self.zoom_fit_page()
+        elif tool == "hand" and self.mode == "canvas" and self.doc and self.zoom <= self._fit_page_zoom() * 1.001:
+            self.zoom_fit_page()  # 放下筆、又是適合頁面大小：回到捲頁檢視
         self.canvas.setCursor(TOOL_CURSORS.get(tool, Qt.CursorShape.ArrowCursor))
         names = {"hand": "手形", "pen": "鋼筆", "highlighter": "螢光筆", "eraser": "橡皮擦", "text": "文字方塊",
                  "sticky": "便利貼"}

@@ -178,3 +178,51 @@ def test_layout_rich_math_and_error():
     assert lay.width <= 300 + 1e-6
     long = layout_rich("工程數學" * 40, 16, 200)
     assert long.width <= 200 and long.height > 16 * 5  # 中文會自動換行
+
+
+def test_escape_puts_pen_down_then_closes(reader):
+    from PySide6.QtGui import QKeyEvent
+
+    def esc():
+        reader.keyPressEvent(QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
+
+    reader.pencil.set_tool("eraser")
+    reader.annot.eraser_pos = QPointF(10, 10)
+    esc()
+    assert reader.pencil.tool == "hand"
+    assert reader.annot.eraser_pos is None  # 換工具時收掉橡皮擦游標
+    if reader.curl_ok:
+        assert reader.mode == "curl"  # 放下筆就回到捲頁
+    closed = []
+    reader.closed.connect(lambda: closed.append(True))
+    for _ in range(3):
+        if closed:
+            break
+        esc()
+    assert closed and reader.book is None
+
+
+def test_double_click_tab_edits_without_pinning(reader, monkeypatch):
+    import notex.ui.annotate as annotate_mod
+
+    opened = []
+
+    class FakeEditor:
+        def __init__(self, note, parent=None, is_new=False):
+            opened.append(note.id)
+            self.result_action = None
+
+        def exec(self):
+            return 0
+
+    monkeypatch.setattr(annotate_mod, "NoteEditor", FakeEditor)
+    annot = reader.annot
+    note = Note.new(f"p{reader.page}", "sticky", 100, 100, "標題")
+    annot.undo.push(SaveNote(note))
+    annot.click_tab(note)          # 雙擊的第一下
+    annot.double_click_tab(note)   # 第二下
+    QTest.qWait(QApplication.doubleClickInterval() + 100)
+    assert opened == [note.id]
+    assert not annot.store.notes(f"p{reader.page}")[0].pinned
+    annot.click_tab(note)          # 真的單擊：延遲後釘選
+    assert wait_until(lambda: annot.store.notes(f"p{reader.page}")[0].pinned, 3)
