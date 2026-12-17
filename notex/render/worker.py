@@ -12,7 +12,8 @@
     {"op": "release", "shm": name}                        主行程複製完畫素後歸還共享記憶體（不回覆）
     {"op": "quit"}
 
-info 內容：page_count、sizes（每頁 [寬, 高]，單位 PDF point = 1/72 英吋）、labels（每頁印刷頁碼）、toc。
+info 內容：page_count、sizes（每頁 [寬, 高]，單位 PDF point = 1/72 英吋）、labels（每頁印刷頁碼）、toc、
+        metadata（title、author，可能是空字串）。EPUB 也能開（MuPDF 會先排版成頁面）。
 
 排程：每次處理前把佇列裡的請求一次收進來，控制類請求立刻處理，
 render 依 priority（小的先）再依新舊（新的先）挑一個做。所以翻頁時「目前這頁」給 priority 0，
@@ -36,7 +37,9 @@ def _doc_info(doc) -> dict:
         r = page.rect
         sizes.append([r.width, r.height])
         labels.append(page.get_label() or str(page.number + 1))
-    return {"page_count": doc.page_count, "sizes": sizes, "labels": labels, "toc": doc.get_toc(simple=True)}
+    meta = doc.metadata or {}
+    return {"page_count": doc.page_count, "sizes": sizes, "labels": labels, "toc": doc.get_toc(simple=True),
+            "metadata": {"title": (meta.get("title") or "").strip(), "author": (meta.get("author") or "").strip()}}
 
 
 def worker_main(req_q, resp_q) -> None:

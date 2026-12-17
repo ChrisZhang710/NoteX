@@ -3,7 +3,7 @@
 擬物化電子教科書閱讀器（Windows）：木書櫃、仿真捲頁翻書、劃記與打字、可收合 LaTeX 便利貼、
 一鍵截圖問 AI，以及旁邊的 Python（SymPy）／LaTeX 計算紙。給讀工程的人一邊讀課本一邊算數學。
 
-目前進度：**M0 技術驗證完成**（見 docs/M0_REPORT.md），下一步是 M1 書櫃。
+目前進度：**M1 書櫃完成**（M0 技術驗證見 docs/M0_REPORT.md），下一步是 M2 閱讀器。
 
 ## 執行（開發模式）
 ```powershell
@@ -12,7 +12,7 @@ py -3.12 -m venv .venv
 .venv\Scripts\python tools\make_sample_pdf.py
 .venv\Scripts\python -m notex samples\engineering_math.pdf
 ```
-→ / PageDown 下一頁、← / PageUp 上一頁、拖曳頁面右下角捲頁、Ctrl+O 開其他 PDF。
+命令列給的 PDF 會匯入書櫃。把 PDF／EPUB 拖到書櫃也能匯入；點書打開，→ / ← 翻頁、拖曳右下角捲頁、Esc 回書櫃。
 
 ## 測試與打包
 ```powershell

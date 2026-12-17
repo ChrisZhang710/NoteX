@@ -1,3 +1,4 @@
+altgraph==0.17.5
 antlr4-python3-runtime==4.11.0
 asttokens==3.0.2
 colorama==0.4.6
@@ -28,6 +29,7 @@ numpy==2.5.5
 onnxruntime==1.32.0
 packaging==26.4
 parso==0.8.8
+pefile==2024.8.26
 pillow==13.0.0
 Pint==0.26.2
 platformdirs==4.15.1
@@ -37,6 +39,8 @@ protobuf==7.37.0
 psutil==7.2.2
 pure_eval==0.2.4
 Pygments==2.21.0
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
 pymupdf==2.2
 pymupdf4llm==2.2
 pymupdf_layout==2.2
@@ -48,9 +52,12 @@ PySide6_Pdf==6.12.1.140
 PySide6_WebEngine==6.12.1.140
 pytest==9.2.0
 python-dateutil==4.0.0
+pywin32-ctypes==0.2.3
 PyYAML==6.0.5
 pyzmq==27.3.0
+ruff==0.17.8
 scipy==1.18.1
+setuptools==84.2.1
 shiboken6==6.12.1
 stack-data==0.6.3
 sympy==1.14.0

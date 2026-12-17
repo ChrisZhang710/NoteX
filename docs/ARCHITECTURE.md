@@ -32,7 +32,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | --- | --- | --- |
 | `notex/__main__.py` | ✅ | 進入點；`--kernel` 啟動計算核心、`--selftest` 自我檢查、否則開程式 |
 | `notex/paths.py` | ✅ | 所有路徑（書庫、%LOCALAPPDATA%、是否打包、啟動自己的命令） |
-| `notex/app.py` | 🟡 | 目前是 M0 示範閱讀器（開 PDF、捲頁翻頁）；M1 改成書櫃 → 閱讀器 |
+| `notex/app.py` | ✅ | MainWindow：書櫃 ↔ 閱讀器切換；建立 Library、RenderClient、BookImporter。ReaderView 目前是 M0 示範版（M2 換掉） |
 | `notex/selftest.py` | ✅ | 不開視窗檢查渲染、LaTeX、計算核心；打包後驗證用 |
 | `notex/render/worker.py` | ✅ | 渲染行程：open / close / render / search / cancel / release，priority 排程 |
 | `notex/render/client.py` | ✅ | RenderClient：Future + Qt signal 兩種介面 |
@@ -40,10 +40,12 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/mathx/latex.py` | ✅ | LaTeX → SVG → QImage；`split_text_math` 切文字與公式 |
 | `notex/mathx/kernel.py` | ✅ | KernelSession：啟動、執行、中斷、重啟；bootstrap 預載 SymPy 等 |
 | `notex/mathx/kernel_entry.py` | ✅ | `--kernel` 子行程進入點 |
-| `notex/core/library.py` | ⬜ M1 | 書庫：SQLite schema、匯入、封面、進度 |
-| `notex/ui/shelf.py` | ⬜ M1 | 書櫃畫面（木書架、書本、編輯模式、拖放匯入） |
-| `notex/ui/cover_editor.py` | ⬜ M1 | 封面編輯器 |
-| `notex/ui/skin.py` | ⬜ M1 | 擬物化材質產生（木紋、亞麻、皮革用程式產生並快取成 PNG） |
+| `notex/core/library.py` | ✅ | 書庫：SQLite（WAL、user_version 做 schema 版本）、複製檔案、重複偵測（sha1）、改名、移書架、進度、刪除到 trash |
+| `notex/core/importer.py` | ✅ | BookImporter：背景執行緒依序匯入（複製 → 渲染行程讀頁數 → 渲染第一頁當封面）；render_page_image、save_cover |
+| `notex/ui/shelf.py` | ✅ | ShelfWindow（工具列、拖放、右鍵選單、刪除確認）＋ ShelfView（QPainter 畫整面書櫃） |
+| `notex/ui/chrome.py` | ✅ | MetalBar 金屬工具列、MetalButton（一般／返回箭頭／完成）、Toast 提示 |
+| `notex/ui/cover_editor.py` | ✅ | 封面編輯器：第一頁／書中某頁／圖片裁切 3:4／布面燙金書皮 |
+| `notex/ui/skin.py` | ✅ | 材質用 numpy 雜訊產生並快取 PNG（木紋、層板、亞麻、皮革）、布面書皮、金屬列、浮雕字 |
 | `notex/ui/reader.py` | ⬜ M2 | 閱讀器視窗：工具列、抽屜、頁面滑桿、縮放平移 |
 | `notex/core/annotations.py` | ⬜ M3 | 筆跡、便利貼、文字方塊、插入頁的儲存與復原 |
 | `notex/ui/ink.py` | ⬜ M3 | 劃記圖層與工具 |
@@ -58,20 +60,22 @@ NoteX.exe（主行程，Qt 主執行緒）
 文件\NoteX 書櫃\            （預設；NOTEX_DATA_DIR 可覆寫）
   library.db                SQLite（WAL 模式）
   books\<uuid>\
-    original.pdf            匯入時複製的原檔，之後不再改寫
-    cover.png               封面（自訂或自動）
-    thumbs\                 縮圖快取，可刪除重建
+    original.pdf            匯入時複製的原檔（EPUB 是 original.epub），之後不再改寫
+    cover.png               目前封面（不論種類都畫成這張）
+    thumbs\                 縮圖快取，可刪除重建（M2）
+  trash\<時間>_<uuid>\       刪除的書搬到這裡（含 title.txt），不永久刪除
 %LOCALAPPDATA%\NoteX\
   kernels\notex-python\kernel.json
   selftest.json
+  skin\                     程式產生的材質 PNG 快取（可刪除，會重建）
 ```
 
 ### 資料表（M1、M3、M4 實作時照這個建，改了要同步更新本檔）
 
 | 資料表 | 主要欄位 | 說明 |
 | --- | --- | --- |
-| books | id、title、shelf、added_at、last_opened_at、last_page_key、zoom、page_offset、cover_kind | page_offset：PDF 沒有頁碼標籤時，使用者手動設定的印刷頁碼偏移 |
-| pages | book_id、page_key、ord、kind（pdf / grid / blank）、source_page | 閱讀順序；插入的方格紙頁也是一頁。page_key 是固定字串（原書頁用 `p<index>`，插入頁用 uuid），插頁後舊劃記不會錯位 |
+| books | id、title、author、shelf、file_name、sha1、page_count、status（importing/ready/error）、error、added_at、last_opened_at、last_page_key、zoom、progress、page_offset、cover_kind、cover_meta、cover_rev | **已實作（schema v1，見 notex/core/library.py）**。page_offset：PDF 沒有頁碼標籤時，印刷頁碼 = 實體頁序 + 1 − page_offset |
+| pages | book_id、page_key、ord（REAL，方便插入）、kind（pdf / grid / blank）、source_page | **已實作**。閱讀順序；插入的方格紙頁也是一頁。page_key 是固定字串（原書頁用 `p<index>`，插入頁用 uuid），插頁後舊劃記不會錯位 |
 | strokes | id、page_key、tool、color、width、points（blob）、bbox、created_at | points = 每點 (x, y, pressure) 的 float32 little-endian；座標是 PDF 頁面單位（point） |
 | notes | id、page_key、kind（sticky / textbox）、x、y、w、body、color、edge、pinned | body 是含 LaTeX 的原始文字，標題取第一行；edge = 標籤貼在哪一側頁緣 |
 | snips | id、book_id、page_key、rect、image（blob）、created_at | 錯題本（v1） |

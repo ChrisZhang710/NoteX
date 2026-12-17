@@ -36,6 +36,22 @@
 ## D7 2026-12-18 Git：NoteX 是獨立的 repo
 - 使用者家目錄 C:\Users\0710r 本身是一個大 git repo；NoteX 在 Desktop\NoteX 另外 `git init`，自成一個 repo，方便交接與日後推到 GitHub。
 
+## D9 2026-12-18 書櫃整面自己畫（不用一本書一個 QWidget）
+- ShelfView 用 QPainter 畫背板、層板、書本，滑鼠命中自己算。抖動動畫、抬起、陰影都容易做，也不會有幾百個子元件。
+- 封面一律存成 books/<id>/cover.png；cover_kind／cover_meta 只用來重新編輯。cover_rev 遞增讓書櫃的縮圖快取失效。
+- 刪除書本＝搬到書庫的 trash/ 資料夾（附 title.txt），不永久刪除。
+
+## D10 2026-12-18 PySide6／Qt 陷阱（M1 踩到的）
+- `QPen(color, width, cap=...)` 不接受關鍵字參數，會在 paintEvent 裡丟例外（畫面整個不見）。用 `pen.setCapStyle()`。
+- 測試時如果先建立了 QCoreApplication，之後建 QWidget 會讓 Python 直接結束、pytest 沒有摘要。tests/conftest.py 一開始就建 QApplication。
+- `QT_QPA_PLATFORM=offscreen` 在 Windows 上沒有字型（文字畫成方塊）。看外觀要用真視窗（spikes/shelf_preview.py）。
+- 背景執行緒等 Future 後發 signal 回主執行緒是安全的（queued connection）；但對話框關掉後 emit 會丟 RuntimeError，要接住。
+- `QTimer.singleShot(ms, context, fn)` 帶 context：物件被刪除時計時器自動作廢。
+- 閱讀器要先顯示（setCurrentWidget）再開書，否則依元件大小算的渲染解析度是錯的、字會糊。
+
+## D11 2026-12-18 靜態檢查：ruff
+- `.venv\Scripts\ruff check .`（設定在 pyproject.toml：F、E9、B、PLE）。每個階段結束跑一次，抓未使用／未定義名稱等小錯。
+
 ## D8 2026-12-18 使用者已確認的預設值
 - 使用者回覆「其他應該就沒太大問題」，工前報告最後的待確認事項採建議值：匯入時複製原檔到書庫、支援 PDF 與 EPUB（MuPDF 本來就支援）、附 SciPy、LaTeX 只做數學式預覽（不編譯完整文件）、程式名稱 NoteX。
 - 以電腦（滑鼠、鍵盤、觸控板）為主，觸控筆支援放 v1。

@@ -20,10 +20,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pyinstaller>=6.10"]
+dev = ["pytest>=8", "pyinstaller>=6.10", "ruff>=0.6"]
 
 [project.scripts]
 notex = "notex.__main__:main"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+# F：未使用／未定義名稱；E9：語法錯誤；B：常見陷阱；PLE：pylint 錯誤類
+select = ["F", "E9", "B", "PLE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

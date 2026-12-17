@@ -26,7 +26,7 @@ import math
 import time
 
 import numpy as np
-from PySide6.QtCore import QPointF, QTimer, Qt, Signal
+from PySide6.QtCore import QPointF, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QSurfaceFormat
 from PySide6.QtOpenGL import (QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLTexture,
                               QOpenGLVertexArrayObject)
@@ -177,6 +177,14 @@ class PageCurlWidget(QOpenGLWidget):
         self._dirty_tex = True
         self.update()
 
+    def clear(self) -> None:
+        """不顯示任何頁面（換書、頁面還在渲染時）。"""
+        self._front, self._under = None, None
+        self._anim, self._dragging, self._curling = None, False, False
+        self._timer.stop()
+        self._dirty_tex = True
+        self.update()
+
     def setCurlEnabled(self, on: bool) -> None:
         self.curl_enabled = on
 
@@ -302,13 +310,15 @@ class PageCurlWidget(QOpenGLWidget):
         now = time.perf_counter()
         if self._last_frame is not None:
             self.frame_times.append(now - self._last_frame)
+            if len(self.frame_times) > 4000:  # 只留最近的，長時間閱讀不累積
+                del self.frame_times[:2000]
         self._last_frame = now
 
         f = self.context().functions()
         bg = self.background
         f.glClearColor(bg.redF(), bg.greenF(), bg.blueF(), 1.0)
         f.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-        if self._prog is None or self._front is None:
+        if self._prog is None or self._front is None or self._front.isNull():
             return
         if self._dirty_tex:
             self._upload_textures()
