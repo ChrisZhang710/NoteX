@@ -20,7 +20,8 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QImage
 
 from ..render.client import RenderClient
-from .library import Book, DuplicateBookError, Library
+from . import bundle
+from .library import SUPPORTED_SUFFIXES, Book, DuplicateBookError, Library
 
 COVER_HEIGHT_PX = 720  # 自動封面的高度；書櫃上最大約 260 px × 2（高 DPI），留點餘裕給封面編輯器
 
@@ -70,7 +71,7 @@ class BookImporter(QObject):
         count = 0
         for p in paths:
             p = Path(p)
-            if p.suffix.lower() in (".pdf", ".epub"):
+            if p.suffix.lower() in (*SUPPORTED_SUFFIXES, bundle.SUFFIX):
                 with self._busy_lock:
                     self._busy += 1
                 self._queue.put((p, shelf))
@@ -102,6 +103,12 @@ class BookImporter(QObject):
 
     def _import_one(self, path: Path, shelf: str | None) -> None:
         try:
+            if path.suffix.lower() == bundle.SUFFIX:  # 打包檔：封面、頁數都在裡面，不用再渲染
+                book = bundle.import_bundle(self.library, path)
+                if shelf:
+                    self.library.move_to_shelf(book.id, shelf)
+                self.finished.emit(book.id)
+                return
             book = self.library.add_file(path, **({"shelf": shelf} if shelf else {}))
         except DuplicateBookError as exc:
             self.duplicate.emit(str(path), exc.book.id)

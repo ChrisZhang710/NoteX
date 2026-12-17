@@ -288,6 +288,20 @@ def paint_textbox(p: QPainter, n: Note, origin: QPointF, zoom: float, dpr: float
     lay.paint(p, QPointF(origin.x() + n.x * zoom, origin.y() + n.y * zoom))
 
 
+def content_box(image: QImage, scale: float) -> QRectF | None:
+    """頁面上有內容的範圍（point），給「裁掉白邊」用；空白頁回傳 None。
+
+    一列或一行要有至少兩個暗畫素才算，掃描書的零星髒點就不會把範圍撐大。
+    """
+    gray = image.convertToFormat(QImage.Format.Format_Grayscale8)
+    arr = np.frombuffer(gray.constBits(), np.uint8).reshape(gray.height(), gray.bytesPerLine())[:, : gray.width()]
+    dark = arr < np.median(arr) - 60
+    ys, xs = np.nonzero(dark.sum(1) >= 2)[0], np.nonzero(dark.sum(0) >= 2)[0]
+    if len(ys) == 0 or len(xs) == 0:
+        return None
+    return QRectF(xs[0] / scale, ys[0] / scale, (xs[-1] - xs[0] + 1) / scale, (ys[-1] - ys[0] + 1) / scale)
+
+
 def blank_spot(image: QImage, scale: float, size: tuple[float, float], near: QPointF,
                taken: list[QRectF]) -> QPointF | None:
     """在頁面圖上找一塊放得下 size（point）的空白，回傳最靠近 near 的左上角；整頁都滿了回傳 None。
@@ -330,23 +344,33 @@ def sticky_tabs(notes: list[Note], page_w_pt: float, page_h_pt: float, zoom: flo
                 scale: float = 1.0, out: float = TAB_OUT) -> list[tuple[Note, QRectF]]:
     """便利貼標籤的位置（相對頁面左上角的像素）。標籤貼在右側頁緣、依註解位置由上往下排，不重疊。
 
+    放不下時最後一格是「+N」（kind="more" 的假便利貼，不在書庫裡），點了列出全部。
     scale：標籤本身的大小倍率（螢幕上 = 1；畫進高解析度貼圖時 = 螢幕倍率）。
     out：標籤突出頁緣多少（邏輯像素）；畫進捲頁貼圖時是 0，因為貼圖外面畫不到。
     """
     tabs = sorted((n for n in notes if n.kind == "sticky"), key=lambda n: (n.y, n.created_at))
     fm = QFontMetricsF(_tab_font(scale))
     h = TAB_H * scale
-    result: list[tuple[Note, QRectF]] = []
-    next_free = 4 * scale
-    page_h = page_h_pt * zoom
+    gap, page_h = 3 * scale, page_h_pt * zoom
+    room = max(1, int((page_h - 6 * scale) / (h + gap)))
+    if len(tabs) > room:
+        rest = len(tabs) - room + 1
+        tabs = [*tabs[:room - 1], Note("+more", tabs[0].page_key, "more", 0, page_h_pt, f"+{rest}", color="#E8E2D0")]
+    # 先由上往下排，超出下緣的再由下往上推回來，才不會疊在一起
+    tops, next_free = [], 4 * scale
     for n in tabs:
+        tops.append(max(next_free, n.y * zoom - h / 2))
+        next_free = tops[-1] + h + gap
+    limit = page_h - h - 2 * scale
+    for i in range(len(tops) - 1, -1, -1):
+        tops[i] = min(tops[i], limit)
+        limit = tops[i] - h - gap
+    result: list[tuple[Note, QRectF]] = []
+    for n, y in zip(tabs, tops, strict=True):
         # 左邊 12（釘選紅點的位置）+ 文字 + 右邊 6 + 突出頁緣的部分
         w = min((TAB_MAX_W + out) * scale, fm.horizontalAdvance(n.title) + (18 + out) * scale)
-        y = max(next_free, n.y * zoom - h / 2)
-        y = min(y, page_h - h - 2 * scale) if y + h > page_h else y
         x = page_w_pt * zoom - w + out * scale
         result.append((n, QRectF(x, y, w, h)))
-        next_free = y + h + 3 * scale
     return result
 
 
@@ -361,10 +385,11 @@ def paint_sticky_tabs(p: QPainter, notes: list[Note], origin: QPointF, page_w_pt
         # 虛線連到註解位置，並在那裡點一個小圓點
         pen = QPen(QColor(120, 100, 40, 150), 1.0 * scale, Qt.PenStyle.DashLine)
         p.setPen(pen)
-        p.drawLine(anchor, QPointF(r.left(), r.center().y()))
-        p.setBrush(QColor(n.color).darker(130))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.drawEllipse(anchor, 2.6 * scale, 2.6 * scale)
+        if n.kind != "more":
+            p.drawLine(anchor, QPointF(r.left(), r.center().y()))
+            p.setBrush(QColor(n.color).darker(130))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(anchor, 2.6 * scale, 2.6 * scale)
         # 標籤：紙張色、左側圓角、陰影
         path = QPainterPath()
         path.addRoundedRect(r, 4 * scale, 4 * scale)

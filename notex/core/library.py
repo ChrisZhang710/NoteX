@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import shutil
 import sqlite3
 import threading
@@ -483,7 +484,7 @@ class Library:
         """
         book = self.get(book_id)
         dest = self.root / "trash" / f"{time.strftime('%Y%m%d-%H%M%S')}_{book_id}"
-        data = json.dumps(self._dump_book(book_id), ensure_ascii=False)
+        data = json.dumps(self.dump_book(book_id), ensure_ascii=False)
         if book.folder.exists():
             dest.parent.mkdir(exist_ok=True)
             shutil.move(str(book.folder), dest)
@@ -497,7 +498,7 @@ class Library:
 
     _BOOK_TABLES = ("pages", "bookmarks", "strokes", "notes", "cells", "snips")
 
-    def _dump_book(self, book_id: str) -> dict:
+    def dump_book(self, book_id: str) -> dict:
         """一本書在資料庫裡的全部內容（bytes 以 {"b64": …} 表示）。"""
         def plain(row) -> dict:
             return {k: {"b64": base64.b64encode(v).decode()} if isinstance(v, bytes) else v
@@ -516,14 +517,24 @@ class Library:
         folders = sorted((self.root / "trash").glob("*/notex-data.json"), reverse=True)
         return [(f.parent, (f.parent / "title.txt").read_text(encoding="utf-8")) for f in folders]
 
-    def restore(self, folder: Path) -> Book:
-        """把 trash 裡的一本書連同劃記、計算紙放回書櫃。"""
+    def restore(self, folder: Path, sha1: str | None = None) -> Book:
+        """把 trash 裡的一本書（或解開的打包檔）連同劃記、計算紙放回書櫃。
+
+        資料可能來自別人給的打包檔：會變成路徑的欄位要檢查，每一列都強制掛在這本書底下。sha1：原檔實際的雜湊。
+        """
         data = json.loads((folder / "notex-data.json").read_text(encoding="utf-8"))
         book = data["books"][0]
+        ids = [book["id"], *(s["id"] for s in data.get("snips", []))]
+        if not all(re.fullmatch(r"[0-9a-f]{32}", str(i)) for i in ids) \
+                or book["file_name"] not in {f"original{s}" for s in SUPPORTED_SUFFIXES} \
+                or (sha1 is not None and sha1 != book["sha1"]):
+            raise LibraryError("書本資料不正確，無法還原")
         existing = self.find_by_sha1(book["sha1"])
         if existing is not None:
             raise DuplicateBookError(existing)
         home = self.root / "books" / book["id"]
+        if home.exists():
+            raise LibraryError("書庫裡已經有同一個編號的書")
         shutil.move(str(folder), home)
         with self._lock:
             self._db.execute("BEGIN")
@@ -531,6 +542,8 @@ class Library:
                 for table in ("books", *self._BOOK_TABLES):
                     known = {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}
                     for row in data.get(table, []):
+                        if table != "books":
+                            row["book_id"] = book["id"]
                         row = {k: base64.b64decode(v["b64"]) if isinstance(v, dict) else v
                                for k, v in row.items() if k in known}
                         self._db.execute(f"INSERT INTO {table}({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",

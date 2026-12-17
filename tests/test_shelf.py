@@ -197,3 +197,36 @@ def test_export_from_menu_refuses_library_folder(window, lib, monkeypatch, tmp_p
     pick(str(book.file_path))
     assert not window.exporter.is_busy() and book.file_path.read_bytes() == original
     assert asked[0].endswith("書1（劃記）.pdf")
+
+
+def test_list_view(window, lib):
+    from PySide6.QtCore import Qt
+
+    opened = []
+    window.openBook.connect(opened.append)
+    window._toggle_list(True)
+    assert lib.setting("shelf_list") is True and not window.btn_edit.isVisibleTo(window)
+    rows = window.list
+    assert rows.topLevelItemCount() == 5
+    rows.sortByColumn(0, Qt.SortOrder.AscendingOrder)
+    assert [rows.topLevelItem(i).text(0) for i in range(5)] == [f"書{i}" for i in range(5)]
+    window.search.setText("書3")
+    assert rows.topLevelItemCount() == 1
+    rows.itemActivated.emit(rows.topLevelItem(0), 0)
+    assert len(opened) == 1 and lib.get(opened[0]).title == "書3"
+    window.search.setText("沒有這本")
+    assert rows.topLevelItemCount() == 0 and "找不到" in rows.empty_hint and not rows.grab().isNull()
+    window.search.clear()
+    assert window.view.cover_rect(opened[0]) is None  # 清單檢視時不做開書動畫
+    window._toggle_list(False)
+    assert window.btn_edit.isVisibleTo(window)
+
+
+def test_bundle_from_menu(window, lib, monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+
+    dest = tmp_path / "書1.notex"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(dest), ""))
+    window.export_bundle(next(b for b in lib.books() if b.title == "書1").id)
+    window._bundle_thread.join(10)
+    assert dest.exists()

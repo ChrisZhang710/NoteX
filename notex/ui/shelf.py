@@ -18,6 +18,7 @@ import math
 import os
 import re
 import subprocess
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,13 +26,15 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (QFileDialog, QFrame, QInputDialog, QLineEdit, QMenu, QMessageBox, QScrollArea,
-                               QToolTip, QVBoxLayout, QWidget)
+                               QStackedWidget, QToolTip, QVBoxLayout, QWidget)
 
+from ..core import bundle
 from ..core.importer import BookImporter
-from ..core.library import DEFAULT_SHELF, Book, DuplicateBookError, Library
+from ..core.library import DEFAULT_SHELF, Book, DuplicateBookError, Library, LibraryError
 from . import skin
 from .chrome import MetalBar, MetalButton, show_toast
 from .export import PdfExporter, build_job
+from .shelf_list import ShelfList
 
 # 版面（邏輯像素）
 BOOK_H = 196          # 書高
@@ -455,6 +458,7 @@ class ShelfWindow(QWidget):
     """書櫃畫面。openBook(book_id) 由主視窗接去開閱讀器。"""
 
     openBook = Signal(str)
+    _bundled = Signal(str)  # 打包執行緒 → 主執行緒：要顯示的訊息
 
     def __init__(self, library: Library, importer: BookImporter, render_client, parent: QWidget | None = None):
         super().__init__(parent)
@@ -496,7 +500,15 @@ class ShelfWindow(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(self.bar)
-        lay.addWidget(self.scroll)
+        self.list = ShelfList()
+        self.pages = QStackedWidget()
+        self.pages.addWidget(self.scroll)
+        self.pages.addWidget(self.list)
+        lay.addWidget(self.pages)
+        self.list.openRequested.connect(self._open)
+        self.list.contextRequested.connect(self._context_menu)
+        self._bundled.connect(lambda msg: show_toast(self.window(), msg, 5000))
+        self.set_list_view(bool(library.setting("shelf_list", False)))
 
         self.view.openRequested.connect(self._open)
         self.view.deleteRequested.connect(self.confirm_delete)
@@ -510,6 +522,17 @@ class ShelfWindow(QWidget):
         self.exporter.failed.connect(lambda msg: show_toast(self.window(), f"匯出失敗：{msg}", 5000))
         self.reload()
 
+    def set_list_view(self, on: bool) -> None:
+        """木書架 ↔ 清單。清單沒有編輯模式（用右鍵移除）。"""
+        if on and self.view.editing:
+            self.set_editing(False)
+        self.pages.setCurrentWidget(self.list if on else self.scroll)
+        self.btn_edit.setVisible(not on)
+
+    def _toggle_list(self, on: bool) -> None:
+        self.library.set_setting("shelf_list", bool(on))
+        self.set_list_view(bool(on))
+
     # ---- 資料 -----------------------------------------------------------
     def reload(self) -> None:
         """有搜尋字時找全部書架，否則只列目前書架。"""
@@ -519,6 +542,8 @@ class ShelfWindow(QWidget):
             books = [b for b in books if query in b.title.lower() or query in b.author.lower()]
         self.view.empty_hint = f"找不到「{self.search.text().strip()}」" if query else EMPTY_HINT
         self.view.set_books(books)
+        self.list.empty_hint = self.view.empty_hint
+        self.list.set_books(books)
         self.bar.set_title("搜尋全部書架" if query else self.shelf)
 
     def _duplicate(self, _path: str, book_id: str) -> None:
@@ -539,7 +564,7 @@ class ShelfWindow(QWidget):
     # ---- 匯入 -----------------------------------------------------------
     def choose_files(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(self, "匯入電子書", str(Path.home() / "Downloads"),
-                                                "電子書 (*.pdf *.epub);;PDF (*.pdf);;EPUB (*.epub)")
+                                                "電子書 (*.pdf *.epub *.notex);;PDF (*.pdf);;EPUB (*.epub);;NoteX 打包檔 (*.notex)")
         if paths:
             self.import_paths(paths)
 
@@ -549,7 +574,7 @@ class ShelfWindow(QWidget):
         if n:
             show_toast(self, f"正在匯入 {n} 本書…" + (f"（略過 {skipped} 個不支援的檔案）" if skipped else ""))
         elif skipped:
-            show_toast(self, "只支援 PDF 與 EPUB 檔")
+            show_toast(self, "只支援 PDF、EPUB 與 NoteX 打包檔")
 
     def dragEnterEvent(self, ev) -> None:
         if ev.mimeData().hasUrls():
@@ -560,7 +585,7 @@ class ShelfWindow(QWidget):
         files = []
         for p in paths:
             if os.path.isdir(p):  # 拖整個資料夾進來：收裡面的 PDF／EPUB（不含子資料夾）
-                files += [str(x) for x in Path(p).iterdir() if x.suffix.lower() in (".pdf", ".epub")]
+                files += [str(x) for x in Path(p).iterdir() if x.suffix.lower() in (".pdf", ".epub", ".notex")]
             else:
                 files.append(p)
         if files:
@@ -633,6 +658,9 @@ class ShelfWindow(QWidget):
         act = menu.addAction("匯出含劃記的 PDF…")
         act.setEnabled(ready)
         act.triggered.connect(lambda: self.export_pdf(book_id))
+        act = menu.addAction("打包成一個檔（含筆記）…")
+        act.setEnabled(ready)
+        act.triggered.connect(lambda: self.export_bundle(book_id))
         menu.addAction("在檔案總管中顯示").triggered.connect(lambda: _reveal(book.file_path))
         menu.addSeparator()
         menu.addAction("移除…").triggered.connect(lambda: self.confirm_delete(book_id))
@@ -645,6 +673,39 @@ class ShelfWindow(QWidget):
         if dlg.exec():
             self.reload()
 
+    def _ask_save(self, book: Book, caption: str, suffix: str, kind: str) -> Path | None:
+        """問存檔位置；取消或選在書庫裡（會蓋掉原檔）回傳 None。"""
+        name = re.sub(r'[\\/:*?"<>|\r\n\t]', "_", book.title).strip(" .") or "未命名"
+        dest, _ = QFileDialog.getSaveFileName(self.window(), caption, str(Path.home() / "Documents" / f"{name}{suffix}"), kind)
+        if not dest:
+            return None
+        if self.library.root.resolve() in Path(dest).resolve().parents:
+            show_toast(self.window(), "不能存在書庫的資料夾裡，請換個位置", 3500)
+            return None
+        return Path(dest)
+
+    def export_bundle(self, book_id: str) -> None:
+        """打包成 .notex（原檔＋劃記＋計算紙＋錯題本）；拖回書櫃就能匯入。大檔要幾秒，在背景做。"""
+        book = self.library.get(book_id)
+        dest = self._ask_save(book, "打包成一個檔", bundle.SUFFIX, "NoteX 打包檔 (*.notex)")
+        if dest is None:
+            return
+
+        def work() -> None:
+            try:
+                bundle.export_bundle(self.library, book_id, dest)
+                msg = f"已打包到 {dest}"
+            except Exception as exc:  # noqa: BLE001 - 執行緒裡的例外要讓使用者看到
+                msg = f"打包失敗：{exc}"
+            try:
+                self._bundled.emit(msg)
+            except RuntimeError:
+                pass  # 視窗已經關掉
+
+        show_toast(self.window(), f"正在打包「{book.title}」…", 2500)
+        self._bundle_thread = threading.Thread(target=work, name="notex-bundle")  # 不是 daemon：關程式時等它寫完
+        self._bundle_thread.start()
+
     def export_pdf(self, book_id: str) -> None:
         """選位置後在背景匯出（閱讀器的右鍵選單也會叫這個，所以提示與對話框掛在主視窗上）。"""
         win = self.window()
@@ -652,18 +713,13 @@ class ShelfWindow(QWidget):
             show_toast(win, "上一次匯出還在進行")
             return
         book = self.library.get(book_id)
-        name = re.sub(r'[\\/:*?"<>|\r\n\t]', "_", book.title).strip(" .") or "未命名"
-        dest, _ = QFileDialog.getSaveFileName(win, "匯出含劃記的 PDF", str(Path.home() / "Documents" / f"{name}（劃記）.pdf"),
-                                              "PDF (*.pdf)")
-        if not dest:
-            return
-        if self.library.root.resolve() in Path(dest).resolve().parents:
-            show_toast(win, "不能存在書庫的資料夾裡，請換個位置", 3500)
+        dest = self._ask_save(book, "匯出含劃記的 PDF", "（劃記）.pdf", "PDF (*.pdf)")
+        if dest is None:
             return
         try:
             info = self.render_client.open(book.file_path).result(timeout=120)
             self.render_client.close_doc(info["doc"])
-            self.exporter.start(build_job(self.library, book, info, Path(dest)))
+            self.exporter.start(build_job(self.library, book, info, dest))
         except Exception as exc:  # noqa: BLE001 - 檔案損毀、磁碟拔掉等，都要讓使用者看到
             show_toast(win, f"匯出失敗：{str(exc).splitlines()[0] if str(exc) else type(exc).__name__}", 5000)
             return
@@ -711,6 +767,10 @@ class ShelfWindow(QWidget):
             a.setCheckable(True)
             a.setChecked(key == self.order)
             a.triggered.connect(lambda _=False, k=key: self._set_order(k))
+        a = menu.addAction("清單檢視")
+        a.setCheckable(True)
+        a.setChecked(self.pages.currentWidget() is self.list)
+        a.triggered.connect(self._toggle_list)
         trash = menu.addMenu("還原移除的書")
         items = self.library.trashed()[:20]
         trash.setEnabled(bool(items))
@@ -724,7 +784,7 @@ class ShelfWindow(QWidget):
         except DuplicateBookError as exc:
             show_toast(self, f"{exc}，不用還原", 3000)
             return
-        except (OSError, ValueError, KeyError) as exc:
+        except (LibraryError, OSError, ValueError, KeyError) as exc:
             show_toast(self, f"還原失敗：{exc}", 4000)
             return
         self._switch_shelf(book.shelf)

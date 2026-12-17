@@ -108,3 +108,13 @@
 - 座標陷阱：我們存的是「看到的」座標；旋轉過的頁（page.rotation ≠ 0）寫註解前要乘 derotation_matrix，圖片還要 rotate=page.rotation，
   否則會上下顛倒（第一版就錯在這裡，測試有涵蓋）。
 - 插入方格紙後，原 PDF 的頁碼規則會整個錯位，所以改成每頁各寫一條標籤。
+
+## D20 2026-12-18 打包檔＝移除的書的格式
+- .notex 就是 trash 裡那種資料夾壓成 zip，匯入走 Library.restore，所以新增資料表時不用另外改打包程式。
+- 打包檔可能是別人給的：只解開白名單檔名、檢查會變成路徑的欄位（書 id、file_name、截圖 id）、原檔雜湊要相符、
+  每一列的 book_id 強制改成這本書。計算紙的程式碼匯入後只顯示，要使用者自己按執行。
+- 匯出時清掉 source_path（含使用者名稱）。
+
+## D21 2026-12-18 貼到書頁的圖表是 kind="image" 的 Note
+- body 是 base64 PNG。`Note.on_page` 表示直接畫在頁面上的東西（文字方塊、圖片）；列清單、搜尋要用 `notes(images=False)`，不然會把大圖全讀進來。
+- 便利貼太多時的「+N」也是 Note（kind="more"），但只在 ink.sticky_tabs 裡臨時產生，不會存檔。

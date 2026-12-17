@@ -49,11 +49,14 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/reader.py` | ✅ | ReaderWindow：捲頁檢視（PageCurlWidget）↔ 放大檢視（PageCanvas）、渲染快取與預渲染、高解析度重繪、目錄／書籤抽屜、頁面滑桿、跳頁 |
 | `notex/core/pagenum.py` | ✅ | PageNumbers：頁序 ↔ 印刷頁碼（PDF 標籤或 page_offset、羅馬數字、#N） |
 | `notex/core/annotations.py` | ✅ | AnnotationStore（strokes、notes 的 CRUD、每頁 revision）、UndoStack 與指令物件 |
-| `notex/ui/drawer.py` | ✅ | Drawer：左側皮革抽屜（目錄、書籤、筆記、搜尋），只顯示與發訊號 |
+| `notex/ui/drawer.py` | ✅ | Drawer：左側皮革抽屜（目錄、書籤、筆記、錯題本、搜尋），只顯示與發訊號 |
 | `notex/ui/book_search.py` | ✅ | BookSearch：整本書搜尋，一次問渲染行程一頁，不擋翻頁 |
 | `notex/ui/export.py`、`notex/render/export.py` | ✅ | 匯出含劃記的 PDF：主行程收集劃記並排版文字方塊，專用子行程寫檔 |
 | `notex/core/snips.py` | ✅ | 錯題本：截圖 PNG 在書的資料夾 snips/，清單在 snips 表（schema v6） |
 | `notex/core/geometry.py` | ✅ | 筆跡幾何（純函式）：圖形、局部擦除、套索命中、縮放平移 |
+| `notex/core/bundle.py` | ✅ | .notex 打包檔匯出／匯入（zip；匯入走 Library.restore，只收認得的檔名） |
+| `notex/ui/shelf_list.py` | ✅ | ShelfList：書櫃的清單檢視 |
+| `notex/ui/ref_window.py` | ✅ | RefWindow：釘選參考頁的浮動小窗 |
 | `notex/ui/lasso.py` | ✅ | Lasso：選取狀態、移動、縮放、刪除（由 Annotator 轉交事件） |
 | `notex/ui/links.py` | ✅ | LinkLayer：書頁連結的命中、停留預覽、點擊；外部網址只收 http／https／mailto 且先詢問 |
 | `notex/ui/tint.py` | ✅ | 紙張顏色（米白、護眼綠、夜間）與夜間筆跡換色 |
@@ -97,6 +100,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | bookmarks | book_id、page_key、title、created_at | **已實作（schema v2）**。title 預設「第 237 頁」 |
 | snips | id、book_id、page_key、rect、image（blob）、created_at | 錯題本（v1） |
 | cells | id、book_id、page_key、ord、kind（python / latex）、source、output（json）、status | **已實作（schema v4）**。計算紙 |
+| snips | id、book_id、page_key、title、done、created_at | **已實作（schema v6）**。錯題本；圖檔在書的資料夾 snips/<id>.png |
 | settings | key、value（JSON） | **已實作（schema v5）**。介面設定：math_open、math_width、math_paper |
 
 ## 座標慣例

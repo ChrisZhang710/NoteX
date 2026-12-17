@@ -36,8 +36,8 @@
 - [x] MVP 拖放匯入 PDF／EPUB（也可拖資料夾），自動以第一頁當封面；重複匯入會提示並閃爍原書（M1；tests/test_library.py）
 - [x] MVP 自訂封面：選圖片裁切、指定書中某頁、或產生布面燙金書皮（M1；tests/test_shelf.py、spikes/shelf_preview.py 截圖）
 - [x] MVP 閱讀進度（封面底部金線）、未讀「新」緞帶，依最近閱讀／書名／加入時間排序（M1）
-- [ ] v1 多個書架（依學期或科目）與書名搜尋（已做：右鍵「移到書架」、書架選單、書名／作者搜尋全部書架、還原移除的書；未做：清單檢視；tests/test_shelf.py、test_library.py）
-- [ ] v1 打包匯出：PDF + 劃記 + 計算紙合成一個檔
+- [x] v1 多個書架（依學期或科目）與書名搜尋（右鍵「移到書架」、書架選單、書名／作者搜尋全部書架、還原移除的書、清單檢視；tests/test_shelf.py、test_library.py）
+- [x] v1 打包匯出：PDF + 劃記 + 計算紙 + 錯題本合成一個 .notex 檔，拖回書櫃即可匯入（tests/test_bundle.py）
 
 ### 閱讀
 - [x] MVP 擬真翻頁：拖曳書角、點頁緣、方向鍵、滾輪（M2；spikes/reader_preview.py）；速度或關閉動畫在「顯示 ▾」選單（v1）
@@ -46,10 +46,10 @@
 - [x] MVP 用印刷頁碼跳頁（Ctrl+G；PDF 內建頁碼或書櫃設定的偏移；羅馬數字；#37 = 檔案第 37 頁）（M2；tests/test_pagenum.py）
 - [x] MVP 目錄側欄（皮革抽屜，Ctrl+T）與書籤緞帶（Ctrl+D）；底部頁面滑桿；開書動畫（M2）
 - [x] v1 書內連結懸停預覽，跳過去後有「返回」鍵（Alt+←；目錄、書籤、搜尋、輸入頁碼的跳頁也能返回）；外部網址先問再開（tests/test_links.py）
-- [ ] v1 釘選參考頁成浮動小視窗
+- [x] v1 釘選參考頁成浮動小視窗（頁碼選單「釘成參考小窗」；內容是釘選當下的快照）
 - [x] v1 全文搜尋，也能搜自己的文字劃記（Ctrl+F，抽屜「搜尋」頁，符合處標在頁面上；tests/test_drawer_search.py）
 - [x] v1 夜間／護眼模式：白紙、米白、護眼綠、夜間，只影響顯示，截圖維持原色（tests/test_tint.py）
-- [ ] v1 自動裁白邊
+- [x] v1 自動裁白邊（Ctrl+3，翻頁後維持）
 
 ### 劃記
 - [x] MVP 鋼筆、螢光筆（Multiply 混色不蓋字）、整筆橡皮擦；鉛筆盒選工具與顏色、空白鍵或中鍵拖曳平移（M3；tests/test_annotate_ui.py、spikes/annotate_preview.py）

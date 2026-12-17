@@ -25,11 +25,12 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QGuiApplication, QIcon, QImage, QImageReader, QKeySequence, QLinearGradient,
                            QPainter, QPainterPath, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QScrollArea, QSlider,
                                QSplitter, QStackedWidget, QVBoxLayout, QWidget)
+from shiboken6 import isValid
 
 from .. import APP_NAME
 from ..core.library import Book, Library, LibraryError, PageEntry
@@ -41,11 +42,12 @@ from . import ink, skin, tint
 from .annotate import Annotator
 from .book_search import BookSearch
 from .chrome import MetalBar, MetalButton, show_toast
-from .drawer import SNIPS, Drawer
+from .drawer import NOTES, SNIPS, Drawer
 from .links import LinkLayer
 from .math_panel import MathPanel
 from .page_curl import PageCurlWidget
 from .pencil_case import PencilCase
+from .ref_window import RENDER_SCALE, RefWindow
 from .snip import SnipOverlay, add_caption
 
 PREFETCH = 2
@@ -396,6 +398,8 @@ class ReaderWindow(QWidget):
         self.drawer.snipAction.connect(self._snip_action)
         self.snips: SnipStore | None = None
         self._thumbs: dict[str, QIcon] = {}  # 截圖 id → 縮圖
+        self.refs: list[RefWindow] = []
+        self.trim = False  # 裁掉白邊：換頁時自動放大到內容寬度
         self.drawer.escaped.connect(lambda: self.views.currentWidget().setFocus())
         self.found: dict[str, list] = {}  # 搜尋結果：page_key → [[x0,y0,x1,y1], …]，畫在頁面上
         self.searcher = BookSearch(client, self)
@@ -464,7 +468,7 @@ class ReaderWindow(QWidget):
             ("Ctrl+F", self.open_search), ("Alt+Left", self.go_back),
             ("Ctrl+=", lambda: self.zoom_by(ZOOM_STEP)), ("Ctrl++", lambda: self.zoom_by(ZOOM_STEP)),
             ("Ctrl+-", lambda: self.zoom_by(1 / ZOOM_STEP)), ("Ctrl+0", self.zoom_fit_page),
-            ("Ctrl+2", self.zoom_fit_width), ("Home", lambda: self.go_to(0)),
+            ("Ctrl+2", self.zoom_fit_width), ("Ctrl+3", self.toggle_trim), ("Home", lambda: self.go_to(0)),
             ("End", lambda: self.go_to(self.page_count() - 1)),
             ("V", lambda: self.pencil.set_tool("hand")), ("P", lambda: self.pencil.set_tool("pen")),
             ("H", lambda: self.pencil.set_tool("highlighter")), ("E", lambda: self.pencil.set_tool("eraser")),
@@ -498,6 +502,8 @@ class ReaderWindow(QWidget):
         self.nums = PageNumbers(doc["labels"], book.page_offset)
         self.fit_images, self.hires, self.pending = {}, None, {}
         self.links.reset()
+        self._close_references()
+        self.trim = False
         self.jumps = []
         self.btn_back.hide()
         self.curl.clear()
@@ -545,6 +551,7 @@ class ReaderWindow(QWidget):
         self.book, self.doc = None, None
         self._clear_search()
         self.links.reset()
+        self._close_references()
         self._dispose_annotator()
         self.math.set_book(None)
         self.fit_images, self.hires, self.pending = {}, None, {}
@@ -663,6 +670,7 @@ class ReaderWindow(QWidget):
     def zoom_by(self, factor: float, anchor: QPointF | None = None) -> None:
         if not self.doc:
             return
+        self.trim = False
         base = self.zoom if self.mode == "canvas" else self._fit_page_zoom()
         self.set_zoom(base * factor, anchor)
 
@@ -672,6 +680,7 @@ class ReaderWindow(QWidget):
     def zoom_fit_page(self) -> None:
         if not self.doc:
             return
+        self.trim = False
         if self._curl_allowed():
             self._set_mode("curl")
             self._show_curl()
@@ -680,7 +689,30 @@ class ReaderWindow(QWidget):
             self.scroll.horizontalScrollBar().setValue(0)
             self.scroll.verticalScrollBar().setValue(0)
 
+    def toggle_trim(self) -> None:
+        """裁掉白邊：放大到內容剛好和視窗一樣寬，翻頁後也維持。"""
+        if self.trim:
+            self.zoom_fit_page()
+        elif self.doc:
+            self.trim = True
+            self._apply_trim()
+
+    def _apply_trim(self) -> None:
+        base = self.fit_images.get(self.page)
+        if base is None:
+            return  # 圖還沒到，_on_rendered 會再叫一次
+        w, h = self.page_size_pt()
+        box = (ink.content_box(*base) if not self.is_grid() else None) or QRectF(0, 0, w, h)
+        pad = 10.0  # point
+        view = self.scroll.viewport().width() if self.mode == "canvas" else self.views.width()
+        width = max(box.width(), w * 0.6)  # 只有一行標題的頁不要放得超大
+        self.set_zoom(view / (width + 2 * pad), allow_curl=False)
+        origin = self.canvas.page_rect().topLeft()
+        self.scroll.horizontalScrollBar().setValue(int(origin.x() + (box.left() - pad) * self.zoom))
+        self.scroll.verticalScrollBar().setValue(int(origin.y() + (box.top() - pad) * self.zoom))
+
     def zoom_fit_width(self) -> None:
+        self.trim = False
         self.set_zoom(self._fit_width_zoom())
 
     def set_zoom(self, zoom: float, anchor: QPointF | None = None, allow_curl: bool = True) -> None:
@@ -808,6 +840,8 @@ class ReaderWindow(QWidget):
         self._update_ribbon()
         self._relayout_cards()
         self.links.page_changed()
+        if self.trim:
+            self._apply_trim()
 
     # ---- 渲染 -----------------------------------------------------------
     def _fit_scale(self, page: int) -> float:
@@ -887,8 +921,12 @@ class ReaderWindow(QWidget):
             elif self.mode == "canvas" and page == self.page:
                 self.canvas.update()
                 self._hires_timer.start()
+            if page == self.page and self.trim:
+                self._apply_trim()
         elif info[0] == "snip":
             self._finish_snip(info, image)
+        elif info[0] == "ref":
+            self._open_reference(info[1], image)
         else:
             _, page, scale, clip = info
             if page == self.page and abs(scale - self.zoom * self.devicePixelRatioF()) < 1e-6:
@@ -1029,6 +1067,38 @@ class ReaderWindow(QWidget):
         notes.sort(key=lambda row: row[:2])
         self.drawer.set_notes([(n.page_key, f"{self.page_tag(n.page_key)}　{n.title}") for _, _, n in notes])
 
+    def show_notes_list(self) -> None:
+        self.drawer.show_tab(NOTES)
+        if not self.drawer.isVisible():
+            self.toggle_drawer()
+
+    # ---- 釘選參考頁 -----------------------------------------------------------
+    def pin_reference(self) -> None:
+        """把目前頁變成浮動小視窗。"""
+        if not self.doc:
+            return
+        if self.is_grid():
+            self._open_reference(self.page, ink.grid_image(self.page_size_pt(), RENDER_SCALE))
+            return
+        fut = self.client.render(self.doc["doc"], self.pages[self.page].source_page, RENDER_SCALE, priority=-1)
+        self.pending[fut.req_id] = ("ref", self.page)
+
+    def _open_reference(self, page: int, image: QImage) -> None:
+        w, h = self.page_size_pt(page)
+        image = self.annot.paint_snip(image, page, RENDER_SCALE, (0, 0, w, h))
+        ref = RefWindow(self, self.page_key(page), self.page_title(page), tint.apply(image, self.page_tint))
+        ref.goRequested.connect(self.go_to_key)
+        self.refs = [r for r in self.refs if isValid(r)] + [ref]
+        ref.move(self.mapToGlobal(QPoint(self.width() - ref.width() - 60 - 30 * (len(self.refs) % 5),
+                                         90 + 30 * (len(self.refs) % 5))))
+        ref.show()
+
+    def _close_references(self) -> None:
+        for r in self.refs:
+            if isValid(r):
+                r.close()
+        self.refs = []
+
     def _reload_snips(self) -> None:
         """錯題本清單。要解開一堆圖檔，所以只在看得到那一頁時才做。"""
         if self.snips is None or not self.drawer.isVisible() or self.drawer.tab != SNIPS:
@@ -1132,6 +1202,10 @@ class ReaderWindow(QWidget):
             a.setChecked(abs(self.curl.turn_duration - seconds) < 0.01)
             a.triggered.connect(lambda _=False, s=seconds: self.set_turn_duration(s))
         menu.addSeparator()
+        a = menu.addAction("裁掉白邊（Ctrl+3）")
+        a.setCheckable(True)
+        a.setChecked(self.trim)
+        a.triggered.connect(lambda _=False: self.toggle_trim())
         a = menu.addAction("截圖附上書名與頁碼")
         a.setCheckable(True)
         a.setChecked(self.library.setting("snip_caption", True))
@@ -1326,8 +1400,8 @@ class ReaderWindow(QWidget):
 
     def _pages_changed(self) -> None:
         """頁面增刪後：頁序全部重排，依頁序的快取一律作廢。"""
-        self.client.cancel([rid for rid, info in self.pending.items() if info[0] != "snip"])
-        self.pending = {rid: info for rid, info in self.pending.items() if info[0] == "snip"}
+        self.client.cancel([rid for rid, info in self.pending.items() if info[0] in ("fit", "hires")])
+        self.pending = {rid: info for rid, info in self.pending.items() if info[0] not in ("fit", "hires")}
         current = self.page_key() if self.pages else None
         self._load_pages()
         self.fit_images, self.hires = {}, None
@@ -1353,6 +1427,7 @@ class ReaderWindow(QWidget):
         menu.addSeparator()
         menu.addAction("移除書籤" if self.is_bookmarked() else "加入書籤", self.toggle_bookmark)
         menu.addAction("截圖（Ctrl+Shift+S）", self.start_snip)
+        menu.addAction("釘成參考小窗", self.pin_reference)
         if self.annot is not None:
             menu.addAction("展開／收起這頁的便利貼", self.toggle_all_notes)
         menu.addSeparator()

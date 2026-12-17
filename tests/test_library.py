@@ -246,13 +246,13 @@ def test_restore_brings_back_everything(lib, sample_pdf):
     store.add_stroke(stroke)
     store.save_note(Note.new("p1", "sticky", 5, 6, "標題\n$x^2$"))
     CellStore(lib, book.id).add("p1", "python", "1+1")
-    before = lib._dump_book(book.id)
+    before = lib.dump_book(book.id)
 
     folder = lib.delete(book.id)
     assert [(f, t) for f, t in lib.trashed()] == [(folder, "工程數學")]
     back = lib.restore(folder)
     assert back.id == book.id and (back.folder / "original.pdf").exists()
-    assert lib._dump_book(book.id) == before
+    assert lib.dump_book(book.id) == before
     assert AnnotationStore(lib, book.id).strokes("p1")[0].points == stroke.points
     assert grid.key in lib.page_keys(book.id)
     assert lib.trashed() == []
@@ -276,7 +276,7 @@ def test_restore_failure_puts_files_back(lib, sample_pdf):
     folder = lib.delete(lib.add_file(sample_pdf).id)
     f = folder / "notex-data.json"
     data = json.loads(f.read_text(encoding="utf-8"))
-    data["bookmarks"] = [{"book_id": "不存在的書", "page_key": "p1", "title": "", "created_at": 0}]
+    data["bookmarks"] = [{"page_key": None, "title": "", "created_at": 0}]
     f.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(sqlite3.IntegrityError):
         lib.restore(folder)

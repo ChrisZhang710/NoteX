@@ -456,10 +456,15 @@ class Annotator(QObject):
         return y + card.height() + 4
 
     def click_tab(self, note: Note) -> None:
+        if note.kind == "more":  # 「+N」：標籤放不下，到抽屜看全部
+            self.reader.show_notes_list()
+            return
         self._tab_click_id = note.id
         self._tab_click_timer.start(QApplication.doubleClickInterval())
 
     def double_click_tab(self, note: Note) -> None:
+        if note.kind == "more":
+            return
         self._tab_click_timer.stop()
         self._tab_click_id = None
         self.edit_note(note)

@@ -491,3 +491,101 @@ def test_broken_image_note_is_harmless(reader):
     reader.annot.undo.push(SaveNote(Note.new(f"p{reader.page}", "image", 100, 100, "AAAA", w=80)))
     reader.pencil.set_tool("pen")
     assert not reader.canvas.grab().isNull()
+
+
+# ---- 標籤太多、裁白邊、參考小窗 ------------------------------------------------------
+def test_sticky_tabs_never_overlap_and_collapse():
+    from notex.ui.ink import sticky_tabs
+
+    def tabs(n, y=800):
+        return sticky_tabs([Note.new("p0", "sticky", 10, y, f"第{i}則") for i in range(n)], 600, 842, 0.5)
+
+    for n in (1, 5, 16, 40):
+        got = tabs(n)
+        rects = [r for _, r in got]
+        assert all(not a.intersects(b) for i, a in enumerate(rects) for b in rects[i + 1:])
+        assert rects[-1].bottom() <= 842 * 0.5 and rects[0].top() >= 0
+        shown = [x for x, _ in got if x.kind == "sticky"]
+        if len(shown) < n:
+            assert got[-1][0].body == f"+{n - len(shown)}"
+        else:
+            assert len(shown) == n
+    assert len(tabs(40)) < 20
+
+
+def test_more_tab_opens_notes_list(reader):
+    from notex.ui.drawer import NOTES
+
+    for i in range(60):
+        reader.annot.store.save_note(Note.new(f"p{reader.page}", "sticky", 100, 400, f"第{i}則"))
+    reader.annot._changed(f"p{reader.page}")
+    origin, zoom = reader.view_geometry()
+    from notex.ui import ink
+
+    out = ink.TAB_OUT if reader.mode == "canvas" else 0
+    more, rect = ink.sticky_tabs(reader.annot.store.notes(f"p{reader.page}"), *reader.page_size_pt(), zoom, out=out)[-1]
+    tab = reader.annot.tab_at(rect.translated(origin).center(), origin, zoom)
+    assert tab.kind == "more" and tab.body == more.body
+    reader.annot.hover(tab)
+    reader.annot.click_tab(tab)
+    assert reader.drawer.isVisible() and reader.drawer.tab == NOTES and reader.drawer.notes.count() == 60
+    reader.toggle_drawer()
+
+
+def test_trim_margins_follows_pages(reader):
+    from notex.ui import ink
+
+    reader.go_to(5)
+    assert wait_until(lambda: reader.page in reader.fit_images)
+    reader.toggle_trim()
+    box = ink.content_box(*reader.fit_images[reader.page])
+    w, _ = reader.page_size_pt()
+    assert box.left() > 40 and box.right() < w - 40           # 範例書四周有 56 point 白邊
+    assert reader.mode == "canvas" and reader.zoom > reader._fit_width_zoom() * 1.1
+    left = reader.canvas.page_rect().left() + box.left() * reader.zoom - reader.scroll.horizontalScrollBar().value()
+    assert abs(left - 10 * reader.zoom) < 2                    # 內容離視窗左邊 10 point
+    zoom = reader.zoom
+    reader.next_page()
+    assert wait_until(lambda: reader.page in reader.fit_images)
+    QApplication.processEvents()
+    assert reader.trim and abs(reader.zoom - zoom) / zoom < 0.2
+    reader.go_to(0)                                            # 內容很窄的頁：有上限
+    assert wait_until(lambda: reader.page in reader.fit_images)
+    assert reader.zoom < reader._fit_width_zoom() * 1.8
+    reader.zoom_by(1.2)
+    assert not reader.trim                                     # 自己縮放就離開裁邊模式
+    reader.toggle_trim()
+    reader.toggle_trim()
+    assert not reader.trim
+    reader.go_to(0)
+
+
+def test_trim_blank_page(reader):
+    from PySide6.QtGui import QImage
+
+    from notex.ui import ink
+
+    img = QImage(300, 400, QImage.Format.Format_RGB32)
+    img.fill(0xFFFFFF)
+    assert ink.content_box(img, 1.0) is None
+
+
+def test_pin_reference_window(reader):
+    here = reader.page
+    reader.pin_reference()
+    assert wait_until(lambda: reader.refs)
+    ref = reader.refs[0]
+    assert ref.isVisible() and abs(ref.page.width() - ref.viewport().width()) <= 1
+    ref.resize(600, 500)
+    QApplication.processEvents()
+    img = ref.page.image
+    assert abs(ref.page.height() / ref.page.width() - img.height() / img.width()) < 0.01
+    reader.go_to(here + 3)
+    ref.goRequested.emit(ref.page_key)
+    assert reader.page == here
+    ref.close()
+    QApplication.processEvents()
+    reader.pin_reference()  # 關掉一個之後再開一個，不會碰到已刪除的物件
+    assert wait_until(lambda: any(r is not ref for r in reader.refs))
+    reader.close_book()
+    assert reader.refs == []
