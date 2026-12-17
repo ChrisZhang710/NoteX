@@ -1,4 +1,4 @@
-"""清單檢視、參考小窗、裁掉白邊、便利貼「+N」的截圖（spikes/out/b4_*.png）。用暫存書庫，不碰真的書庫。"""
+"""清單檢視、參考小窗、裁掉白邊、頁邊延伸、便利貼「+N」的截圖（spikes/out/b4_*.png）。用暫存書庫，不碰真的書庫。"""
 
 import shutil
 import sys
@@ -52,7 +52,9 @@ def main() -> None:
 
     steps = [(3500, lambda: win.shelf._toggle_list(True)), (500, open_book), (2500, lambda: r.go_to(5)),
              (1500, add_notes), (500, lambda: shot("more")), (100, r.pin_reference), (1200, lambda: shot("ref", r.refs[0])),
-             (100, r.toggle_trim), (1200, lambda: shot("trim")), (200, app.quit)]
+             (100, r.toggle_trim), (1200, lambda: shot("trim")), (200, lambda: r.go_to(7)),
+             (800, lambda: r.toggle_extension("right")), (1500, lambda: shot("extend")),
+             (100, lambda: r.next_page()), (220, lambda: shot("extend_turn")), (800, app.quit)]
 
     def run(i=0):
         if i < len(steps):

@@ -53,12 +53,12 @@
 
 ### 劃記
 - [x] MVP 鋼筆、螢光筆（Multiply 混色不蓋字）、整筆橡皮擦；鉛筆盒選工具與顏色、空白鍵或中鍵拖曳平移（M3；tests/test_annotate_ui.py、spikes/annotate_preview.py）
-- [ ] v1 觸控筆壓感與防誤觸
+- [ ] v1 觸控筆壓感與防誤觸（需要有筆的裝置才能實測，先不做；筆跡的點要從 (x, y) 擴成含壓力）
 - [x] MVP 在任一頁後插入方格紙空白頁（Ctrl+Shift+G、底部「＋方格紙」、右鍵選單；可刪除；可在上面寫字、截圖、加書籤）（M3；tests/test_grid_pages.py）
 - [x] MVP 每一筆自動存檔、復原／重做（Ctrl+Z／Ctrl+Y，最多 200 步；復原別頁的動作會跳過去）（M3；tests/test_annotations.py）
 - [x] v1 套索（L）：圈選或點選筆跡與文字方塊，移動、縮放、Delete 刪除；橡皮擦可切成局部擦除（tests/test_geometry.py、test_annotate_ui.py）
 - [x] v1 圖形工具（S）：直線、箭頭、方框、橢圓，Shift 對齊 45 度／正方形／正圓；畫筆跡時按 Shift 拉直
-- [ ] v1 頁邊延伸：頁面右側或下方加出空白計算區
+- [x] v1 頁邊延伸：頁面右側或下方加出方格紙計算區（右鍵選單；可寫、可截圖、會匯出；tests/test_extension.py）
 - [x] v1 匯出合併劃記的 PDF：筆跡、螢光筆、便利貼是標準註解，文字方塊（含公式）印成圖，含方格紙頁；書櫃或頁面右鍵（tests/test_export.py）
 
 ### 便利貼、打字與截圖

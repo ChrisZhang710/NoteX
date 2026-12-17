@@ -183,6 +183,13 @@ class Annotator(QObject):
         p.end()
         return img
 
+    def reaches_beyond(self, w: float, h: float) -> bool:
+        """這頁有沒有東西超出 w × h（收掉頁邊延伸前檢查，免得筆跡留在看不到的地方）。"""
+        strokes, notes = self.page_data(self.reader.page)
+        boxes = [QRectF(QPointF(*s.bbox()[:2]), QPointF(*s.bbox()[2:])) for s in strokes]
+        boxes += [ink.textbox_rect(n, QPointF(0, 0), 1.0) if n.kind == "image" else QRectF(n.x, n.y, 1, 1) for n in notes]
+        return any(b.right() > w + 4 or b.bottom() > h + 4 for b in boxes)
+
     # ---- 書寫（畫布座標）---------------------------------------------------
     def to_page(self, pos: QPointF, origin: QPointF, zoom: float) -> QPointF:
         return QPointF((pos.x() - origin.x()) / zoom, (pos.y() - origin.y()) / zoom)

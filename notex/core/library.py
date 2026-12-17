@@ -29,7 +29,7 @@ from pathlib import Path
 
 from ..paths import default_library_dir
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 SUPPORTED_SUFFIXES = (".pdf", ".epub")
 DEFAULT_SHELF = "我的書櫃"
 
@@ -105,6 +105,12 @@ CREATE TABLE snips(
 CREATE INDEX snips_book ON snips(book_id, created_at);
 """
 
+# v7（v1 頁邊延伸）：原書頁右側／下方多加出來的空白計算區，單位 point
+_SCHEMA_V7 = """
+ALTER TABLE pages ADD COLUMN ext_right REAL NOT NULL DEFAULT 0;
+ALTER TABLE pages ADD COLUMN ext_bottom REAL NOT NULL DEFAULT 0;
+"""
+
 # v2（M2）：書籤
 _SCHEMA_V2 = """
 CREATE TABLE bookmarks(
@@ -168,6 +174,8 @@ class PageEntry:
     kind: str                 # pdf / grid / blank
     source_page: int | None   # kind=pdf 時是原檔第幾頁（0 起算）
     ord: float
+    ext_right: float = 0.0    # 頁邊延伸（point）：原書內容不動，往右／往下加出空白
+    ext_bottom: float = 0.0
 
 
 @dataclass
@@ -247,7 +255,9 @@ class Library:
                 self._db.executescript("BEGIN;" + _SCHEMA_V5 + "PRAGMA user_version=5; COMMIT;")
             if version < 6:
                 self._db.executescript("BEGIN;" + _SCHEMA_V6 + "PRAGMA user_version=6; COMMIT;")
-            # 之後：if version < 7: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
+            if version < 7:
+                self._db.executescript("BEGIN;" + _SCHEMA_V7 + "PRAGMA user_version=7; COMMIT;")
+            # 之後：if version < 8: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
 
     # ---- 介面設定 ---------------------------------------------------------
     def setting(self, key: str, default=None):
@@ -314,9 +324,15 @@ class Library:
     def pages(self, book_id: str) -> list[PageEntry]:
         """閱讀順序的全部頁面（原書頁＋插入的方格紙頁）。"""
         with self._lock:
-            rows = self._db.execute("SELECT page_key, kind, source_page, ord FROM pages WHERE book_id=? ORDER BY ord",
-                                    (book_id,)).fetchall()
-        return [PageEntry(r[0], r[1], r[2], r[3]) for r in rows]
+            rows = self._db.execute("SELECT page_key, kind, source_page, ord, ext_right, ext_bottom FROM pages "
+                                    "WHERE book_id=? ORDER BY ord", (book_id,)).fetchall()
+        return [PageEntry(*r) for r in rows]
+
+    def extend_page(self, book_id: str, page_key: str, right: float, bottom: float) -> None:
+        """設定頁邊延伸；0 = 沒有。只用在原書頁（方格紙頁本來就整張空白）。"""
+        with self._lock:
+            self._db.execute("UPDATE pages SET ext_right=?, ext_bottom=? WHERE book_id=? AND page_key=? AND kind='pdf'",
+                             (max(0.0, right), max(0.0, bottom), book_id, page_key))
 
     def insert_page(self, book_id: str, after_key: str, kind: str = "grid") -> PageEntry:
         """在 after_key 那頁後面插入一張方格紙頁（ord 取前後兩頁的中間值，不必重排）。"""

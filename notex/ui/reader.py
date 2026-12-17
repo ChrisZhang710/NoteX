@@ -317,7 +317,7 @@ class ReaderWindow(QWidget):
         self.curl_ok = True
         self.fit_images: dict[int, tuple[QImage, float]] = {}  # 頁序 -> (圖, 渲染 scale)
         self.hires: dict | None = None
-        self.pending: dict[int, tuple] = {}  # req_id -> ("fit", 頁, scale) 或 ("hires", 頁, scale, clip)
+        self.pending: dict[int, tuple] = {}  # req_id -> ("fit", 頁, scale) 或 ("hires"／"snip", 頁, scale, clip)、("ref", 頁, scale)
         self.bookmarked: set[str] = set()
         self._wheel_acc = 0
         self.annot: Annotator | None = None
@@ -612,7 +612,37 @@ class ReaderWindow(QWidget):
         if src is None:
             return (595.0, 842.0)
         w, h = self.doc["sizes"][src]
-        return float(w), float(h)
+        right, bottom = self.extension(page)
+        return float(w) + right, float(h) + bottom
+
+    def extension(self, page: int | None = None) -> tuple[float, float]:
+        """頁邊延伸（右、下，point）。原書內容永遠在左上角，所以劃記、連結、搜尋的座標都不受影響。"""
+        i = self.page if page is None else page
+        if not 0 <= i < len(self.pages):
+            return (0.0, 0.0)
+        return self.pages[i].ext_right, self.pages[i].ext_bottom
+
+    def _render(self, info: tuple, page: int, scale: float, clip: tuple | None, priority: int) -> None:
+        """要一張頁面圖，好了進 _on_rendered。clip 可以超出原書範圍（頁邊延伸），只渲染有原書內容的部分。"""
+        if clip is not None and any(self.extension(page)):
+            w, h = self.doc["sizes"][self.pages[page].source_page]
+            clip = (clip[0], clip[1], min(clip[2], w), min(clip[3], h))
+            if clip[2] - clip[0] < 1 or clip[3] - clip[1] < 1:  # 整塊都在延伸區，沒有原書內容
+                self._use_image(info, QImage())
+                return
+        fut = self.client.render(self.doc["doc"], self.pages[page].source_page, scale, clip=clip, priority=priority)
+        self.pending[fut.req_id] = info
+
+    def _extended(self, image: QImage, page: int, scale: float, clip: tuple | None = None) -> QImage:
+        """把渲染好的原書頁補成含延伸區的大小；延伸區是方格紙。"""
+        if not any(self.extension(page)):
+            return image
+        full = ink.grid_image(self.page_size_pt(page), scale, clip)
+        if not image.isNull():
+            p = QPainter(full)
+            p.drawImage(0, 0, image)
+            p.end()
+        return full
 
     def page_title(self, page: int | None = None) -> str:
         """介面上顯示的頁名：「第 237 頁」或「方格紙（第 237 頁後）」。"""
@@ -702,7 +732,8 @@ class ReaderWindow(QWidget):
         if base is None:
             return  # 圖還沒到，_on_rendered 會再叫一次
         w, h = self.page_size_pt()
-        box = (ink.content_box(*base) if not self.is_grid() else None) or QRectF(0, 0, w, h)
+        box = (ink.content_box(*base) if not self.is_grid() and not any(self.extension()) else None) \
+            or QRectF(0, 0, w, h)
         pad = 10.0  # point
         view = self.scroll.viewport().width() if self.mode == "canvas" else self.views.width()
         width = max(box.width(), w * 0.6)  # 只有一行標題的頁不要放得超大
@@ -870,8 +901,7 @@ class ReaderWindow(QWidget):
             if self.is_grid(p):  # 方格紙頁：主行程直接畫，很快
                 self.fit_images[p] = (ink.grid_image(self.page_size_pt(p), scale), scale)
                 continue
-            fut = self.client.render(self.doc["doc"], self.pages[p].source_page, scale, priority=abs(p - self.page))
-            self.pending[fut.req_id] = ("fit", p, scale)
+            self._render(("fit", p, scale), p, scale, None, priority=abs(p - self.page))
         # 快取只留目前頁附近
         for p in sorted(self.fit_images, key=lambda q: -abs(q - self.page))[: max(0, len(self.fit_images) - FIT_CACHE)]:
             del self.fit_images[p]
@@ -906,13 +936,16 @@ class ReaderWindow(QWidget):
             if info[0] == "hires":
                 self.client.cancel([rid])
                 self.pending.pop(rid, None)
-        fut = self.client.render(self.doc["doc"], self.pages[self.page].source_page, scale, clip=clip, priority=-1)
-        self.pending[fut.req_id] = ("hires", self.page, scale, clip)
+        self._render(("hires", self.page, scale, clip), self.page, scale, clip, priority=-1)
 
     def _on_rendered(self, req_id: int, image: QImage) -> None:
         info = self.pending.pop(req_id, None)
-        if info is None or not self.doc:
-            return
+        if info is not None and self.doc:
+            self._use_image(info, image)
+
+    def _use_image(self, info: tuple, image: QImage) -> None:
+        """info：(用途, 頁, 解析度[, clip])，見 self.pending。"""
+        image = self._extended(image, info[1], info[2], info[3] if len(info) > 3 else None)
         if info[0] == "fit":
             _, page, scale = info
             self.fit_images[page] = (image, scale)
@@ -1080,8 +1113,7 @@ class ReaderWindow(QWidget):
         if self.is_grid():
             self._open_reference(self.page, ink.grid_image(self.page_size_pt(), RENDER_SCALE))
             return
-        fut = self.client.render(self.doc["doc"], self.pages[self.page].source_page, RENDER_SCALE, priority=-1)
-        self.pending[fut.req_id] = ("ref", self.page)
+        self._render(("ref", self.page, RENDER_SCALE), self.page, RENDER_SCALE, None, priority=-1)
 
     def _open_reference(self, page: int, image: QImage) -> None:
         w, h = self.page_size_pt(page)
@@ -1398,6 +1430,25 @@ class ReaderWindow(QWidget):
         self.go_to(min(target, self.page_count() - 1))
         show_toast(self, "已刪除方格紙頁", 1500)
 
+    def toggle_extension(self, side: str) -> None:
+        """side："right" 或 "bottom"。在原書頁旁加出空白計算區，再按一次收掉。"""
+        if not self.doc or self.is_grid() or self.curl.isAnimating():
+            return
+        w, h = self.doc["sizes"][self.pages[self.page].source_page]
+        right, bottom = self.extension()
+        if side == "right":
+            right = 0.0 if right else w * 0.6
+        else:
+            bottom = 0.0 if bottom else h * 0.5
+        if self.annot is not None and self.annot.reaches_beyond(w + right, h + bottom):
+            show_toast(self, "計算區裡還有筆跡或文字，先移走或刪除才能收掉", 3000)
+            return
+        self.library.extend_page(self.book.id, self.page_key(), right, bottom)
+        self._pages_changed()
+        self.zoom_fit_page()
+        self._request_around()
+        self._relayout_cards()
+
     def _pages_changed(self) -> None:
         """頁面增刪後：頁序全部重排，依頁序的快取一律作廢。"""
         self.client.cancel([rid for rid, info in self.pending.items() if info[0] in ("fit", "hires")])
@@ -1424,6 +1475,12 @@ class ReaderWindow(QWidget):
         menu.addAction("在這頁後插入方格紙", self.insert_grid_page)
         if self.is_grid():
             menu.addAction("刪除這張方格紙", self.delete_grid_page)
+        else:
+            for side, name, on in zip(("right", "bottom"), ("右側加出計算區", "下方加出計算區"), self.extension(), strict=True):
+                a = menu.addAction(name)
+                a.setCheckable(True)
+                a.setChecked(bool(on))
+                a.triggered.connect(lambda _=False, s=side: self.toggle_extension(s))
         menu.addSeparator()
         menu.addAction("移除書籤" if self.is_bookmarked() else "加入書籤", self.toggle_bookmark)
         menu.addAction("截圖（Ctrl+Shift+S）", self.start_snip)
@@ -1554,8 +1611,7 @@ class ReaderWindow(QWidget):
         if self.is_grid():
             self._finish_snip(("snip", self.page, scale, clip), ink.grid_image(self.page_size_pt(), scale, clip))
             return
-        fut = self.client.render(self.doc["doc"], self.pages[self.page].source_page, scale, clip=clip, priority=-2)
-        self.pending[fut.req_id] = ("snip", self.page, scale, clip)
+        self._render(("snip", self.page, scale, clip), self.page, scale, clip, priority=-2)
 
     def _finish_snip(self, info: tuple, image: QImage) -> None:
         _, page, scale, clip = info

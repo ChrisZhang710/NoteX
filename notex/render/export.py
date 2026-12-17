@@ -4,7 +4,7 @@
 
 輸入 job（全部是可以 pickle 的基本型別；座標是 PDF point，頁面左上為原點）：
     {"src": 原檔路徑, "dest": 輸出路徑, "pages": [page, …]}   pages 是閱讀順序
-    page = {"source": 原檔第幾頁 或 None（方格紙）, "size": (寬, 高), "label": 印刷頁碼或 "",
+    page = {"source": 原檔第幾頁 或 None（方格紙）, "size": (寬, 高), "label": 印刷頁碼或 "", "extend": (右, 下) 頁邊延伸,
             "strokes": [{"tool", "color", "width", "points"}], "notes": [{"x", "y", "body", "color"}],
             "images": [{"rect": (x0,y0,x1,y1), "png": bytes}]}          images = 排好版的文字方塊
     {"grid": {"step", "paper", "minor", "major"}}                        方格紙的樣式（和畫面上一致）
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import traceback
+from contextlib import contextmanager
 
 
 def _rgb(color: str) -> tuple[float, float, float]:
@@ -37,6 +38,60 @@ def _draw_grid(page, grid: dict) -> None:
         shape.commit()
 
 
+@contextmanager
+def _upright(page):
+    """畫進頁面內容時暫時轉正，給出「看到的座標 → 頁面座標」的矩陣。
+
+    PyMuPDF 的 insert_image 與 draw_* 在「旋轉過、而且裁切過」的頁面會落在錯的位置；轉正時才正確。註解沒有這個問題。
+    """
+    back, rotation = page.derotation_matrix, page.rotation
+    page.set_rotation(0)
+    try:
+        yield back
+    finally:
+        page.set_rotation(rotation)
+
+
+def _extend(doc, page, right: float, bottom: float, grid: dict):
+    """把頁面往「看到的」右側、下方加大，空出來的地方畫方格紙。回傳重新載入的頁面。"""
+    import pymupdf
+
+    w, h = page.rect.width, page.rect.height
+    media, crop = page.mediabox, page.cropbox
+    # PyMuPDF 的 cropbox 是由上往下量，換回 PDF 原本由下往上的座標
+    x0, x1, y0, y1 = crop.x0, crop.x1, media.y1 - crop.y1, media.y1 - crop.y0
+    # 頁面有旋轉時，看到的右邊其實是另一邊
+    if page.rotation == 0:
+        x1, y0 = x1 + right, y0 - bottom
+    elif page.rotation == 90:
+        y1, x1 = y1 + right, x1 + bottom
+    elif page.rotation == 180:
+        x0, y1 = x0 - right, y1 + bottom
+    else:
+        y0, x0 = y0 - right, x0 - bottom
+    page.set_mediabox(pymupdf.Rect(x0, y0, x1, y1))
+    page = doc.reload_page(page)
+    full_w, full_h = page.rect.width, page.rect.height
+    areas = [a for a in (pymupdf.Rect(w, 0, full_w, full_h), pymupdf.Rect(0, h, w, full_h)) if a.width > 0 and a.height > 0]
+    with _upright(page) as back:
+        for a in areas:
+            page.draw_rect(a * back, color=None, fill=_rgb(grid["paper"]))
+        for major, color, width in ((False, grid["minor"], 0.25), (True, grid["major"], 0.5)):
+            shape = page.new_shape()
+            for a in areas:
+                for i in range(int(max(full_w, full_h) / grid["step"]) + 1):
+                    t = i * grid["step"]
+                    if (i % 5 == 0) != major:
+                        continue
+                    if a.x0 <= t <= a.x1:
+                        shape.draw_line(pymupdf.Point(t, a.y0) * back, pymupdf.Point(t, a.y1) * back)
+                    if a.y0 <= t <= a.y1:
+                        shape.draw_line(pymupdf.Point(a.x0, t) * back, pymupdf.Point(a.x1, t) * back)
+            shape.finish(color=_rgb(color), width=width)
+            shape.commit()
+    return page
+
+
 def _annotate(page, data: dict) -> None:
     import pymupdf
 
@@ -52,9 +107,10 @@ def _annotate(page, data: dict) -> None:
             annot.update(blend_mode="Multiply")
         else:
             annot.update()
-    for im in data["images"]:
-        page.insert_image(pymupdf.Rect(im["rect"]) * back, stream=im["png"], rotate=page.rotation,
-                          keep_proportion=False)
+    rotation = page.rotation
+    with _upright(page) as back:
+        for im in data["images"]:
+            page.insert_image(pymupdf.Rect(im["rect"]) * back, stream=im["png"], rotate=rotation, keep_proportion=False)
     for n in data["notes"]:
         annot = page.add_text_annot(pymupdf.Point(n["x"], n["y"]) * back, n["body"], icon="Note")
         annot.set_colors(stroke=_rgb(n["color"]))
@@ -79,6 +135,8 @@ def export_pdf(job: dict, progress=lambda done, total: None) -> None:
             _draw_grid(page, job["grid"])
         else:
             page = doc[i]  # 前面的方格紙都插好了，所以原書頁剛好在第 i 頁
+            if any(data["extend"]):
+                page = _extend(doc, page, *data["extend"], job["grid"])
         if data["strokes"] or data["notes"] or data["images"]:
             _annotate(page, data)
         if i % 20 == 0:

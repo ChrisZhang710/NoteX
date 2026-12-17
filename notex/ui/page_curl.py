@@ -138,6 +138,22 @@ def default_surface_format(vsync: bool = True) -> QSurfaceFormat:
     return fmt
 
 
+def same_shape(a: QImage, b: QImage) -> bool:
+    """長寬比差不到 1%（渲染取整數的誤差以內）。"""
+    return abs(a.width() * b.height() - b.width() * a.height()) < 0.01 * a.width() * b.height()
+
+
+def fit_into(img: QImage, aspect: float) -> QImage:
+    """把圖放進指定長寬比的底（桌面色），置中、不變形。"""
+    w, h = img.width(), img.height()
+    out = QImage(max(w, round(h * aspect)), max(h, round(w / aspect)), QImage.Format.Format_RGB32)
+    out.fill(QColor("#33363B"))
+    p = QPainter(out)
+    p.drawImage((out.width() - w) // 2, (out.height() - h) // 2, img)
+    p.end()
+    return out
+
+
 class PageCurlWidget(QOpenGLWidget):
     turnFinished = Signal(int)  # +1 往後翻完、-1 往前翻完
     turnCancelled = Signal()
@@ -329,8 +345,12 @@ class PageCurlWidget(QOpenGLWidget):
             self._tex_cache = {}
             self._drop_cached = False
         self._tex_front = self._texture_for(self._front, self._front_key)
-        self._tex_under = self._texture_for(self._under, self._under_key)
-        keep = {self._front_key, self._under_key}
+        under, under_key = self._under, self._under_key
+        if under is not None and self._front is not None and not same_shape(under, self._front):
+            under = fit_into(under, self._page_aspect())  # 底下那頁畫在目前頁的框裡，比例不同會被拉變形
+            under_key = None if under_key is None else (under_key, "fit", round(self._page_aspect(), 3))
+        self._tex_under = self._texture_for(under, under_key)
+        keep = {self._front_key, under_key}
         while len(self._tex_cache) > self.TEX_CACHE:
             old = next((k for k in self._tex_cache if k not in keep), None)
             if old is None:

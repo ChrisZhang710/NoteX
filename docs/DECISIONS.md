@@ -118,3 +118,10 @@
 ## D21 2026-12-18 貼到書頁的圖表是 kind="image" 的 Note
 - body 是 base64 PNG。`Note.on_page` 表示直接畫在頁面上的東西（文字方塊、圖片）；列清單、搜尋要用 `notes(images=False)`，不然會把大圖全讀進來。
 - 便利貼太多時的「+N」也是 Note（kind="more"），但只在 ink.sticky_tabs 裡臨時產生，不會存檔。
+
+## D22 2026-12-18 頁邊延伸只往右、往下
+- 原書內容永遠在左上角，所以劃記、連結、搜尋的座標都不用換算；page_size_pt() 回傳含延伸的大小，渲染好的圖由 ReaderWindow._extended 補方格紙底。
+- 所有頁面渲染都走 ReaderWindow._render（會把 clip 限制在原書範圍內），不要再直接呼叫 client.render。
+- 陷阱：PyMuPDF 的 insert_image、draw_* 在「旋轉過且裁切過」（或原點不是 0）的頁面會畫在錯的位置；註解不會。
+  寫進頁面內容前要暫時 set_rotation(0)，見 render/export.py 的 _upright。
+- 捲頁時目前頁與下一頁長寬比不同，下一頁會置中補底色（page_curl.fit_into），不再被拉變形。

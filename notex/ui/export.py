@@ -53,6 +53,7 @@ def build_job(library: Library, book: Book, info: dict, dest: Path) -> dict:
         label = nums.label(last) if nums.real else ""
         pages.append({
             "source": e.source_page if e.kind == "pdf" else None,
+            "extend": (e.ext_right, e.ext_bottom),
             "size": tuple(info["sizes"][last]),  # 方格紙的大小跟著前一頁，和閱讀器一致
             "label": label if e.kind == "pdf" or not label else f"{label}+",
             "strokes": [{"tool": s.tool, "color": s.color, "width": s.width, "points": s.points}
