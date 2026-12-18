@@ -113,7 +113,7 @@ def test_pad_draw_undo_erase():
 def test_panel_flow(lib, monkeypatch):
     calls = []
 
-    def fake_ocr(png, handwritten=True, cancelled=None):
+    def fake_ocr(png, handwritten=True, cancelled=None, memory=None):
         calls.append(png)
         return ["x^{2}-5x+6=0", "x^{2}-5x+b=0"]
 
@@ -220,7 +220,7 @@ def test_pad_image_is_recognized():
 
 
 def test_stop_and_user_edit_guard(lib, monkeypatch):
-    monkeypatch.setattr(formula_ocr, "recognize_png", lambda png, handwritten=True, cancelled=None: ["c+2=", "5+2="])
+    monkeypatch.setattr(formula_ocr, "recognize_png", lambda png, handwritten=True, cancelled=None, memory=None: ["c+2=", "5+2="])
     kernel = FakeKernel(hold=True)
     panel = HandwritingPanel(lib, kernel)
     panel.set_book("b1")
@@ -292,3 +292,55 @@ def test_reader_panel(monkeypatch, tmp_path):
         QApplication.processEvents()
         client.shutdown()
         library.close()
+
+
+def test_panel_learns_corrections(lib, monkeypatch):
+    """改了辨識結果再算：記進書庫的 ocr_memory（模型原本的第一名 → 使用者用的、筆跡），之後同樣的錯會自動改。"""
+    import hashlib
+
+    from notex.mathx import ocr_memory
+
+    def fake_ocr(png, handwritten=True, cancelled=None, memory=None):
+        formula_ocr._last = (hashlib.sha1(png).hexdigest(), None, r"2\bar{5}")
+        cands = [r"2\bar{5}", "2^{5}"]
+        return memory.rerank(cands, None) if memory is not None else cands
+
+    monkeypatch.setattr(formula_ocr, "recognize_png", fake_ocr)
+    monkeypatch.setattr(ocr_memory, "_last_learned", None)
+    ocr_memory.for_library(lib).clear()
+    panel = HandwritingPanel(lib, FakeKernel(), lambda key: key, lambda: "P1")
+    panel.resize(400, 700)
+    panel.show()
+    panel.set_book("b1")
+    for i in range(2):
+        draw(panel.pad, [(20, 40 + i), (80, 90), (140, 40)])
+        panel.btn_recognize.click()
+        assert wait_until(lambda: panel.edit.text() == r"2\bar{5}")
+        panel.edit.setText("25")                       # 使用者改掉
+        panel.btn_eval.click()
+    rows = lib._db.execute("SELECT top, tex, ink FROM ocr_memory").fetchall()
+    assert len(rows) == 2 and rows[0][:2] == (r"2\bar{5}", "25") and rows[0][2].startswith("[[")
+    draw(panel.pad, [(20, 60), (80, 90), (140, 40)])
+    panel.btn_recognize.click()
+    assert wait_until(lambda: panel.edit.text() == "25")   # 改過兩次：之後自動改好
+    panel.close()
+    ocr_memory.for_library(lib).clear()
+
+
+def test_learn_menu(lib):
+    """「學習」選單列出學會的改法、開關會存進設定。"""
+    from notex.mathx import ocr_memory
+
+    mem = ocr_memory.for_library(lib)
+    mem.clear()
+    for _ in range(2):
+        mem.remember(None, r"\times=1", "x=1")
+    panel = HandwritingPanel(lib, FakeKernel(), lambda key: key, lambda: "P1")
+    panel._fill_learn_menu()
+    texts = [a.text() for a in panel.learn_menu.actions()]
+    assert any("學會自動改 1 種" in t for t in texts) and any("\\times  →  x" in t for t in texts)
+    toggle = panel.learn_menu.actions()[0]
+    toggle.setChecked(False)
+    assert lib.setting("ocr_learn") is False
+    panel.close()
+    mem.clear()

@@ -84,12 +84,15 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ai/providers.py` | ✅ | 內建 AI 服務層：AiConfig（存在書庫設定 "ai"，不含金鑰）、keyring 金鑰、stream_chat（Claude／Gemini／Ollama 統一介面）、錯誤翻成中文 AiError |
 | `notex/ui/ai_settings.py` | ✅ | AI 設定對話框：選服務、貼金鑰、列出模型、測試連線（測試時金鑰不存檔） |
 | `notex/ui/ai_panel.py` | ✅ | AiPanel：右側問答面板（泡泡、串流、附圖、回答貼到書頁／存成便利貼）；對話只在記憶體 |
-| `notex/mathx/formula_ocr.py` | ✅ | 離線公式辨識：Pix2Text-MFR ONNX（encoder＋decoder）、beam search、自寫 byte-level BPE 解碼、候選重排 |
+| `notex/mathx/formula_ocr.py` | ✅ | 離線公式辨識：Pix2Text-MFR ONNX（encoder＋decoder）、beam search、自寫 byte-level BPE 解碼、候選重排與常見認錯改寫（REWRITES） |
+| `notex/mathx/ocr_memory.py` | ✅ | 辨識記住使用者的修正（D36）：同一種錯改兩次以上就自動改、同一份筆跡再認一次用上次的答案；存書庫 `ocr_memory` 表 |
 | `notex/mathx/hw_compute.py` | ✅ | 在計算核心裡執行：LaTeX 正規化 → parse_latex → 求值或解方程，輸出 JSON（MARKER 開頭）給主程式 |
 | `notex/mathx/logic.py` | ✅ | 命題真假：自己切 ∀∃、連接詞、關係符號，運算式交給 parse_latex；化簡 → solveset → 代值抽樣，回傳 T／F（確定或「大概」）與反例 |
 | `notex/ui/hw_panel.py` | ✅ | HandwritingPanel：右側手寫計算板（方格紙 WritingPad、按「辨識」或＝／解才辨識、結果卡片、取消偵測）；紀錄依書存在設定 `hw_history:<book_id>` |
 | `notex/ui/formula_dialog.py` | ✅ | 辨識確認小窗：候選、可改 LaTeX、即時預覽、＝／解（借用 KernelWorker，cell id 以 "hw:" 開頭）、用 AI 再認一次 |
-| `models/pix2text-mfr/` | 不進 git | 公式辨識模型（113 MB），`tools/fetch_models.py` 依固定版本下載並驗 SHA-256；打包時收進 `_internal\models` |
+| `models/<名稱>/` | 不進 git | 公式辨識模型（約 120 MB），用 formula_ocr.MODEL_NAMES 第一個有的：`notex-mfr`（自己微調，`training\`）→ `pix2text-mfr-1.5`（`tools/fetch_models.py` 依固定版本下載並驗 SHA-256）→ `pix2text-mfr`；打包只收第一個有的 |
+| `training/` | 只在開發機 | 微調公式辨識模型（另一個環境 .venv-train，PyTorch 顯示卡版）：ONNX→PyTorch、MathWriting 整理、訓練、匯出 ONNX；見 training/README.md |
+| `tools/ocr_eval.py` | 開發工具 | 公式辨識評分：模擬手寫的易錯符號、MathWriting test、印刷公式，比較模型 |
 
 ## 資料
 
@@ -121,6 +124,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | cells | id、book_id、page_key、ord、kind（python / latex）、source、output（json）、status | **已實作（schema v4）**。計算紙 |
 | snips | id、book_id、page_key、title、done、created_at | **已實作（schema v6）**。錯題本；圖檔在書的資料夾 snips/<id>.png |
 | settings | key、value（JSON） | **已實作（schema v5）**。介面設定：math_open、math_width、math_paper |
+| ocr_memory | created_at、vector（float16 特徵）、top（模型原本第一名）、tex（使用者最後用的）、png、ink（筆跡 JSON） | **已實作（schema v9，D36）**。辨識修正的記憶，最多 1000 筆；設定 ocr_learn=false 時不記 |
 
 ## 座標慣例
 - 劃記、便利貼、截圖範圍一律存 **PDF 頁面座標**（單位 point = 1/72 英吋，原點左上，y 向下；PyMuPDF 的慣例），跟縮放無關。

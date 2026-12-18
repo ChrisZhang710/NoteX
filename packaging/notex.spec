@@ -25,10 +25,14 @@ d, b, h = collect_all("onnxruntime")
 datas += d
 binaries += b
 hiddenimports += h
-MODEL = ROOT / "models" / "pix2text-mfr"
-if not (MODEL / "encoder_model.onnx").exists():
-    raise SystemExit("找不到 models\\pix2text-mfr：先執行 .venv\\Scripts\\python tools\\fetch_models.py")
-datas += [(str(f), "models/pix2text-mfr") for f in MODEL.iterdir() if f.is_file()]
+# 只打包一個：和 formula_ocr.MODEL_NAMES 同順序，第一個有的（自己微調的 notex-mfr 優先，見 D36）
+MODEL = next((ROOT / "models" / n for n in ("notex-mfr", "pix2text-mfr-1.5", "pix2text-mfr")
+              if (ROOT / "models" / n / "encoder_model.onnx").exists()), None)
+if MODEL is None:
+    raise SystemExit("找不到公式辨識模型：先執行 .venv\\Scripts\\python tools\\fetch_models.py")
+print(f"打包公式辨識模型：{MODEL.name}")
+datas += [(str(f), f"models/{MODEL.name}") for f in MODEL.iterdir()
+          if f.is_file() and f.name in ("config.json", "tokenizer.json", "encoder_model.onnx", "decoder_model.onnx")]
 # 介面素材（照片材質、圖示）：開發時在 notex\resources\，打包後在 _MEIPASS 底下同名資料夾（paths.resource_dir）
 RES = ROOT / "notex" / "resources"
 datas += [(str(f), str(f.parent.relative_to(RES))) for f in RES.rglob("*") if f.is_file() and f.suffix != ".md"]

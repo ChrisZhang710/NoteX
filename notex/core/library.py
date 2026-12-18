@@ -29,7 +29,7 @@ from pathlib import Path
 
 from ..paths import default_library_dir
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 SUPPORTED_SUFFIXES = (".pdf", ".epub")
 DEFAULT_SHELF = "我的書櫃"
 
@@ -111,9 +111,22 @@ ALTER TABLE pages ADD COLUMN ext_right REAL NOT NULL DEFAULT 0;
 ALTER TABLE pages ADD COLUMN ext_bottom REAL NOT NULL DEFAULT 0;
 """
 
-# v2（M2）：書籤
+# v8：便利貼手寫
 _SCHEMA_V8 = """
 ALTER TABLE notes ADD COLUMN ink TEXT NOT NULL DEFAULT '';
+"""
+
+# v9：手寫辨識的修正記憶（mathx/ocr_memory.py）。整個書庫共用，不屬於某本書
+_SCHEMA_V9 = """
+CREATE TABLE ocr_memory(
+    created_at REAL NOT NULL,
+    vector     BLOB,                        -- 模型對這張圖的特徵（float16 × 384），沒有就 NULL
+    top        TEXT NOT NULL DEFAULT '',    -- 模型原本的第一名
+    tex        TEXT NOT NULL,               -- 使用者最後用的
+    png        BLOB,                        -- 辨識的圖（之後拿使用者自己的字微調用）
+    ink        TEXT NOT NULL DEFAULT ''     -- 筆跡 JSON（有的話）
+);
+CREATE INDEX ocr_memory_time ON ocr_memory(created_at);
 """
 
 _SCHEMA_V2 = """
@@ -263,7 +276,9 @@ class Library:
                 self._db.executescript("BEGIN;" + _SCHEMA_V7 + "PRAGMA user_version=7; COMMIT;")
             if version < 8:  # 便利貼手寫（notes.ink：JSON 筆跡）
                 self._db.executescript("BEGIN;" + _SCHEMA_V8 + "PRAGMA user_version=8; COMMIT;")
-            # 之後：if version < 9: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
+            if version < 9:  # 手寫辨識的修正記憶
+                self._db.executescript("BEGIN;" + _SCHEMA_V9 + "PRAGMA user_version=9; COMMIT;")
+            # 之後：if version < 10: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
 
     # ---- 介面設定 ---------------------------------------------------------
     def setting(self, key: str, default=None):

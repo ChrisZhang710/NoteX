@@ -30,12 +30,12 @@ import uuid
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
 from ..core.annotations import Stroke
 from ..core.library import Library
-from ..mathx import formula_ocr, hw_compute
+from ..mathx import formula_ocr, hw_compute, ocr_memory
 from . import ink, skin
 from . import style as themed  # _button 的參數也叫 style
 from .ai_panel import image_png
@@ -373,6 +373,7 @@ class HandwritingPanel(QWidget):
     def __init__(self, library: Library, kernel, page_label=None, current_page=None, parent: QWidget | None = None):
         super().__init__(parent)
         self.library, self.kernel = library, kernel
+        self._ocr_png = b""         # 最近送去辨識的圖（送出計算時拿來學）
         self.page_label = page_label or (lambda key: key)
         self.current_page = current_page or (lambda: "")
         self.book_id: str | None = None
@@ -513,11 +514,16 @@ class HandwritingPanel(QWidget):
         hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         btn_clear_all = _button("清空紀錄", "刪除這本書的全部手寫計算紀錄", _Header.STYLE, self.clear_history)
         btn_close = _button("✕", "收起手寫計算（Ctrl+K）", _Header.STYLE, self.closeRequested.emit)
+        self.btn_learn = _button("學習", "辨識會記住你的修正，越用越準（只存在這台電腦）", _Header.STYLE, lambda: None)
+        self.learn_menu = QMenu(self.btn_learn)
+        self.learn_menu.aboutToShow.connect(self._fill_learn_menu)
+        self.btn_learn.setMenu(self.learn_menu)
         row = QHBoxLayout(head)
         row.setContentsMargins(12, 7, 8, 11)
         row.setSpacing(8)
         row.addWidget(title)
         row.addWidget(hint, 1)
+        row.addWidget(self.btn_learn)
         row.addWidget(btn_clear_all)
         row.addWidget(btn_close)
         return head
@@ -570,7 +576,9 @@ class HandwritingPanel(QWidget):
         version = self.pad.version
         self._task_version = version
         self.status.setText("辨識中…")
-        self._task = run_in_background(formula_ocr.recognize_png, image_png(image), True)
+        self._ocr_png = image_png(image)
+        self._task = run_in_background(formula_ocr.recognize_png, self._ocr_png, True,
+                                       memory=ocr_memory.for_library(self.library))
         self._task.finished.connect(lambda cands, v=version: self._got_candidates(cands, v))
         self._task.failed.connect(lambda msg, v=version: self._ocr_failed(msg, v))
 
@@ -640,6 +648,8 @@ class HandwritingPanel(QWidget):
         tex = self.edit.text().strip()
         if not tex or self._closed:
             return
+        if self._ocr_png and self._shown_version == self.pad.version:   # 記住這次用了什麼（D36）
+            ocr_memory.learn(self.library, self._ocr_png, tex, self.pad.strokes)
         entry = {"id": uuid.uuid4().hex[:10], "tex": tex, "mode": mode, "cands": list(self._cands),
                  "page": self.current_page(), "t": time.time(), "result": None,
                  "strokes": [list(s) for s in self.pad.strokes]}
@@ -743,6 +753,32 @@ class HandwritingPanel(QWidget):
         _drop(self.cards.pop(entry["id"], None))
         self.empty.setVisible(not self.entries)
         self._save_timer.start()
+
+    def _fill_learn_menu(self) -> None:
+        """「學習」選單：開關、目前會自動改的認錯、清除（D36）。"""
+        menu, mem = self.learn_menu, ocr_memory.for_library(self.library)
+        menu.clear()
+        on = self.library.setting("ocr_learn", True) is not False
+        toggle = menu.addAction("記住我的修正（只存在這台電腦）")
+        toggle.setCheckable(True)
+        toggle.setChecked(on)
+        toggle.toggled.connect(lambda v: self.library.set_setting("ocr_learn", bool(v)))
+        menu.addSeparator()
+        rules = mem.rules()
+        head = menu.addAction(f"已經學會自動改 {len(rules)} 種認錯" if rules else "還沒有學會的認錯（同一種錯改兩次就會記住）")
+        head.setEnabled(False)
+        for wrong, right, n in rules[:8]:
+            a = menu.addAction(f"    {wrong.replace(' ', '')}  →  {right.replace(' ', '') or '（刪掉）'}　（改過 {n} 次）")
+            a.setEnabled(False)
+        menu.addSeparator()
+        clear = menu.addAction("清除記住的修正…")
+        clear.setEnabled(mem.size() > 0)
+        clear.triggered.connect(self._clear_learned)
+
+    def _clear_learned(self) -> None:
+        ans = QMessageBox.question(self, "清除記住的修正", "刪除辨識記住的所有修正？之後要重新學。（無法復原）")
+        if ans == QMessageBox.StandardButton.Yes:
+            ocr_memory.for_library(self.library).clear()
 
     def clear_history(self) -> None:
         if not self.entries:

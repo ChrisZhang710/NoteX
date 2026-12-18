@@ -2,8 +2,9 @@
 
     .venv\\Scripts\\python tools\\fetch_models.py
 
-目前只有手寫／印刷公式辨識模型 Pix2Text-MFR（MIT 授權，約 113 MB），
+目前只有手寫／印刷公式辨識模型 Pix2Text-MFR 1.5（MIT 授權，約 120 MB），
 固定在某個 commit 並檢查 SHA-256，換版本時要同時改 REVISION 與 FILES。
+自己微調的 models\notex-mfr 不在網路上，要照 training\README.md 自己訓練（有它的話 NoteX 會優先用它）。
 """
 
 from __future__ import annotations
@@ -14,13 +15,13 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO = "breezedeus/pix2text-mfr"
-REVISION = "bea257edb2653f2ae413b084f2ac0e8299d08df0"
+REPO = "breezedeus/pix2text-mfr-1.5"
+REVISION = "1cef9f0bdcd6a4c63df7de1311fb0894593340cc"
 FILES = {
-    "config.json": "9f3812441d397c871b9b2a74e8d956b939aec5f4f45745bba9214e968d56449d",
-    "tokenizer.json": "3e2ab757277d22639bec28c9d7972e352d3d1dba223051fa674002dc5ab64df3",
-    "decoder_model.onnx": "fd0f92d7a012f3dae41e1ac79421aea0ea888b5a66cb3f9a004e424f82f3daed",
-    "encoder_model.onnx": "bd8d5c322792e9ec45793af5569e9748f82a3d728a9e00213dbfc56c1486f37d",
+    "config.json": "fe4076f08f6ca75940f6af9268d51928b834979a69bc2145dacee62633a5d53d",
+    "tokenizer.json": "4ffbeb2143e6a38324bb6111b7a8109530d38a076a8439aa5777535f0a32758a",
+    "decoder_model.onnx": "917deb98e91a0453c5f234f58a0f32f9fb037de8527c7eb4ed394daf9e692f2a",
+    "encoder_model.onnx": "080a3f660f08bc9ebcacdd96e34be6b6400f8c7e62d7cd0dd8251badc37f610b",
 }
 
 
@@ -33,7 +34,7 @@ def sha256(path: Path) -> str:
 
 
 def main() -> int:
-    dest = ROOT / "models" / "pix2text-mfr"
+    dest = ROOT / "models" / "pix2text-mfr-1.5"
     dest.mkdir(parents=True, exist_ok=True)
     for name, digest in FILES.items():
         path = dest / name

@@ -40,6 +40,8 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 .venv\Scripts\python spikes\links_preview.py         # 書內連結的截圖
 .venv\Scripts\python spikes\ai_preview.py            # AI 面板（假回答）與手寫辨識→計算→貼回的截圖（真模型、真核心）
 .venv\Scripts\python tools\fetch_models.py           # 下載公式辨識模型到 models\（不進 git；打包前一定要有）
+.venv\Scripts\python tools\ocr_eval.py pix2text-mfr-1.5 notex-mfr --synth 8 --printed   # 公式辨識評分（比較模型）
+.venv-train\Scripts\python training\train.py        # 微調公式辨識模型（另一個環境，步驟見 training\README.md）
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" packaging\notex.iss   # 安裝檔 → dist\NoteX-Setup-0.1.0.exe（先打包 EXE）
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。
@@ -52,7 +54,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 374 項（373 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 383 項（382 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -105,11 +107,18 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
   陷阱：劃記以外會改變這張圖的東西要加進 _layer_image 的 content；會改變筆跡外觀的欄位要加進 Annotator.ink_boxes 的簽章。
   測試失敗時設 `NOTEX_LAYER_DEBUG=1` 會把兩張圖存到 spikes\out\layer_debug_*.png。
 
+- **手寫辨識加強（2026-12-19，D36）**：用 MathWriting 微調的模型 models\notex-mfr（training\，另一個環境 .venv-train）、
+  常見認錯改寫（formula_ocr.REWRITES）、記住使用者的修正（mathx/ocr_memory.py，schema v9，手寫計算板「學習」選單）。
+  評分：`tools\ocr_eval.py pix2text-mfr-1.5 notex-mfr --synth 8 --printed --mw 150`。MathWriting 真人手寫第一名就對 86/150
+  （原本的 1.0 是 22、1.5 是 29），模擬的 5、⊂、{3} 都對，印刷 19/20 沒變差；剩下 x 常被認成大寫 X（數字見 D36）。
+  models\notex-mfr 只在這台開發機（不進 git、不在網路上）；別台要照 training\README.md 重新訓練，沒有的話會用 fetch_models 下載的 1.5。
+
 ## 下一步
 1. 請使用者拿真實的（最好是掃描版）教科書用一陣子，依回饋修。目前所有測試都用產生的假教科書。
 2. 請使用者設定一家 AI 的金鑰（或裝 Ollama）實際問一次，確認錯誤訊息與串流在真服務上正常。
 3. 手寫計算板的紀錄不能互相引用（例如先寫 a=3 再算 a²）；使用者需要的話可以讓「解」出來的值變成之後題目的已知數。
-4. 手寫辨識準確度：用使用者真的寫的字多收集幾個例子，調 formula_ocr.rank 的重排規則；可以試 34 MB 的量化版模型能不能取代 113 MB 版。
+4. 手寫辨識：使用者用一陣子之後，用 `training\prepare.py --user <書庫資料夾>` 把書庫裡記下的修正（ocr_memory 表）加進訓練資料再微調一次；
+   也可以試把模型量化（int8）縮小安裝檔。
 5. 打包體積 624 MB（模型 113、onnxruntime 49、PyMuPDF 94）：PyMuPDF 附的版面分析模型、onnxruntime 的 training／tools 可以再排除。
 6. 觸控筆壓感與防誤觸（v1 最後一項）要有筆的裝置。
 
@@ -132,7 +141,8 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - 捲頁：翻到後段紙張會疊到書脊左邊（像攤開的雙頁）並略超出頁面下緣；單頁模式時考慮淡出，或做雙頁模式。
 - 渲染量測用的是簡單的假教科書；請使用者提供一本真實（最好是掃描版）教科書再量一次（放到 samples\，不進 git）。
 - 核心啟動時 ipykernel 會印「Kernel is running over TCP without encryption」警告：只聽 127.0.0.1 且有 HMAC，可忽略。
-- 手寫辨識對沒有勾的「1」常認成「|」、5 少一橫常認成 ς 或 c；確認小窗的候選可以補救，但重排規則還很粗。
+- 手寫辨識（D36 之後）：直線畫的 x 常被認成大寫 X、大寫中間的 ⊂ 有時還是 C（⊂ 會在前三名候選裡）。
+  models\notex-mfr 用了 MathWriting（CC BY-NC-SA，非商業），要商用時刪掉它改用 pix2text-mfr-1.5。
 - AI 面板的回答不支援 Markdown 表格與程式碼上色（原樣顯示）；一次只能問一題，要等回答完或按「停止」。
 - hw_compute 用 sympy 的 parse_latex：矩陣（\begin{bmatrix}）解析不了，會顯示「看不懂這個式子」請使用者改用計算紙。
   等號只認大括號外的（\sum_{k=1} 裡的不算），見 hw_compute._top_level_eq。

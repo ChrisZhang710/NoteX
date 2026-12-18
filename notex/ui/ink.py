@@ -111,7 +111,8 @@ def stroke_path(points, origin: QPointF, zoom: float) -> QPainterPath:
     if not pts:
         return path
     path.moveTo(pts[0])
-    if len(pts) == 1:
+    if len(pts) == 1 or all(abs(q.x() - pts[0].x()) + abs(q.y() - pts[0].y()) < 1e-3 for q in pts):
+        # 點一下（或觸控筆在同一點送了好幾次）：長度 0 的線 Qt 不畫，拉一點點才會畫出圓點（i、j 的點、\cdot）
         path.lineTo(pts[0] + QPointF(0.01, 0))
         return path
     if len(pts) == 2:

@@ -278,7 +278,7 @@ class FakeKernel(QObject):
 def test_formula_dialog_flow(lib, monkeypatch):
     from notex.ui.formula_dialog import FormulaDialog
 
-    monkeypatch.setattr(formula_ocr, "recognize_png", lambda png, handwritten=True, cancelled=None: ["c+2=", "5+2="])
+    monkeypatch.setattr(formula_ocr, "recognize_png", lambda png, handwritten=True, cancelled=None, memory=None: ["c+2=", "5+2="])
     placed = []
     img = QImage(60, 30, QImage.Format.Format_RGB32)
     img.fill(QColor("white"))

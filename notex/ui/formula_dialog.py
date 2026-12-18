@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QPushBut
 
 from ..ai import providers
 from ..ai.providers import PROVIDERS, AiConfig
-from ..mathx import formula_ocr, hw_compute
+from ..mathx import formula_ocr, hw_compute, ocr_memory
 from . import ink, style
 from .math_panel import FOREIGN_PREFIX
 from .tasks import BackgroundTask, run_in_background
@@ -149,7 +149,8 @@ class FormulaDialog(QDialog):
 
     # ---- 辨識 ---------------------------------------------------------------
     def _recognize(self) -> None:
-        self.ocr_task = run_in_background(formula_ocr.recognize_png, self.png, self.handwritten)
+        self.ocr_task = run_in_background(formula_ocr.recognize_png, self.png, self.handwritten,
+                                          memory=ocr_memory.for_library(self.library))
         self.ocr_task.finished.connect(self._got_candidates)
         self.ocr_task.failed.connect(self._ocr_failed)
 
@@ -239,6 +240,8 @@ class FormulaDialog(QDialog):
         if not tex:
             return
         self._stop_job()
+        if self.handwritten:      # 記住這次用了什麼（D36）
+            ocr_memory.learn(self.library, self.png, tex)
         self.job_id = f"{FOREIGN_PREFIX}{uuid.uuid4().hex[:8]}"
         started = self.kernel.is_started()
         style.sheet(self.status, "")
@@ -275,6 +278,8 @@ class FormulaDialog(QDialog):
     def paste_latex(self) -> None:
         tex = self.edit.text().strip()
         if tex:
+            if self.handwritten:
+                ocr_memory.learn(self.library, self.png, tex)
             self.place(f"${tex}$")
             self.accept()
 

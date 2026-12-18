@@ -130,7 +130,7 @@ def test_upgrade_v7_keeps_notes_and_adds_ink(tmp_path, sample_pdf):
     AnnotationStore(lib, book.id).save_note(Note.new("p0", "sticky", 10, 20, "舊的"))
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
-    db.executescript("ALTER TABLE notes DROP COLUMN ink; PRAGMA user_version=7;")
+    db.executescript("ALTER TABLE notes DROP COLUMN ink; DROP TABLE ocr_memory; PRAGMA user_version=7;")
     db.close()
     lib = Library(tmp_path / "lib")
     store = AnnotationStore(lib, book.id)
@@ -151,6 +151,7 @@ def test_upgrade_from_schema_v1(tmp_path, sample_pdf):
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
     db.executescript("DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; DROP TABLE cells; DROP TABLE settings; DROP TABLE snips; "
+                     "DROP TABLE ocr_memory; "
                      "ALTER TABLE pages DROP COLUMN ext_right; ALTER TABLE pages DROP COLUMN ext_bottom; PRAGMA user_version=1;")
     db.close()
     lib = Library(tmp_path / "lib")
