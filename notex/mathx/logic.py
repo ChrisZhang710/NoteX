@@ -804,4 +804,4 @@ def evaluate(src: str) -> dict:
         notes.append("（" + "、".join(f"${n}$" for n in free) + " 視為任意實數）")
     return {"ok": True, "kind": "truth", "value": v.value, "sure": v.sure, "verdict": verdict,
             "display": f"${src}$　⇒　{verdict}" + ("\n" + "　".join(notes) if notes else ""),
-            "paste": paste}
+            "paste": paste, "full": f"${src}$ ⇒ {paste}"}

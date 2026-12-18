@@ -83,10 +83,18 @@ def _unknowns(eqs, count: int):
     return sorted(free, key=order)[:max(1, count)]
 
 
-def compute(tex: str, mode: str = "auto") -> dict:
-    """回傳 {"ok", "kind": "value"|"solve", "display": 確認小窗顯示, "paste": 貼到書頁, "error"}。
+def full_line(body: str, answer: str) -> str:
+    """整條算式連答案（手寫計算板「貼到書頁」用）：$x^2-4=0$ ⇒ $x = -2,\\; 2$。聯立的每行各自一段公式。"""
+    eqs = "，".join(f"${line.strip()}$" for line in _split_lines(body) if line.strip()) or f"${body}$"
+    return f"{eqs} ⇒ {answer}"
 
-    display／paste 都是便利貼格式的文字（數學放在 $…$ 裡，外面可以有中文）。
+
+def compute(tex: str, mode: str = "auto") -> dict:
+    """回傳 {"ok", "kind": "value"|"solve"|"truth", "display": 確認小窗顯示, "paste": 只有答案,
+    "full": 整條算式連答案, "error"}。
+
+    display／paste／full 都是便利貼格式的文字（數學放在 $…$ 裡，外面可以有中文）。
+    paste 給書頁上的套索辨識用（手寫已經在書頁上，只補答案）；full 給手寫計算板（算式不在書頁上）。
     """
     import sympy as sp
 
@@ -125,7 +133,8 @@ def compute(tex: str, mode: str = "auto") -> dict:
                 outs.append(out)
             out = r",\; ".join(dict.fromkeys(outs))
             paste = f"${out}$" if trailing_eq else f"$= {out}$"
-            return {"ok": True, "kind": "value", "display": f"${body} = {out}$", "paste": paste}
+            return {"ok": True, "kind": "value", "display": f"${body} = {out}$", "paste": paste,
+                    "full": f"${body} = {out}$"}
         eqs = []
         for line in _split_lines(body):
             cut = _top_level_eq(line)
@@ -145,7 +154,8 @@ def compute(tex: str, mode: str = "auto") -> dict:
             if len(eqs) == 1 and len(syms) == 1:  # 解析解找不到：數值解
                 sols = [{syms[0]: sp.nsolve(eqs[0], syms[0], 1)}]
         if not sols:
-            return {"ok": True, "kind": "solve", "display": f"${body}$　無解", "paste": "無解"}
+            return {"ok": True, "kind": "solve", "display": f"${body}$　無解", "paste": "無解",
+                    "full": full_line(body, "無解")}
         if len(syms) == 1:
             s = syms[0]
             vals = [sol[s] for sol in sols if s in sol]
@@ -155,7 +165,8 @@ def compute(tex: str, mode: str = "auto") -> dict:
             for sol in sols:
                 parts.append(r",\; ".join(f"{sp.latex(k)} = {sp.latex(v)}" for k, v in sol.items()))
             out = r"\quad / \quad ".join(parts)
-        return {"ok": True, "kind": "solve", "display": f"${body}$　⇒　${out}$", "paste": f"${out}$"}
+        return {"ok": True, "kind": "solve", "display": f"${body}$　⇒　${out}$", "paste": f"${out}$",
+                "full": full_line(body, f"${out}$")}
     except Exception as exc:  # 解析或計算失敗：給使用者看原因，讓他改 LaTeX
         msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
         return {"ok": False, "error": f"看不懂這個式子（{msg[:160]}）", "normalized": src}
@@ -183,7 +194,8 @@ def _inequality(body: str, mode: str) -> dict:
         paste = f"${name} \\in \\mathbb{{R}}$"
     else:
         out = paste = f"${name} \\in {sp.latex(sat)}$"
-    return {"ok": True, "kind": "solve", "display": f"${body}$　⇒　{out}", "paste": paste}
+    return {"ok": True, "kind": "solve", "display": f"${body}$　⇒　{out}", "paste": paste,
+            "full": full_line(body, paste)}
 
 
 def run(tex: str, mode: str = "auto") -> None:

@@ -118,21 +118,29 @@ def test_panel_flow(lib, monkeypatch):
         return ["x^{2}-5x+6=0", "x^{2}-5x+b=0"]
 
     monkeypatch.setattr(formula_ocr, "recognize_png", fake_ocr)
-    monkeypatch.setattr(hw_panel, "PREVIEW_DELAY_MS", 0)
     kernel = FakeKernel()
     panel = HandwritingPanel(lib, kernel, lambda key: f"p.{key}", lambda: "P3")
     panel.resize(400, 700)
     panel.show()
     panel.set_book("b1")
-    # 1) 停筆後自動辨識，候選與 LaTeX 出現；按「解」直接算，板子清空
+    # 1) 停筆不會自動辨識（使用者可能還在寫）；按「辨識」才辨識，候選與 LaTeX 出現，方格紙位置不動
+    pad_geo = panel.pad.geometry()
     draw(panel.pad, [(20, 40), (80, 90), (140, 40)])
+    QTest.qWait(300)
+    assert not calls and panel.edit.text() == ""
+    panel.btn_recognize.click()
     assert wait_until(lambda: panel.edit.text() == "x^{2}-5x+6=0")
-    assert panel.cand_box.count() == 2
+    assert panel.cand_box.count() == 2 and len(calls) == 1
+    QApplication.processEvents()
+    assert panel.pad.geometry() == pad_geo
+    panel.btn_recognize.click()                        # 已經辨識過這份筆跡：不再辨識一次
+    assert len(calls) == 1
     panel.btn_solve.click()
     assert panel.pad.is_empty() and panel.edit.text() == ""
     assert wait_until(lambda: panel.entries[0]["result"] is not None)
     e = panel.entries[0]
     assert e["result"]["paste"] == "$x = 2,\\; 3$" and e["page"] == "P3" and kernel.jobs[0].startswith("hw:")
+    assert e["result"]["full"] == "$x^{2}-5x+6=0$ ⇒ $x = 2,\\; 3$"
     card = panel.cards[e["id"]]
     assert card.tag.text() == "p.P3" and card.btn_paste.isEnabled()
     # 2) 寫完馬上按「＝」（還沒辨識）：辨識好後自動接著算
@@ -153,11 +161,15 @@ def test_panel_flow(lib, monkeypatch):
     QTest.keyClick(panel.edit, Qt.Key.Key_Return)
     assert wait_until(lambda: len(panel.entries) == 3 and panel.entries[2]["result"] is not None)
     assert panel.entries[2]["result"]["paste"] == "$20$"
-    # 5) 貼到書頁、改（筆跡放回板子）
+    # 5) 貼到書頁（整條算式連答案）、只貼答案、複製、改（筆跡放回板子）
     pasted = []
     panel.pasteRequested.connect(pasted.append)
     panel.cards[first["id"]].btn_paste.click()
-    assert pasted == ["$x = 1,\\; 4$"]
+    panel.cards[first["id"]].btn_answer.click()
+    assert pasted == ["$x^{2}-5x+4=0$ ⇒ $x = 1,\\; 4$", "$x = 1,\\; 4$"]
+    panel.cards[first["id"]].btn_copy.click()
+    assert QApplication.clipboard().text() == "$x^{2}-5x+4=0$ ⇒ $x = 1,\\; 4$"
+    assert hw_panel.full_text({"ok": True, "paste": "$7$"}) == "$7$"  # 舊紀錄沒有 full
     panel.edit_entry(first)
     assert len(panel.pad.strokes) == 1 and panel.edit.text() == "x^{2}-5x+4=0"
     panel.submit("solve")                                  # 放回來的 LaTeX 直接用，不用再辨識
@@ -209,7 +221,6 @@ def test_pad_image_is_recognized():
 
 def test_stop_and_user_edit_guard(lib, monkeypatch):
     monkeypatch.setattr(formula_ocr, "recognize_png", lambda png, handwritten=True, cancelled=None: ["c+2=", "5+2="])
-    monkeypatch.setattr(hw_panel, "PREVIEW_DELAY_MS", 0)
     kernel = FakeKernel(hold=True)
     panel = HandwritingPanel(lib, kernel)
     panel.set_book("b1")

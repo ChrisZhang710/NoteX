@@ -81,6 +81,8 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
   套索圈選的流程保留。截圖：`spikes\hw_preview.py`。
 - **命題真假（2026-12-18）**：手寫計算板的「T/F」與圈選小窗的「判斷真假」，∀ ∃ ∈ 連接詞 → T／F，附反例或例子；
   Enter（自動）遇到命題也會判斷真假，一個變數的不等式解出範圍（`mathx/logic.py`，DECISIONS D27，tests/test_logic.py）。
+- **手寫計算板調整、鉛筆盒重畫（2026-12-18）**：不再停筆自動辨識，按「辨識」／＝／解才辨識，方格紙不會跳動；
+  「貼到書頁」貼整條算式連答案（結果的 full），另有「只貼答案」（D31）。剪刀、鋼筆、螢光筆重畫（圓柱反光、金屬刀片）。
 - **素材美化（2026-12-18）**：木紋、層板、亞麻、皮革改用 ambientCG CC0 照片材質（notex/resources/textures，D30）；
   新的程式圖示（tools/build_icon.py → notex/resources/notex.ico，EXE、安裝檔、視窗共用）；抓手工具改畫成手；
   停用的按鈕改成半透明。換素材：下載原圖後跑 `tools\build_textures.py <資料夾>`。

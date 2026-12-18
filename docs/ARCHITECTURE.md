@@ -85,7 +85,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/mathx/formula_ocr.py` | ✅ | 離線公式辨識：Pix2Text-MFR ONNX（encoder＋decoder）、beam search、自寫 byte-level BPE 解碼、候選重排 |
 | `notex/mathx/hw_compute.py` | ✅ | 在計算核心裡執行：LaTeX 正規化 → parse_latex → 求值或解方程，輸出 JSON（MARKER 開頭）給主程式 |
 | `notex/mathx/logic.py` | ✅ | 命題真假：自己切 ∀∃、連接詞、關係符號，運算式交給 parse_latex；化簡 → solveset → 代值抽樣，回傳 T／F（確定或「大概」）與反例 |
-| `notex/ui/hw_panel.py` | ✅ | HandwritingPanel：右側手寫計算板（方格紙 WritingPad、停筆自動辨識、＝／解、結果卡片、取消偵測）；紀錄依書存在設定 `hw_history:<book_id>` |
+| `notex/ui/hw_panel.py` | ✅ | HandwritingPanel：右側手寫計算板（方格紙 WritingPad、按「辨識」或＝／解才辨識、結果卡片、取消偵測）；紀錄依書存在設定 `hw_history:<book_id>` |
 | `notex/ui/formula_dialog.py` | ✅ | 辨識確認小窗：候選、可改 LaTeX、即時預覽、＝／解（借用 KernelWorker，cell id 以 "hw:" 開頭）、用 AI 再認一次 |
 | `models/pix2text-mfr/` | 不進 git | 公式辨識模型（113 MB），`tools/fetch_models.py` 依固定版本下載並驗 SHA-256；打包時收進 `_internal\models` |
 

@@ -59,6 +59,9 @@ def test_compute(tex, paste):
     r = hw_compute.compute(tex)
     assert r["ok"], r
     assert r["paste"] == paste
+    answer = paste.strip("$").removeprefix("= ")
+    assert r["full"].rstrip("$").endswith(answer) and r["full"].count("$") % 2 == 0  # 整條：算式在前、答案在後
+    assert len(r["full"]) > len(r["paste"])
 
 
 def test_compute_errors_are_readable():

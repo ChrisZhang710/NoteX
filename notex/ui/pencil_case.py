@@ -298,6 +298,29 @@ class PencilCase(QWidget):
         p.setPen(QPen(QColor(0, 0, 0, 130), 0.8))
         p.drawRoundedRect(rect, radius, radius)
 
+    @staticmethod
+    def _cylinder(p: QPainter, rect: QRectF, base: str, radius: float = 4) -> None:
+        """圓柱形的筆桿：上緣一道亮光（反光），往下漸暗，看起來是圓的而不是扁的。"""
+        c = QColor(base)
+        g = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        g.setColorAt(0, c.lighter(115))
+        g.setColorAt(0.22, c.lighter(175) if c.lightness() < 60 else c.lighter(135))
+        g.setColorAt(0.4, c)
+        g.setColorAt(0.85, c.darker(150))
+        g.setColorAt(1, c.darker(185))
+        p.setBrush(g)
+        p.setPen(QPen(QColor(0, 0, 0, 140), 0.8))
+        p.drawRoundedRect(rect, radius, radius)
+
+    @staticmethod
+    def _metal(rect: QRectF) -> QLinearGradient:
+        g = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        g.setColorAt(0, QColor("#FFFFFF"))
+        g.setColorAt(0.45, QColor("#C9CED6"))
+        g.setColorAt(0.55, QColor("#9AA3AE"))
+        g.setColorAt(1, QColor("#E3E7EC"))
+        return g
+
     def _draw_hand(self, p: QPainter) -> None:
         """象牙色的小牌子上一隻張開的手（不用 emoji：每台電腦的 emoji 字型長得不一樣）。"""
         self._body(p, QRectF(4, -12, 52, 24), "#EDE6D6", "#B9AE96", 6)
@@ -322,10 +345,20 @@ class PencilCase(QWidget):
 
     def _draw_pen(self, p: QPainter) -> None:
         color = self.colors["pen"]
-        self._body(p, QRectF(0, -6, 40, 12), "#2B2B2B", "#0E0E0E", 5)
-        p.setBrush(QColor("#C9A548"))  # 金屬環
+        self._cylinder(p, QRectF(0, -6, 40, 12), "#2B2B2B", 5)
+        ring = QRectF(35, -6, 5, 12)           # 金屬環
+        g = QLinearGradient(ring.topLeft(), ring.bottomLeft())
+        g.setColorAt(0, QColor("#F6E3A0"))
+        g.setColorAt(0.3, QColor("#E2C063"))
+        g.setColorAt(1, QColor("#8C6A1E"))
+        p.setBrush(g)
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawRect(QRectF(36, -6, 4, 12))
+        p.drawRect(ring)
+        band = QRectF(27, -6, 4, 12)           # 筆桿上的色環＝目前的墨水顏色
+        p.setBrush(QColor(color))
+        p.setOpacity(0.9)
+        p.drawRect(band)
+        p.setOpacity(1)
         nib = QPainterPath()
         nib.moveTo(40, -5)
         nib.lineTo(56, 0)
@@ -334,15 +367,24 @@ class PencilCase(QWidget):
         p.setBrush(QColor("#D8D8D8"))
         p.setPen(QPen(QColor(80, 80, 80), 0.8))
         p.drawPath(nib)
-        p.setPen(QPen(QColor(color), 2))
-        p.drawLine(QPointF(48, 0), QPointF(56, 0))
-        p.setBrush(QColor(color))  # 筆夾上的顏色標示
+        p.setPen(QPen(QColor(60, 60, 60), 0.7))   # 筆尖中間的縫
+        p.drawLine(QPointF(45, 0), QPointF(55, 0))
+        p.setBrush(QColor(60, 60, 60))
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawRoundedRect(QRectF(6, -8, 18, 3), 1.5, 1.5)
+        p.drawEllipse(QPointF(45, 0), 1.1, 1.1)
+        p.setPen(QPen(QColor(color), 1.6))
+        p.drawLine(QPointF(53, 0), QPointF(56.5, 0))
+        clip = QRectF(5, -8.2, 20, 3)            # 銀色筆夾
+        p.setBrush(self._metal(clip))
+        p.setPen(QPen(QColor(70, 75, 85), 0.6))
+        p.drawRoundedRect(clip, 1.4, 1.4)
 
     def _draw_highlighter(self, p: QPainter) -> None:
         color = self.colors["highlighter"]
-        self._body(p, QRectF(0, -9, 40, 18), color, QColor(color).darker(140).name(), 4)
+        self._cylinder(p, QRectF(0, -9, 40, 18), color, 4)
+        p.setPen(QPen(QColor(0, 0, 0, 45), 0.8))      # 握位的止滑紋
+        for x in (8, 11, 14):
+            p.drawLine(QPointF(x, -7), QPointF(x, 7))
         p.setBrush(QColor("#EFEFEF"))
         p.setPen(QPen(QColor(0, 0, 0, 110), 0.8))
         p.drawRect(QRectF(40, -7, 6, 14))
@@ -413,10 +455,42 @@ class PencilCase(QWidget):
             p.drawLine(QPointF(26, y), QPointF(44, y))
 
     def _draw_snip(self, p: QPainter) -> None:
-        p.setPen(QPen(QColor("#9AA3AE"), 2.2))
-        p.drawLine(QPointF(26, -2), QPointF(56, -9))
-        p.drawLine(QPointF(26, 2), QPointF(56, 9))
-        p.setPen(QPen(QColor("#C62828"), 3))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawEllipse(QPointF(16, -6), 6, 4.5)
-        p.drawEllipse(QPointF(16, 6), 6, 4.5)
+        """一把剪刀：金屬刀片（微微張開）、螺絲、紅色握把。"""
+        pivot = QPointF(28, 0)
+
+        def blade(tip_y: float, side: float) -> QPainterPath:
+            path = QPainterPath()
+            path.moveTo(pivot.x() - 3, pivot.y() - 2.6 * side)
+            path.lineTo(56, tip_y)
+            path.lineTo(54, tip_y + 1.8 * side)
+            path.lineTo(pivot.x() - 3, pivot.y() + 2.4 * side)
+            path.closeSubpath()
+            return path
+
+        red = QLinearGradient(QPointF(0, -12), QPointF(0, 12))
+        red.setColorAt(0, QColor("#F0675C"))
+        red.setColorAt(0.5, QColor("#C62828"))
+        red.setColorAt(1, QColor("#8E1A14"))
+        for sy in (-1, 1):                                       # 握把：環＋連到螺絲的柄
+            ring = QPainterPath()
+            ring.addEllipse(QPointF(12, 6.2 * sy), 7.5, 5.2)
+            hole = QPainterPath()
+            hole.addEllipse(QPointF(12, 6.2 * sy), 4.4, 2.6)
+            shank = QPainterPath()
+            shank.moveTo(17, 3.6 * sy)
+            shank.lineTo(pivot.x() - 2, -1.6 * sy)
+            shank.lineTo(pivot.x() - 2, 1.6 * sy)
+            shank.lineTo(18.5, 7.5 * sy)
+            shank.closeSubpath()
+            p.setBrush(red)
+            p.setPen(QPen(QColor(90, 15, 10), 0.8))
+            p.drawPath(ring.united(shank).subtracted(hole))
+        for tip, side in ((-8.5, -1), (8.5, 1)):                 # 刀片
+            p.setBrush(self._metal(QRectF(0, min(tip, 0) - 2, 1, abs(tip) + 4)))
+            p.setPen(QPen(QColor(70, 75, 85), 0.7))
+            p.drawPath(blade(tip, side))
+        p.setBrush(self._metal(QRectF(0, -2.4, 1, 4.8)))         # 螺絲
+        p.setPen(QPen(QColor(60, 60, 65), 0.7))
+        p.drawEllipse(pivot, 2.4, 2.4)
+        p.setBrush(QColor(60, 60, 65))
+        p.drawEllipse(pivot, 0.7, 0.7)

@@ -1,7 +1,7 @@
 """手寫計算板的預覽（真視窗、真的離線辨識模型與計算核心）。
 
 用法：.venv\\Scripts\\python spikes\\hw_preview.py
-輸出：spikes/out/hw_recognized.png（停筆後辨識出候選）、hw_results.png（連續算了幾題）
+輸出：spikes/out/hw_recognized.png（按「辨識」後的候選）、hw_results.png（連續算了幾題）
 """
 
 from __future__ import annotations
@@ -83,6 +83,7 @@ def main() -> None:
 
     def write(strokes, mode, pick=None):
         pad.set_strokes(scaled(strokes, 30, 50))
+        hw.btn_recognize.click()
         until(lambda: hw.edit.text() != "")
         print("候選：", hw._cands)
         if pick and pick in hw._cands:
@@ -92,6 +93,7 @@ def main() -> None:
         print("結果：", hw.entries[-1]["result"])
 
     pad.set_strokes(scaled(X_PLUS_ONE_IS_FOUR, 30, 50))
+    hw.btn_recognize.click()
     until(lambda: hw.edit.text() != "")
     pump(0.4)
     r.grab().save(str(OUT / "hw_recognized.png"))
@@ -113,9 +115,10 @@ def main() -> None:
         print("真假：", hw.entries[-1]["result"].get("display"))
     pump(0.6)
     r.grab().save(str(OUT / "hw_truth.png"))
-    pad.set_strokes(scaled(FIVE_PLUS_TWO[:4], 30, 50))   # 寫到一半的下一題
-    until(lambda: hw.edit.text() != "")
-    pump(0.5)
+    first = hw.entries[0]
+    hw.paste_entry(first)                                 # 整條算式連答案貼到書頁
+    pad.set_strokes(scaled(FIVE_PLUS_TWO[:4], 30, 50))   # 寫到一半的下一題（不會自動辨識）
+    pump(0.8)
     r.grab().save(str(OUT / "hw_results.png"))
     print("輸出：", *(p.name for p in OUT.glob("hw_*.png")))
     r.close_book()
