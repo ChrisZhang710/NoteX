@@ -62,3 +62,19 @@ RTX 50 系列一定要 cu128（以上）的版本。
   | 第二階段（現在的 notex-mfr） | 69 | 19 | 86 |
 
   （第一名就對的題數；含 formula_ocr.REWRITES 的改寫。剩下的錯幾乎都是直線畫的 x 被認成大寫 X，正確答案都在前三名。）
+
+## 通宵的幾輪（2026-12-19）
+
+比較方法：`eval_test.py --n 3000`（GPU 貪婪，3000 題的誤差約 ±0.9 點）挑，`eval_test.py --n 1000 --app`（照 NoteX 實際流程）
+與 `tools\ocr_eval.py --synth 8 --printed` 確認。三個都沒退步才換。
+
+| 版本 | 怎麼來的 | 貪婪 3000 | 實際流程 1000（第一／前三） | 模擬 80 | 印刷 20 |
+|---|---|---|---|---|---|
+| run\best | 第一階段 | 55.9% | | 63 | 19 |
+| run2\last | 第二階段（787c54b 的 notex-mfr） | 56.4% | 51.6%／70.0% | 69 | 19 |
+| run3\last | 從 run2 再 3 萬步、合成 39 萬、短式子 15% | 58.1% | 53.5%／70.8% | 73 | 19 |
+| run4\last | 從 run3、label smoothing 0.1、1.5 萬步 | 57.3% | | | |
+| **soup34** | run3、run4 權重平均（現在的 notex-mfr） | **58.8%** | 53.2%／71.2% | 71 | 19 |
+| soup234 | run2、3、4 平均 | 58.2% | 53.5%／70.9% | | |
+
+權重平均：`training\soup.py devdata\train\soup34 devdata\train\run3\last devdata\train\run4\last`，再 `export_onnx.py devdata\train\soup34`。

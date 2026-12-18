@@ -28,7 +28,7 @@ TALL = (0.0, 1.0)
 PLACE = {
     **{d: TALL for d in "0123456789"},
     **{c: TALL for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"},
-    **{c: (0.4, 1.0) for c in "acemnorsuvwxz"},
+    **{c: (0.4, 1.0) for c in "acemnorsuvwxz"},     # 小寫：實際高度在 place() 裡再隨機 0.5–0.65
     **{c: (0.0, 1.0) for c in "bdhklt"},
     **{c: (0.4, 1.35) for c in "gpqy"},
     "\\{": (-0.15, 1.2), "\\}": (-0.15, 1.2), "(": (-0.15, 1.2), ")": (-0.15, 1.2),
@@ -36,8 +36,8 @@ PLACE = {
     "\\subseteq": (0.2, 0.95), "\\in": (0.25, 0.85), ",": (0.8, 1.2), "-": None,
 }
 DIGITS = list("0123456789")
-LOWER = list("abcnxyzt")
-UPPER = list("ABCNRSXY")
+LOWER = list("abcnxyzt") + ["x"] * 3        # x 和 X 最常混：多抽一些
+UPPER = list("ABCNRSXY") + ["X"]
 
 
 def _strokes_of(path: str):
@@ -67,6 +67,8 @@ def place(strokes: list[np.ndarray], sym: str, x: float, rnd: random.Random) -> 
         top = 0.55 - h * k / 2 + jitter
     else:
         top, bottom = PLACE[sym]
+        if (top, bottom) == (0.4, 1.0):
+            top = 1.0 - rnd.uniform(0.5, 0.65)
         k = (bottom - top) * size / h
         top += jitter
     k = min(k, 1.3 / w) if w * k > 1.3 else k               # 太寬的（被壓扁寫的）不要變更寬

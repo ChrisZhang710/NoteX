@@ -1,7 +1,7 @@
 """微調公式辨識模型（D36）。先跑 onnx_to_torch.py、prepare.py。
 
     .venv-train\\Scripts\\python training\\train.py [--steps 30000] [--batch 32] [--lr 5e-5] [--resume]
-        [--init <模型資料夾>] [--run <輸出資料夾名稱>] [--short 0.25] [--warmup 800]
+        [--init <模型資料夾>] [--run <輸出資料夾名稱>] [--short 0.25] [--warmup 800] [--smooth 0.1]
 
 第二階段（2026-12-19 實際用的）：--init devdata\\train\\run\\best --run run2 --short 0.25 --steps 5000 --lr 2e-5 --warmup 300，匯出 run2\\last
 （--short：compose.py 拼的短式子佔多少，第一次微調後 {3} 變差才加的）。
@@ -244,6 +244,9 @@ def evaluate(model, items, tok, start, eos, device) -> float:
 
 
 # ---- 訓練 -------------------------------------------------------------------------
+SMOOTH = 0.0   # main() 依 --smooth 改（label smoothing）
+
+
 def seq_loss(model, pixels: torch.Tensor, labels: torch.Tensor, start: int) -> torch.Tensor:
     """自己算 loss：解碼器輸入是 [start] + 答案去掉最後一個，和答案逐位比對。
 
@@ -253,14 +256,15 @@ def seq_loss(model, pixels: torch.Tensor, labels: torch.Tensor, start: int) -> t
     inputs = torch.cat([torch.full_like(labels[:, :1], start), labels[:, :-1]], 1).clamp(min=0)
     logits = model(pixel_values=pixels, decoder_input_ids=inputs).logits
     return torch.nn.functional.cross_entropy(logits.float().reshape(-1, logits.shape[-1]), labels.reshape(-1),
-                                             ignore_index=-100)
+                                             ignore_index=-100, label_smoothing=SMOOTH)
 
 
 def main() -> None:
     from tokenizers import Tokenizer
     from transformers import VisionEncoderDecoderModel
 
-    global RUN
+    global RUN, SMOOTH
+    SMOOTH = arg("--smooth", 0.0)
     steps, batch, lr = arg("--steps", 30000), arg("--batch", 32), arg("--lr", 5e-5)
     eval_every, workers = arg("--eval-every", 2000), arg("--workers", 10)
     warm, short = arg("--warmup", 800), arg("--short", 0.0)

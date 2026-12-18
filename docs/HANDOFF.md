@@ -111,6 +111,8 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
   常見認錯改寫（formula_ocr.REWRITES）、記住使用者的修正（mathx/ocr_memory.py，schema v9，手寫計算板「學習」選單）。
   評分：`tools\ocr_eval.py pix2text-mfr-1.5 notex-mfr --synth 8 --printed --mw 150`。MathWriting 真人手寫第一名就對 86/150
   （原本的 1.0 是 22、1.5 是 29），模擬的 5、⊂、{3} 都對，印刷 19/20 沒變差；剩下 x 常被認成大寫 X（數字見 D36）。
+  之後通宵又練了幾輪，現在的 notex-mfr 是第三、四輪的權重平均（3000 題貪婪 58.8%，比第二階段多 2.4 點）。
+  比很多版本用 `.venv-train\Scripts\python training\eval_test.py <PyTorch 模型資料夾…> --n 3000`（GPU，加 `--app` 照實際流程）。
   models\notex-mfr 只在這台開發機（不進 git、不在網路上）；別台要照 training\README.md 重新訓練，沒有的話會用 fetch_models 下載的 1.5。
 
 ## 下一步

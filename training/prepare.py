@@ -1,6 +1,7 @@
 """MathWriting 的 InkML 整理成訓練用的大陣列，並畫好一批印刷公式（D36）。
 
     .venv-train\\Scripts\\python training\\prepare.py [--synthetic 150000] [--printed 60000] [--user <書庫資料夾>]
+    .venv-train\\Scripts\\python training\\prepare.py --synthetic 400000 --no-printed   # 第三輪：合成全部、印刷沿用
     .venv-train\\Scripts\\python training\\prepare.py --user-only <書庫資料夾>   # 只更新使用者自己的字（MathWriting 已經整理過）
 
 輸出 devdata\\train\\：
@@ -176,6 +177,8 @@ def main() -> None:
         print(f"使用者自己的字 {len(user)}")
         if user:
             save(OUT / "ink_user", user)
+    if "--no-printed" in args and (OUT / "printed.npz").exists():   # 印刷公式已經畫過，不重畫
+        return
     # 印刷：從真人 train 的 LaTeX 挑不重複的
     texs = sorted({t for t, _ in train})
     rnd.shuffle(texs)
