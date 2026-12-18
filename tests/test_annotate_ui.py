@@ -1,5 +1,6 @@
 """M3 劃記互動（無視窗）：鋼筆、橡皮擦、復原重做、便利貼標籤與卡片、捲頁合成圖、截圖、LaTeX 排版。"""
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -922,7 +923,22 @@ def same_as_direct(r) -> bool:
     import numpy as np
 
     a, b = view_pixels(r, True).astype(int), view_pixels(r, False).astype(int)
-    return a.shape == b.shape and np.mean(np.abs(a - b) > 24) < 0.0005
+    if a.shape != b.shape:
+        return False
+    bad = np.abs(a - b) > 24
+    if np.mean(bad) < 0.0005:
+        return True
+    ys, xs = np.nonzero(bad)
+    print(f"快取圖層和直接畫不一樣：{np.mean(bad):.4%}，範圍 x {xs.min() // 4}–{xs.max() // 4}、y {ys.min()}–{ys.max()}，"
+          f"快取範圍 {r.canvas._layer_cache.region if r.canvas._layer_cache else None}，"
+          f"捲軸 {r.scroll.horizontalScrollBar().value()},{r.scroll.verticalScrollBar().value()}")
+    if os.environ.get("NOTEX_LAYER_DEBUG"):   # 存兩張圖到 spikes/out 方便比對
+        out = ROOT / "spikes" / "out"
+        for layer in (True, False):
+            r.canvas.use_layer = layer
+            r.scroll.viewport().grab().save(str(out / f"layer_debug_{'cache' if layer else 'direct'}.png"))
+        r.canvas.use_layer = True
+    return False
 
 
 def test_layer_matches_direct_paint(reader):
@@ -957,22 +973,20 @@ def test_layer_matches_direct_paint(reader):
         assert same_as_direct(r)
 
 
-def test_layer_bypassed_while_moving_ink(reader):
-    """擦、拖、套索搬動時，被動到的那筆不能還留在快取圖上（看起來會有兩筆）。"""
+def test_layer_while_moving_ink(reader):
+    """擦、拖、套索搬動時，被動到的那筆要從快取圖上拿掉（不然看起來會有兩筆），放開後又要出現在新位置。"""
     r = reader
     r.set_zoom(r._fit_page_zoom(), allow_curl=False)
     r.pencil.set_tool("pen")
     drag(r, (100, 300), (200, 330))
-    assert r.annot.committed_cacheable()
     r.pencil.set_tool("lasso")
     r.pencil.options["lasso"] = "rect"
     drag(r, (80, 280), (230, 360))
     QTest.mousePress(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, canvas_point(r, (150, 315)))
     r.annot.move("lasso", QPointF(canvas_point(r, (250, 415))), r.canvas.page_rect().topLeft(), r.zoom)
-    assert not r.annot.committed_cacheable()
     assert same_as_direct(r)
     QTest.mouseRelease(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, canvas_point(r, (250, 415)))
-    assert r.annot.committed_cacheable() and same_as_direct(r)
+    assert same_as_direct(r)
     r.pencil.options["lasso"] = "free"
     r.pencil.set_tool("eraser")
     QTest.mousePress(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, canvas_point(r, (250, 415)))
@@ -980,3 +994,72 @@ def test_layer_bypassed_while_moving_ink(reader):
     assert same_as_direct(r)
     QTest.mouseRelease(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, canvas_point(r, (300, 430)))
     assert same_as_direct(r)
+
+
+def test_layer_partial_repaint(reader, monkeypatch):
+    """劃記變了只重畫那一小塊：結果仍和全部重畫一樣（螢光筆要在鋼筆底下、文字方塊在最上面），而且真的只重畫一小塊。"""
+    r = reader
+    r.set_zoom(r._fit_page_zoom(), allow_curl=False)
+    QApplication.processEvents()
+    r.pencil.set_tool("pen")
+    for i in range(12):
+        drag(r, (60 + i * 30, 100), (80 + i * 30, 500))
+    assert same_as_direct(r)
+    L = r.canvas._layer_cache
+    areas = []
+    real = r.canvas._repaint
+    monkeypatch.setattr(r.canvas, "_repaint", lambda L_, a, rr: (areas.append(a), real(L_, a, rr)))
+    r.pencil.set_tool("highlighter")
+    drag(r, (40, 300), (450, 300))                       # 疊在鋼筆上：重畫時螢光筆要畫在鋼筆底下
+    assert same_as_direct(r)
+    assert r.canvas._layer_cache is L                    # 沒有整張重建
+    region = L.region.width() * L.region.height()
+    assert areas and sum(a.width() * a.height() for a in areas) < region * 0.2
+    areas.clear()
+    note = Note.new(f"p{r.page}", "textbox", 100, 250, "快取圖層\n文字方塊")
+    r.annot.undo.push(SaveNote(note))
+    assert same_as_direct(r)
+    moved = Note(**{**note.__dict__, "x": 300.0, "y": 600.0})
+    r.annot.undo.push(SaveNote(moved))
+    assert same_as_direct(r)
+    r.undo()
+    r.undo()
+    assert same_as_direct(r)
+    assert sum(a.width() * a.height() for a in areas) < region * 0.5
+    # 局部擦除進行中：每一格都對
+    r.pencil.set_tool("eraser")
+    r.pencil.options["eraser"] = "part"
+    QTest.mousePress(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, canvas_point(r, (50, 200)))
+    for x in range(50, 400, 35):
+        r.annot.move("eraser", QPointF(canvas_point(r, (x, 210))), r.canvas.page_rect().topLeft(), r.zoom)
+        assert same_as_direct(r)
+    QTest.mouseRelease(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, canvas_point(r, (400, 210)))
+    assert same_as_direct(r)
+    r.undo()
+    assert same_as_direct(r)
+    r.pencil.options["eraser"] = "stroke"
+
+
+def test_layer_scroll_steps(reader):
+    """放大後一小格一小格地捲（上下左右）：舊圖挪過去、只補露出來的那條，接縫看不出來；捲到一半寫字也對。"""
+    r = reader
+    r.pencil.set_tool("pen")
+    r.set_zoom(r._fit_page_zoom(), allow_curl=False)
+    for i in range(10):
+        drag(r, (40 + i * 50, 60), (90 + i * 50, 780))
+    r.set_zoom(r._fit_page_zoom() * 2.6, allow_curl=False)
+    QApplication.processEvents()
+    vbar, hbar = r.scroll.verticalScrollBar(), r.scroll.horizontalScrollBar()
+    vbar.setValue(0)
+    hbar.setValue(0)
+    for step in range(14):
+        vbar.setValue(vbar.value() + 97)
+        if step % 3 == 0:
+            hbar.setValue(hbar.value() + 61)
+        assert same_as_direct(r), step
+    drag(r, (200, 300), (260, 330))
+    assert same_as_direct(r)
+    for _ in range(6):
+        vbar.setValue(vbar.value() - 143)
+        hbar.setValue(hbar.value() - 40)
+        assert same_as_direct(r)

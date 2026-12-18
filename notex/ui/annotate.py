@@ -48,6 +48,8 @@ class Annotator(QObject):
         self.undo = UndoStack(self.store, on_change=self._changed)
         self._page_cache: dict[str, tuple[int, list[Stroke], list[Note]]] = {}
         self._composites: dict[int, tuple[tuple, QImage]] = {}
+        self._layer_ink: tuple[tuple, list[Stroke], list[Note]] | None = None   # layer_ink 的結果
+        self._box_memo: dict[int, tuple[object, str, tuple, QRectF]] = {}       # ink_boxes：id(筆跡) → 算過的
         # 互動狀態
         self.live: Stroke | None = None          # 正在畫的筆跡
         self.erasing: list[Stroke] | None = None  # 這次拖曳擦到的筆跡
@@ -119,18 +121,57 @@ class Annotator(QObject):
             hidden |= set(self.cut)
         return hidden
 
-    def committed_cacheable(self) -> bool:
-        """已存的劃記現在畫出來和書庫裡一樣（沒有東西被藏起來或切開），可以用快取圖層（PageCanvas）。"""
-        return not self.cut and not self._hidden()
+    def layer_ink(self) -> tuple[tuple, list[Stroke], list[Note]]:
+        """PageCanvas 快取圖層裡該有的劃記：書庫裡的，減掉正在擦、拖、搬的，加上局部擦除剩下的段落。
 
-    def paint_committed_ink(self, p: QPainter, origin: QPointF, zoom: float) -> None:
-        """寫在紙上、已經存起來的東西（之後會一起染色）。"""
-        strokes, notes = self.page_data(self.reader.page)
+        回傳 (token, 筆跡, 文字方塊與圖片)。token 一樣表示內容一樣（圖層不必比對）。
+        """
+        page = self.reader.page
+        hidden = frozenset(self._hidden())
+        cut = tuple((k, tuple(piece.id for piece in pieces)) for k, (_, pieces) in self.cut.items()) if self.cut else ()
+        token = (self.key(page), self.revision(page), hidden, cut)
+        if self._layer_ink is None or self._layer_ink[0] != token:
+            strokes, notes = self.page_data(page)
+            if self.cut:
+                strokes = strokes + [piece for _, pieces in self.cut.values() for piece in pieces]
+            self._layer_ink = (token, [s for s in strokes if s.id not in hidden],
+                               [n for n in notes if n.on_page and n.id not in hidden])
+        return self._layer_ink
+
+    def ink_boxes(self, strokes: list[Stroke], notes: list[Note], zoom: float) -> dict[str, tuple[tuple, QRectF]]:
+        """每個劃記的 (外觀簽章, 畫出來會碰到的範圍（point）)。快取圖層比對前後兩份，只重畫變了的那幾塊。
+
+        簽章要包含所有會改變外觀的欄位；同一個物件（同一個 revision 內）直接沿用上次算的。
+        """
+        old, out = self._box_memo, {}
+        memo: dict[int, tuple[object, str, tuple, QRectF]] = {}
+        for s in strokes:
+            hit = old.get(id(s))
+            if hit is None or hit[0] is not s:
+                pts = s.points
+                x0, y0, x1, y1 = s.bbox()
+                pad = s.width / 2 + 1.5
+                sig = (s.tool, s.color, s.width, len(pts), pts[0], pts[len(pts) // 2], pts[-1]) if pts else ()
+                hit = (s, "s" + s.id, sig, QRectF(x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad))
+            memo[id(s)] = hit
+            out[hit[1]] = (hit[2], hit[3])
+        for n in notes:
+            r = ink.textbox_rect(n, QPointF(0, 0), zoom)
+            box = QRectF(r.left() / zoom, r.top() / zoom, r.width() / zoom, r.height() / zoom).adjusted(-6, -6, 6, 6)
+            out["n" + n.id] = ((n.kind, n.x, n.y, n.w, hash(n.body), n.color, n.font_pt, n.updated_at), box)
+        self._box_memo = memo
+        return out
+
+    def paint_layer_ink(self, p: QPainter, origin: QPointF, zoom: float, only: QRectF | None = None,
+                        boxes: dict[str, tuple[tuple, QRectF]] | None = None) -> None:
+        """寫在紙上、已經存起來的東西（之後會一起染色）。only（point）：只畫碰得到這塊的，boxes 是 ink_boxes 的結果。"""
+        _, strokes, notes = self.layer_ink()
+        if only is not None and boxes is not None:
+            strokes = [s for s in strokes if boxes["s" + s.id][1].intersects(only)]
+            notes = [n for n in notes if boxes["n" + n.id][1].intersects(only)]
         night = self.reader.page_tint == "night"
         dpr = self.reader.devicePixelRatioF()
-        if self.cut:
-            strokes = strokes + [piece for _, pieces in self.cut.values() for piece in pieces]
-        ink.paint_page_ink(p, strokes, notes, origin, self.reader.page_size_pt(), zoom, dpr, self._hidden(), night)
+        ink.paint_page_ink(p, strokes, notes, origin, self.reader.page_size_pt(), zoom, dpr, None, night)
 
     def paint_live_ink(self, p: QPainter, origin: QPointF, zoom: float) -> None:
         """正在畫的那一筆、拖曳中的文字方塊、套索搬動中的東西。每次滑鼠移動都會重畫，要很便宜。"""

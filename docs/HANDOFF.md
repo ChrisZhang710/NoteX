@@ -52,7 +52,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 372 項（371 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 374 項（373 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -99,10 +99,11 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
   陷阱：PencilCase 的筆寬叫 stroke_width()，不要取名 width()，會蓋掉 QWidget.width()。
 - **調色盤與粗細拉桿（2026-12-19，D34）**：顏色圓點最後的「＋」開 ui/ink_picker.py（色域、色碼、最近用過、粗細拉桿）。
   螢光筆限制淺色（ink.highlighter_safe）。設定：stroke_widths（point，舊的 pen_widths 自動換算）、ink_colors、recent_colors。
-- **寫字不隨筆數變慢（2026-12-19，D34）**：PageCanvas._layer 快取「紙＋頁面圖＋已存劃記」。`spikes\ink_live_benchmark.py`
-  （1500×950、125%）：寫字每次移動 0／150／500／1500 筆 = 4.0／3.9／4.0／8.8 ms（以前 4.9／12.8／32.6／204）；
-  放大 200% 捲動每格中位數 5.1／5.1／5.3／14.0 ms（以前 5.7／14.1／82／211）。捲出快取範圍那一格仍要全部重畫一次。
-  陷阱：改了會影響已存劃記外觀的東西，要加進 _layer 的 content key。
+- **筆跡多也不卡（2026-12-19，D34、D35）**：PageCanvas._layer_image 快取「紙＋頁面圖＋已存劃記」，劃記變了只重畫變了的那幾塊，
+  捲出範圍只補新露出來的條。`spikes\ink_live_benchmark.py`（`--direct` 量以前的做法）1500 筆每格最慢：寫字 4、放下筆 12、
+  整筆擦 8、局部擦 14、套索搬 16、放大捲動 6 ms（以前都在 200 ms 以上）。開頁、換縮放時整張重建一次約 90–100 ms。
+  陷阱：劃記以外會改變這張圖的東西要加進 _layer_image 的 content；會改變筆跡外觀的欄位要加進 Annotator.ink_boxes 的簽章。
+  測試失敗時設 `NOTEX_LAYER_DEBUG=1` 會把兩張圖存到 spikes\out\layer_debug_*.png。
 
 ## 下一步
 1. 請使用者拿真實的（最好是掃描版）教科書用一陣子，依回饋修。目前所有測試都用產生的假教科書。
@@ -121,8 +122,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - 新增依賴：裝進 .venv、加到 pyproject.toml、重新 `pip freeze > requirements.lock.txt`，打包有資料檔的套件要加進 packaging/notex.spec 的 collect_all 清單。
 
 ## 已知問題／待辦
-- **筆跡很多的頁面，擦除與套索搬動仍會慢**：這兩個動作進行中不用快取圖層（被動到的筆要先藏起來），每次移動都全部重畫
-  （1500 筆約 200 ms）。可以改成：開始擦／搬時建一張「不含被動到的筆」的快取圖。捲出快取範圍時那一格也要全部重畫。
+- 筆跡很多的頁面，放大後高解析度頁面圖送到時快取圖會整張重建一次（1500 筆約 100 ms）：換縮放後一次；超大倍率只渲染看得到的範圍，每次捲動停下都會再來一次。
   儲存沒有問題：7.5 萬筆約 35 MB，存一筆 0.4 ms，翻頁讀一頁 1 ms（`spikes\ink_storage_benchmark.py`）；刪掉的空間要 VACUUM 才會還。
 - 頁邊延伸的開關不在復原（Ctrl+Z）裡；收掉之後再復原延伸區的筆跡，要重新打開延伸區才看得到。
 - 參考小窗是釘選當下的快照，之後在那頁新寫的東西不會出現。

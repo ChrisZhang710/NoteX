@@ -71,6 +71,34 @@ TOOL_CURSORS = {"hand": Qt.CursorShape.OpenHandCursor, "pen": Qt.CursorShape.Cro
 
 LAYER_MARGIN = (0.15, 0.6)      # 快取圖層比看得到的範圍左右各多 15%、上下各多 60%（捲動多半是上下）
 LAYER_MAX_PX = 8_000_000        # 快取圖層最多幾個實體像素（約 32 MB）
+LAYER_MAX_PATCHES = 24          # 劃記變了：超過這麼多塊就合成一塊重畫
+
+
+def _align(rect: QRectF, dpr: float) -> QRectF:
+    """往外擴到實體像素的邊上：快取圖貼上去、舊圖挪過去才不會被重新取樣而變糊。"""
+    x0, y0 = math.floor(rect.left() * dpr + 1e-6) / dpr, math.floor(rect.top() * dpr + 1e-6) / dpr
+    x1, y1 = math.ceil(rect.right() * dpr - 1e-6) / dpr, math.ceil(rect.bottom() * dpr - 1e-6) / dpr
+    return QRectF(x0, y0, x1 - x0, y1 - y0)
+
+
+class _Layer:
+    """PageCanvas 的快取圖層：region（畫布座標，對齊實體像素）那塊的圖，以及畫進去時的劃記狀態。"""
+
+    def __init__(self, content: tuple, region: QRectF, dpr: float):
+        self.content, self.dpr = content, dpr
+        self.token: tuple | None = None
+        self.boxes: dict[str, tuple[tuple, QRectF]] = {}
+        self.resize(region)
+
+    def resize(self, region: QRectF) -> None:
+        self.region = region
+        self.image = QImage(max(1, round(region.width() * self.dpr)), max(1, round(region.height() * self.dpr)),
+                            QImage.Format.Format_ARGB32_Premultiplied)
+        self.image.setDevicePixelRatio(self.dpr)
+        self.image.fill(Qt.GlobalColor.transparent)
+
+    def pos(self) -> QPointF:
+        return self.region.topLeft()
 
 
 class PageCanvas(QWidget):
@@ -82,7 +110,7 @@ class PageCanvas(QWidget):
         self.setMouseTracking(True)
         self._pan: tuple[QPointF, int, int] | None = None
         self.use_layer = True       # 關掉＝每次都直接畫（測試拿來比對兩種畫法一模一樣）
-        self._layer_cache: tuple[tuple, QRectF, tuple[QPointF, QImage]] | None = None
+        self._layer_cache: _Layer | None = None
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 
     def page_rect(self) -> QRectF:
@@ -100,13 +128,13 @@ class PageCanvas(QWidget):
         self._paint_desk(p, ev.rect(), r)
         reader = self.reader
         annot = reader.annot
-        layer = self._layer(r) if self.use_layer and (annot is None or annot.committed_cacheable()) else None
+        layer = self._layer_image(r) if self.use_layer else None
         if layer is not None:
             p.drawImage(layer[0], layer[1])
         else:
             self._paint_page(p, r, QRectF(ev.rect()))
             if annot is not None:
-                annot.paint_committed_ink(p, r.topLeft(), reader.zoom)
+                annot.paint_layer_ink(p, r.topLeft(), reader.zoom)
         if annot is not None:
             annot.paint_live_ink(p, r.topLeft(), reader.zoom)
         tint.paint(p, r.intersected(QRectF(ev.rect())), reader.page_tint)
@@ -115,12 +143,13 @@ class PageCanvas(QWidget):
         if reader.is_bookmarked():
             paint_ribbon(p, QRectF(r.right() - 56, r.top() - 4, 24, 70))
 
-    def _layer(self, r: QRectF) -> tuple[QPointF, QImage] | None:
-        """看得到的那塊頁面（底圖＋已存的劃記）畫成一張圖留著。
+    def _layer_image(self, r: QRectF) -> tuple[QPointF, QImage] | None:
+        """看得到的那塊頁面（紙＋頁面圖＋已存的劃記）畫成一張圖留著（D34、D35）。
 
-        寫字時每移動一下都要重畫，以前每次都把整頁筆跡重畫一遍，時間和筆數成正比（500 筆約 32 ms）；
-        現在只要貼這張圖再疊上正在畫的那一筆。圖比看得到的範圍上下左右多畫一段（LAYER_MARGIN），
-        捲動時大多只要貼圖，捲出範圍才重畫。content 要包含所有會改變這張圖的東西，漏了就會看到舊的。
+        以前每一格都把整頁筆跡重畫一遍，時間和筆數成正比（1500 筆約 200 ms）。現在每格只貼這張圖，再疊正在畫的那一筆；
+        劃記變了（寫完一筆、擦掉、套索搬走、還原）只重畫變了的那幾小塊，而且只畫碰得到那塊的筆跡；
+        圖比看得到的範圍多畫一段（LAYER_MARGIN），捲出去時把舊圖挪過來，只補新露出來的那條。
+        content 要包含所有劃記以外會改變這張圖的東西，漏了就會看到舊的（test_layer_matches_direct_paint）。
         """
         reader = self.reader
         sa = reader.scroll
@@ -132,34 +161,99 @@ class PageCanvas(QWidget):
         base = reader.fit_images.get(reader.page)
         hi = reader.hires
         annot = reader.annot
-        content = (reader.page_key() if reader.pages else None, annot.revision(reader.page) if annot else 0,
-                   reader.zoom, dpr, reader.page_tint == "night", r.getRect(), reader.is_grid(),
+        content = (reader.page_key() if reader.pages else None, reader.zoom, dpr, reader.page_tint == "night",
+                   r.getRect(), reader.is_grid(),
                    (base[0].cacheKey(), base[1]) if base is not None else None,
                    (hi["image"].cacheKey(), hi["clip"]) if hi and hi["page"] == reader.page and hi.get("image")
                    else None)
-        cached = self._layer_cache
-        if cached is not None and cached[0] == content and cached[1].contains(view):
-            return cached[2]
-        # 多畫的範圍：總像素不超過 LAYER_MAX_PX（4K 螢幕也不會吃掉太多記憶體），至少是看得到的範圍
+        token, strokes, notes = annot.layer_ink() if annot is not None else (None, [], [])
+        L = self._layer_cache
+        if L is not None and L.content == content:
+            if not L.region.contains(view):
+                self._shift_layer(L, self._layer_region(view, r, dpr, vw, vh), r)
+            if L.token != token:
+                boxes = annot.ink_boxes(strokes, notes, reader.zoom) if annot is not None else {}
+                dirty = [box for key in L.boxes.keys() | boxes.keys()
+                         if (L.boxes.get(key) or (None,))[0] != (boxes.get(key) or (None,))[0]
+                         for box in (L.boxes.get(key, (None, None))[1], boxes.get(key, (None, None))[1])
+                         if box is not None]
+                L.token, L.boxes = token, boxes
+                self._repaint_dirty(L, dirty, r)
+            return L.pos(), L.image
+        L = _Layer(content, self._layer_region(view, r, dpr, vw, vh), dpr)
+        L.token = token
+        L.boxes = annot.ink_boxes(strokes, notes, reader.zoom) if annot is not None else {}
+        self._repaint(L, L.region, r)
+        self._layer_cache = L
+        return L.pos(), L.image
+
+    @staticmethod
+    def _layer_region(view: QRectF, r: QRectF, dpr: float, vw: int, vh: int) -> QRectF:
+        """要畫進快取圖的範圍：看得到的再多一段，總像素不超過 LAYER_MAX_PX，邊對齊實體像素。"""
         mx, my = vw * LAYER_MARGIN[0], vh * LAYER_MARGIN[1]
         while mx + my > 0 and (vw + 2 * mx) * (vh + 2 * my) * dpr * dpr > LAYER_MAX_PX:
             mx, my = mx * 0.7, my * 0.7
-        region = view.adjusted(-mx, -my, mx, my).intersected(r)
-        # 對齊實體像素：圖貼上去才不會被重新取樣而變糊
-        x0, y0 = math.floor(region.left() * dpr) / dpr, math.floor(region.top() * dpr) / dpr
-        w, h = math.ceil((region.right() - x0) * dpr), math.ceil((region.bottom() - y0) * dpr)
-        img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
-        img.setDevicePixelRatio(dpr)
-        img.fill(Qt.GlobalColor.transparent)       # 頁面外的那一點邊是透明的，桌面會透出來
-        lp = QPainter(img)
-        lp.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        lp.translate(-x0, -y0)
-        self._paint_page(lp, r, QRectF(x0, y0, w / dpr, h / dpr))
-        if annot is not None:
-            annot.paint_committed_ink(lp, r.topLeft(), reader.zoom)
+        return _align(view.adjusted(-mx, -my, mx, my).intersected(r), dpr)
+
+    def _shift_layer(self, L: "_Layer", region: QRectF, r: QRectF) -> None:
+        """捲出快取範圍：舊圖裡還用得到的部分挪到新圖，只補新露出來的那幾條。"""
+        old_image, old_region = L.image, L.region
+        L.resize(region)
+        keep = region.intersected(old_region)
+        if keep.isEmpty():
+            self._repaint(L, region, r)
+            return
+        lp = QPainter(L.image)
+        lp.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        lp.drawImage(old_region.topLeft() - region.topLeft(), old_image)   # 兩張圖都對齊實體像素：原樣搬過去
         lp.end()
-        self._layer_cache = (content, QRectF(x0, y0, w / dpr, h / dpr), (QPointF(x0, y0), img))
-        return self._layer_cache[2]
+        top, bottom = keep.top() - region.top(), region.bottom() - keep.bottom()
+        strips = [QRectF(region.left(), region.top(), region.width(), top),
+                  QRectF(region.left(), keep.bottom(), region.width(), bottom),
+                  QRectF(region.left(), keep.top(), keep.left() - region.left(), keep.height()),
+                  QRectF(keep.right(), keep.top(), region.right() - keep.right(), keep.height())]
+        for s in strips:
+            if s.width() > 0 and s.height() > 0:
+                self._repaint(L, s, r)
+
+    def _repaint_dirty(self, L: "_Layer", dirty: list[QRectF], r: QRectF) -> None:
+        """劃記變了：dirty 是變了的那些東西前後的範圍（point），換成畫布座標後重畫。
+
+        每一塊都要把碰得到它的筆跡重畫一次，所以塊數多（套索一次搬幾十筆）時改成重畫把它們全包起來的那一塊。
+        """
+        if not dirty:
+            return
+        z, o = self.reader.zoom, r.topLeft()
+        areas = [QRectF(o.x() + b.left() * z, o.y() + b.top() * z, b.width() * z, b.height() * z).intersected(L.region)
+                 for b in dirty]
+        areas = [a for a in areas if not a.isEmpty()]
+        if len(areas) > LAYER_MAX_PATCHES:
+            union = QRectF(areas[0])
+            for a in areas[1:]:
+                union = union.united(a)
+            areas = [union]
+        for a in areas:
+            self._repaint(L, a, r)
+
+    def _repaint(self, L: "_Layer", area: QRectF, r: QRectF) -> None:
+        """把快取圖裡 area（畫布座標）那塊整個重畫：紙、頁面圖、碰得到這塊的劃記。"""
+        a = _align(area, L.dpr).intersected(L.region)
+        if a.isEmpty():
+            return
+        reader = self.reader
+        lp = QPainter(L.image)
+        lp.translate(-L.region.left(), -L.region.top())
+        lp.setClipRect(a)
+        lp.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        lp.fillRect(a, Qt.GlobalColor.transparent)        # 頁面外的那一點邊是透明的，桌面會透出來
+        lp.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        lp.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        self._paint_page(lp, r, a)
+        if reader.annot is not None:
+            z = reader.zoom
+            only = QRectF((a.left() - r.left()) / z, (a.top() - r.top()) / z, a.width() / z, a.height() / z)
+            reader.annot.paint_layer_ink(lp, r.topLeft(), z, only, L.boxes)
+        lp.end()
 
     def drop_layer(self) -> None:
         """不再需要快取圖層時（關書）把記憶體放掉。"""

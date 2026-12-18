@@ -472,7 +472,9 @@ def paint_page_ink(p: QPainter, strokes: list[Stroke], notes: list[Note], origin
     """寫在紙上的劃記：圖片（最底，才能在圖上寫字）→ 螢光筆 → 鋼筆 → 文字方塊。便利貼標籤是介面，另外用 paint_sticky_tabs 畫。"""
     hidden = hidden or set()
     p.save()
-    p.setClipRect(QRectF(origin.x() - 1, origin.y() - 1, page_size_pt[0] * zoom + 2, page_size_pt[1] * zoom + 2))
+    # 已經有裁切範圍時（快取圖層只重畫一小塊）要取交集，不能蓋掉，否則整頁的筆會再疊畫一次
+    p.setClipRect(QRectF(origin.x() - 1, origin.y() - 1, page_size_pt[0] * zoom + 2, page_size_pt[1] * zoom + 2),
+                  Qt.ClipOperation.IntersectClip if p.hasClipping() else Qt.ClipOperation.ReplaceClip)
     for n in notes:
         if n.kind == "image" and n.id not in hidden:
             paint_textbox(p, n, origin, zoom, dpr, night)
