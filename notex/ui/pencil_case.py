@@ -3,7 +3,8 @@
 鋼筆與螢光筆的圖示右下角有一顆目前顏色的小圓點（GoodNotes 那種做法）。
 
 由上到下：手形、鋼筆、螢光筆、圖形、橡皮擦、套索、文字、便利貼、截圖（剪刀，按了是動作不是工具）。
-下方是目前工具的顏色圓點（排成兩欄，矮視窗四欄；筆八色、螢光筆六色），鋼筆／螢光筆／圖形再加一列粗細（細、中、粗），再下面是選項（哪種圖形、整筆或局部擦除）。
+下方是目前工具的顏色圓點（排成兩欄，矮視窗四欄；筆八色、螢光筆六色），最後一顆「＋」打開調色盤與粗細拉桿（ui/ink_picker.py），
+選了不在預設裡的顏色時「＋」那顆就塗成那個顏色。鋼筆／螢光筆／圖形再加一列粗細捷徑（細、中、粗），再下面是選項（哪種圖形、整筆或局部擦除）。
 鋼筆與螢光筆的選項是形狀校正開關（直線、圓、橢圓、方形，加一個全開／全關），兩支筆共用，開關畫成 iOS 的撥動開關。
 視窗矮的時候每格會縮短、圓點與選項排成兩欄，讓下面的圓點與選項放得下。
 快捷鍵在 ReaderWindow 註冊（V P H S E L T N、Ctrl+Shift+S）。
@@ -11,13 +12,16 @@
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QConicalGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from ..core.geometry import SHAPES
 from ..core.shape_fit import KINDS as SNAP_KINDS
 from . import icons, ink, style
+from .ink_picker import MAX_RECENT, WIDTH_RANGE, InkPicker
 
 ICONS = {"hand": "hand", "pen": "pen-line", "highlighter": "highlighter", "shape": "shapes", "eraser": "eraser",
          "lasso": "lasso", "text": "type", "sticky": "sticky-note", "snip": "scissors"}
@@ -45,7 +49,7 @@ OPTIONS = {"shape": list(SHAPES.items()), "eraser": [("stroke", "整筆"), ("par
            **{t: [*SNAP_KINDS.items(), ("all", "全開")] for t in SNAP_TOOLS}}
 MAX_OPTIONS = max(len(v) for v in OPTIONS.values())
 SLOT_H = 50
-MIN_SLOT_H = 33
+MIN_SLOT_H = 32
 OPTION_H = 24
 COMPACT_H = 600
 WIDTH = 74
@@ -62,7 +66,9 @@ class PencilCase(QWidget):
     colorChanged = Signal(str, str)  # 工具, 顏色
     snipRequested = Signal()
     snapChanged = Signal(object)     # 開著的形狀校正（set，鍵是 shape_fit.KINDS）
-    widthsChanged = Signal(object)   # {"pen": 0..2, "highlighter": 0..2}（ink.PEN_WIDTHS／HIGHLIGHT_WIDTHS 的索引）
+    widthsChanged = Signal(object)   # {"pen": 筆寬, "highlighter": 筆寬}（point）
+    colorsChanged = Signal(object)   # 各工具目前的顏色 {tool: "#rrggbb"}
+    recentChanged = Signal(object)   # 最近用過的自訂顏色 {"pen": [...], "highlighter": [...]}
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -73,7 +79,9 @@ class PencilCase(QWidget):
                        "shape": ink.PEN_COLORS[2]}
         self.options = {"shape": "arrow", "eraser": "stroke", "lasso": "free"}
         self.snap: set[str] = set()   # 形狀校正開關（閱讀器從書庫設定載入）
-        self.widths = {"pen": 1, "highlighter": 1}   # 粗細（索引；閱讀器從書庫設定載入）
+        self.widths = {"pen": ink.PEN_WIDTH, "highlighter": ink.HIGHLIGHT_WIDTH}   # point；閱讀器從書庫設定載入
+        self.recent: dict[str, list[str]] = {"pen": [], "highlighter": []}
+        self.picker: InkPicker | None = None
         self._hover: str | None = None
 
     # ---- 狀態 -----------------------------------------------------------
@@ -98,21 +106,92 @@ class PencilCase(QWidget):
 
     def stroke_width(self, tool: str | None = None) -> float:
         """目前的筆寬（point）。圖形用鋼筆的粗細。"""
-        key = self._width_key(tool or self.tool)
-        table = ink.HIGHLIGHT_WIDTHS if key == "highlighter" else ink.PEN_WIDTHS
-        return table[self.widths[key]]
+        return self.widths[self._width_key(tool or self.tool)]
+
+    @staticmethod
+    def widths_from_settings(widths, old_indexes) -> dict:
+        """書庫設定 → set_widths 的參數。舊版（pen_widths）存的是細中粗的索引 0–2，換成 point。"""
+        if isinstance(widths, dict) and widths:
+            return widths
+        out = {}
+        for key, table in (("pen", ink.PEN_WIDTHS), ("highlighter", ink.HIGHLIGHT_WIDTHS)):
+            i = (old_indexes or {}).get(key) if isinstance(old_indexes, dict) else None
+            if isinstance(i, int) and 0 <= i < len(table):
+                out[key] = table[i]
+        return out
 
     def set_widths(self, widths, notify: bool = True) -> None:
+        """widths：{"pen": point, "highlighter": point}，超出拉桿範圍的會拉回範圍內。"""
         new = dict(self.widths)
         for key in new:
             v = (widths or {}).get(key)
-            if isinstance(v, int) and 0 <= v < len(WIDTH_NAMES):
-                new[key] = v
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v):
+                lo, hi = WIDTH_RANGE[key]
+                new[key] = round(min(max(float(v), lo), hi), 2)
         if new != self.widths:
             self.widths = new
             self.update()
             if notify:
                 self.widthsChanged.emit(dict(new))
+
+    def set_colors(self, colors, notify: bool = True) -> None:
+        """{tool: "#rrggbb"}；看不懂的略過，螢光筆太深的調淺。"""
+        new = dict(self.colors)
+        for tool in new:
+            v = (colors or {}).get(tool)
+            if isinstance(v, str) and QColor.isValidColorName(v) and v.startswith("#") and len(v) == 7:
+                new[tool] = ink.highlighter_safe(v) if tool == "highlighter" else QColor(v).name()
+        if new != self.colors:
+            self.colors = new
+            self.update()
+            if notify:
+                self.colorsChanged.emit(dict(new))
+
+    def set_recent(self, recent) -> None:
+        for key in self.recent:
+            items = (recent or {}).get(key) if isinstance(recent, dict) else None
+            if isinstance(items, list):
+                self.recent[key] = [QColor(c).name() for c in items
+                                    if isinstance(c, str) and QColor.isValidColorName(c)][:MAX_RECENT]
+
+    def _remember(self, kind: str, color: str) -> None:
+        """自訂顏色放進最近用過（預設色不必，圓點上就有）。"""
+        presets = ink.HIGHLIGHT_COLORS if kind == "highlighter" else ink.PEN_COLORS
+        if color.lower() in (c.lower() for c in presets):
+            return
+        items = [color] + [c for c in self.recent[kind] if c != color]
+        self.recent[kind] = items[:MAX_RECENT]
+        self.recentChanged.emit({k: list(v) for k, v in self.recent.items()})
+
+    def _pick_color(self, color: str) -> None:
+        self.colors[self.tool] = color
+        self.update()
+        self.colorChanged.emit(self.tool, color)
+        self.colorsChanged.emit(dict(self.colors))
+
+    def open_picker(self) -> None:
+        """「＋」：調色盤與粗細拉桿，開在鉛筆盒右邊、對齊顏色圓點。"""
+        if not self._palette():
+            return
+        kind = "highlighter" if self.tool == "highlighter" else "pen"
+        names = {"pen": "鋼筆", "highlighter": "螢光筆", "text": "文字方塊", "shape": "圖形"}
+        title = names[self.tool] + ("的顏色與粗細" if self.tool in WIDTH_TOOLS else "的顏色")
+        self.picker = InkPicker(self, kind, title, self.color(), self.stroke_width() if self.tool in WIDTH_TOOLS else None,
+                                self.recent[kind])
+        tool = self.tool
+        self.picker.colorPicked.connect(self._pick_color)
+        self.picker.widthPicked.connect(lambda w: self.set_widths({self._width_key(tool): w}))
+        self.picker.closed.connect(lambda: self._picker_closed(kind, tool))
+        anchor = self.mapToGlobal(QPointF(WIDTH + 6, self._dot_centers()[0].y() - 40).toPoint())
+        screen = self.screen().availableGeometry()
+        size = self.picker.sizeHint()
+        anchor.setY(max(screen.top() + 8, min(anchor.y(), screen.bottom() - size.height() - 8)))
+        self.picker.move(anchor)
+        self.picker.show()
+
+    def _picker_closed(self, kind: str, tool: str) -> None:
+        self.picker = None
+        self._remember(kind, self.colors[tool])
 
     def set_snap(self, kinds, notify: bool = True) -> None:
         kinds = {k for k in kinds if k in SNAP_KINDS}
@@ -129,6 +208,10 @@ class PencilCase(QWidget):
         else:
             self.set_snap(self.snap ^ {kind})
 
+    def _custom(self) -> bool:
+        """目前顏色不是預設色（「＋」那顆要塗成它）。"""
+        return self.color().lower() not in (c.lower() for c in self._palette())
+
     def _palette(self) -> list[str]:
         if self.tool == "highlighter":
             return ink.HIGHLIGHT_COLORS
@@ -143,7 +226,7 @@ class PencilCase(QWidget):
 
     def _slot_h(self) -> float:
         cols = self._columns()
-        dot_rows = -(-len(ink.PEN_COLORS) // self._dot_columns())
+        dot_rows = -(-(len(ink.PEN_COLORS) + 1) // self._dot_columns())   # ＋1：最後的「＋」
         below = dot_rows * self._dot_row() + WIDTH_ROW + -(-MAX_OPTIONS // cols) * self._option_h() + 46  # 最多的顏色、粗細、選項
         return max(MIN_SLOT_H, min(SLOT_H, (self.height() - below) / len(TOOLS)))
 
@@ -189,16 +272,19 @@ class PencilCase(QWidget):
         cols, r = self._dot_columns(), self._dot_r()
         top = 10 + len(TOOLS) * self._slot_h() + 8 + r
         gap = 2 * r + (12 if cols == 2 else 4)
+        count = len(self._palette()) + 1 if self._palette() else 0
         return [QPointF(WIDTH / 2 + (i % cols - (cols - 1) / 2) * gap, top + i // cols * self._dot_row())
-                for i in range(len(self._palette()))]
+                for i in range(count)]
 
     def _hit(self, pos: QPointF) -> tuple[str, str] | None:
         for i, (name, _) in enumerate(TOOLS):
             if self._slot_rect(i).contains(pos):
                 return ("tool", name)
-        near = [(QLineF(pos, center).length(), c) for c, center in zip(self._palette(), self._dot_centers(), strict=False)]
+        near = [(QLineF(pos, center).length(), c) for c, center in zip([*self._palette(), "+"], self._dot_centers(),
+                                                                       strict=False)]
         if near and min(near)[0] <= self._dot_r() + 4:   # 圓點排很密時選最近的那顆
-            return ("color", min(near)[1])
+            c = min(near)[1]
+            return ("more", "") if c == "+" else ("color", c)
         for i, r in enumerate(self._width_rects()):
             if r.adjusted(-1, -2, 1, 2).contains(pos):
                 return ("width", str(i))
@@ -217,7 +303,9 @@ class PencilCase(QWidget):
         if hit and hit[0] == "option" and self.tool in SNAP_TOOLS:
             self.setToolTip(SNAP_TIPS.get(hit[1], "") + "（Ctrl+Z 可以還原成手繪的樣子）")
         elif hit and hit[0] == "width":
-            self.setToolTip(f"筆的粗細：{WIDTH_NAMES[int(hit[1])]}")
+            self.setToolTip(f"筆的粗細：{WIDTH_NAMES[int(hit[1])]}（要更細或更粗：按顏色最後的「＋」）")
+        elif hit and hit[0] == "more":
+            self.setToolTip("更多顏色與粗細")
         self.setCursor(Qt.CursorShape.PointingHandCursor if hit else Qt.CursorShape.ArrowCursor)
 
     def leaveEvent(self, ev) -> None:
@@ -230,17 +318,19 @@ class PencilCase(QWidget):
             return
         if hit[0] == "tool":
             self.set_tool(hit[1])
+        elif hit[0] == "more":
+            self.open_picker()
         elif hit[0] == "width":
-            self.set_widths({self._width_key(self.tool): int(hit[1])})
+            key = self._width_key(self.tool)
+            table = ink.HIGHLIGHT_WIDTHS if key == "highlighter" else ink.PEN_WIDTHS
+            self.set_widths({key: table[int(hit[1])]})
         elif hit[0] == "option" and self.tool in SNAP_TOOLS:
             self.toggle_snap(hit[1])
         elif hit[0] == "option":
             self.options[self.tool] = hit[1]
             self.update()
         else:
-            self.colors[self.tool] = hit[1]
-            self.update()
-            self.colorChanged.emit(self.tool, hit[1])
+            self._pick_color(hit[1])
 
     # ---- 畫 -------------------------------------------------------------
     def paintEvent(self, ev) -> None:
@@ -272,14 +362,17 @@ class PencilCase(QWidget):
                 p.drawEllipse(dot, 4.2, 4.2)
         # 顏色圓點
         r = self._dot_r()
-        for c, center in zip(self._palette(), self._dot_centers(), strict=False):
+        centers = self._dot_centers()
+        for c, center in zip(self._palette(), centers, strict=False):
             p.setPen(QPen(style.c("line2"), 1))
             p.setBrush(QColor(c))
             p.drawEllipse(center, r, r)
-            if c == self.color():
+            if c.lower() == self.color().lower():
                 p.setPen(QPen(style.c("accent"), 2))
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawEllipse(center, r + 2.5, r + 2.5)
+        if centers:
+            self._draw_more(p, centers[-1], r)
         self._draw_widths(p)
         p.setFont(style.font(8.5, "medium"))
         if self.tool in SNAP_TOOLS:
@@ -293,6 +386,27 @@ class PencilCase(QWidget):
             p.setPen(style.c("on_accent") if on else style.c("text"))
             p.drawText(r, Qt.AlignmentFlag.AlignCenter, name)
 
+    def _draw_more(self, p: QPainter, center: QPointF, r: float) -> None:
+        """「＋」：平常是一圈彩虹；選了自訂顏色時塗成那個顏色並加選取框。"""
+        if self._custom():
+            p.setPen(QPen(style.c("line2"), 1))
+            p.setBrush(QColor(self.color()))
+            p.drawEllipse(center, r, r)
+            p.setPen(QPen(style.c("accent"), 2))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawEllipse(center, r + 2.5, r + 2.5)
+            return
+        ring = QConicalGradient(center, 90)
+        for i in range(7):
+            ring.setColorAt(i / 6, QColor.fromHsvF(min(i / 6, 0.999), 0.75, 0.95))
+        p.setPen(QPen(ring, 2.4))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawEllipse(center, r - 1.2, r - 1.2)
+        p.setPen(QPen(style.c("text2"), 1.4))
+        arm = r * 0.45
+        p.drawLine(center - QPointF(arm, 0), center + QPointF(arm, 0))
+        p.drawLine(center - QPointF(0, arm), center + QPointF(0, arm))
+
     def _draw_widths(self, p: QPainter) -> None:
         """粗細三格：每格畫一小段目前顏色、對應粗細的線，選中的格子淡藍底。"""
         rects = self._width_rects()
@@ -302,8 +416,9 @@ class PencilCase(QWidget):
         color = QColor(self.color())
         if key == "highlighter":
             color.setAlpha(170)
+        table = ink.HIGHLIGHT_WIDTHS if key == "highlighter" else ink.PEN_WIDTHS
         for i, r in enumerate(rects):
-            on = i == self.widths[key]
+            on = abs(table[i] - self.widths[key]) < 0.05
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(style.c("accent_soft") if on else style.c("hover"))
             p.drawRoundedRect(r, 7, 7)

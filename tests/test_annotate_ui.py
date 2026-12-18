@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -417,7 +417,9 @@ def test_pencil_case_fits_small_window(reader):
             assert pc._option_rects()[-1][2].bottom() <= h
             for d in dots:                                                       # 每顆顏色點下去都是它自己
                 assert 0 <= d.x() - pc._dot_r() and d.x() + pc._dot_r() <= pc.width()
-                assert pc._hit(d) == ("color", pc._palette()[dots.index(d)])
+                i = dots.index(d)
+                want = ("more", "") if i == len(pc._palette()) else ("color", pc._palette()[i])
+                assert pc._hit(d) == want
             for i, r in enumerate(widths):
                 assert pc._hit(r.center()) == ("width", str(i))
 
@@ -435,13 +437,15 @@ def test_pen_width_and_new_colors_used(reader):
     drag(reader, (100, 300), (160, 320), (220, 300))
     s = strokes_of(reader)[-1]
     assert s.width == ink.PEN_WIDTHS[2] and s.color == ink.PEN_COLORS[5]
-    assert reader.library.setting("pen_widths")["pen"] == 2
+    assert reader.library.setting("stroke_widths")["pen"] == ink.PEN_WIDTHS[2]
+    assert reader.library.setting("ink_colors")["pen"].lower() == ink.PEN_COLORS[5].lower()
     pc.set_tool("highlighter")
     QTest.mouseClick(pc, Qt.MouseButton.LeftButton, pos=pc._width_rects()[0].center().toPoint())
     drag(reader, (100, 400), (220, 400))
     assert strokes_of(reader)[-1].width == ink.HIGHLIGHT_WIDTHS[0]
     assert pc.stroke_width("pen") == ink.PEN_WIDTHS[2]                                 # 兩支筆各自記
-    pc.set_widths({"pen": 1, "highlighter": 1})
+    pc.set_widths({"pen": ink.PEN_WIDTH, "highlighter": ink.HIGHLIGHT_WIDTH})
+    pc.set_colors({"pen": ink.PEN_COLORS[0], "highlighter": ink.HIGHLIGHT_COLORS[0]})
 
 
 def test_editor_color_swatches_cover_all_colors(reader):
@@ -775,3 +779,204 @@ def test_rect_select(reader):
     drag(reader, (220, 720), (80, 560))                     # 由右下往左上拖也可以
     assert {s.id for s in lasso.strokes} == {inside.id, outside.id}
     pc.options["lasso"] = "free"
+
+
+# ---- 調色盤與粗細拉桿 ------------------------------------------------------------
+def open_picker(pc):
+    pc.resize(pc.width(), 800)
+    QTest.mouseClick(pc, Qt.MouseButton.LeftButton, pos=pc._dot_centers()[-1].toPoint())
+    assert pc.picker is not None and pc.picker.isVisible()
+    return pc.picker
+
+
+def test_picker_any_color_and_width(reader):
+    """「＋」打開調色盤：點色域換顏色、拉桿換粗細，畫出來的筆跡就是那個顏色與粗細；關掉後進最近用過，重開還在。"""
+    from notex.ui import ink
+
+    pc = reader.pencil
+    pc.set_tool("pen")
+    picker = open_picker(pc)
+    field = picker.field
+    QTest.mouseClick(field, Qt.MouseButton.LeftButton, pos=QPoint(int(field.width() * 0.6), field.height() - 4))  # 色相
+    QTest.mouseClick(field, Qt.MouseButton.LeftButton, pos=QPoint(200, 30))                                       # 鮮豔
+    chosen = picker.color()
+    assert chosen not in (c.lower() for c in ink.PEN_COLORS) and pc.color("pen") == chosen
+    picker.slider.setValue(picker.slider.maximum())
+    assert pc.stroke_width("pen") == 8.0 and picker.width_label.text() == "8.0 pt"
+    picker.hex.setText("#12ab34")
+    picker.hex.editingFinished.emit()
+    assert pc.color("pen") == "#12ab34"
+    picker.hex.setText("不是色碼")
+    picker.hex.editingFinished.emit()
+    assert pc.color("pen") == "#12ab34" and picker.hex.text() != "不是色碼"
+    picker.close()
+    QApplication.processEvents()
+    assert pc.picker is None and pc.recent["pen"][0] == "#12ab34"
+    assert reader.library.setting("recent_colors")["pen"][0] == "#12ab34"
+    assert pc._custom()                                       # 「＋」那顆塗成自訂色
+    drag(reader, (100, 300), (200, 330))
+    s = strokes_of(reader)[-1]
+    assert s.color == "#12ab34" and s.width == 8.0
+    # 再開一次：最近用過的點一下就換回來
+    pc.set_colors({"pen": ink.PEN_COLORS[1]})
+    picker = open_picker(pc)
+    assert len(picker._recent_buttons) == 1
+    QTest.mouseClick(picker._recent_buttons[0], Qt.MouseButton.LeftButton)
+    assert pc.color("pen") == "#12ab34"
+    picker.close()
+    pc.set_widths({"pen": ink.PEN_WIDTH})
+    pc.set_colors({"pen": ink.PEN_COLORS[0]})
+
+
+def test_highlighter_picker_stays_light(reader):
+    """螢光筆選不到會蓋住字的深色：色域最下面也夠淺，打深色色碼會被調淺並提示。"""
+    from PySide6.QtGui import QColor
+
+    from notex.ui import ink
+
+    pc = reader.pencil
+    pc.set_tool("highlighter")
+    picker = open_picker(pc)
+    field = picker.field
+    QTest.mouseClick(field, Qt.MouseButton.LeftButton, pos=QPoint(field.width() - 1, 139))   # 方塊右下角＝最深
+    assert QColor(pc.color("highlighter")).lightnessF() >= ink.HIGHLIGHT_MIN_L - 0.01
+    picker.hex.setText("#101060")
+    picker.hex.editingFinished.emit()
+    got = QColor(pc.color("highlighter"))
+    assert got.lightnessF() >= ink.HIGHLIGHT_MIN_L - 0.01 and picker.note.text()
+    assert abs(got.hslHueF() - QColor("#101060").hslHueF()) < 0.02             # 色相不變
+    picker.slider.setValue(0)
+    assert pc.stroke_width("highlighter") == 3.0
+    picker.close()
+    pc.set_widths({"highlighter": ink.HIGHLIGHT_WIDTH})
+    pc.set_colors({"highlighter": ink.HIGHLIGHT_COLORS[0]})
+
+
+def test_text_tool_picker_has_no_width(reader):
+    pc = reader.pencil
+    pc.set_tool("text")
+    picker = open_picker(pc)
+    assert picker.slider is None
+    picker.close()
+    pc.set_tool("hand")
+    assert pc._dot_centers() == []                              # 沒有顏色的工具也沒有「＋」
+
+
+def test_settings_load_and_migrate():
+    from notex.ui import ink
+    from notex.ui.pencil_case import PencilCase
+
+    pc = PencilCase()
+    # 舊版存的是細中粗的索引
+    pc.set_widths(PencilCase.widths_from_settings(None, {"pen": 2, "highlighter": 0}), notify=False)
+    assert pc.widths == {"pen": ink.PEN_WIDTHS[2], "highlighter": ink.HIGHLIGHT_WIDTHS[0]}
+    # 新版存 point；超出範圍、壞掉的值不採用或拉回範圍
+    pc.set_widths(PencilCase.widths_from_settings({"pen": 99, "highlighter": "x"}, {"pen": 0}), notify=False)
+    assert pc.widths["pen"] == 8.0 and pc.widths["highlighter"] == ink.HIGHLIGHT_WIDTHS[0]
+    pc.set_widths({"pen": float("nan"), "highlighter": True}, notify=False)
+    assert pc.widths["pen"] == 8.0
+    pc.set_colors({"pen": "#ABCDEF", "highlighter": "#000000", "text": "紅色", "shape": 3}, notify=False)
+    assert pc.colors["pen"] == "#abcdef" and pc.colors["text"] == ink.PEN_COLORS[0]
+    from PySide6.QtGui import QColor
+
+    assert QColor(pc.colors["highlighter"]).lightnessF() >= ink.HIGHLIGHT_MIN_L - 0.01
+    pc.set_recent({"pen": ["#111111", "壞的", 5] + ["#222222"] * 20, "highlighter": "不是清單"})
+    assert pc.recent["pen"][0] == "#111111" and len(pc.recent["pen"]) <= 8 and pc.recent["highlighter"] == []
+
+
+def test_highlighter_safe():
+    from PySide6.QtGui import QColor
+
+    from notex.ui import ink
+
+    for c in ink.HIGHLIGHT_COLORS:                              # 預設色本來就夠淺，不會被改
+        assert ink.highlighter_safe(c) == c.lower()
+    for dark in ("#000000", "#C62828", "#1A4FA0", "#333300"):
+        assert QColor(ink.highlighter_safe(dark)).lightnessF() >= ink.HIGHLIGHT_MIN_L - 0.01
+    assert ink.highlighter_safe("亂打") == ink.HIGHLIGHT_COLORS[0].lower()
+
+
+def test_width_slider_mapping():
+    from notex.ui.ink_picker import WIDTH_RANGE, slider_to_width, width_to_slider
+
+    for kind, (lo, hi) in WIDTH_RANGE.items():
+        assert slider_to_width(0, kind) == lo and slider_to_width(200, kind) == hi
+        for w in (lo, 1.4, 11.0, hi):
+            w = min(max(w, lo), hi)
+            assert abs(slider_to_width(width_to_slider(w, kind), kind) - w) <= max(0.1, w * 0.02)
+
+
+# ---- 快取圖層（寫字不隨筆數變慢） ------------------------------------------------------
+def view_pixels(r, layer: bool):
+    import numpy as np
+
+    r.canvas.use_layer = layer
+    img = r.scroll.viewport().grab().toImage().convertToFormat(QImage.Format.Format_RGB32)
+    r.canvas.use_layer = True
+    rows = np.frombuffer(img.constBits(), np.uint8).reshape(img.height(), img.bytesPerLine())
+    return rows[:, : img.width() * 4].copy()  # 複製：img 離開這個函式就釋放了
+
+
+def same_as_direct(r) -> bool:
+    """用快取圖層畫出來的畫面和每次全部重畫的一樣（容許反鋸齒的一點點差）。"""
+    import numpy as np
+
+    a, b = view_pixels(r, True).astype(int), view_pixels(r, False).astype(int)
+    return a.shape == b.shape and np.mean(np.abs(a - b) > 24) < 0.0005
+
+
+def test_layer_matches_direct_paint(reader):
+    """快取圖層：畫面和以前每次全部重畫一樣；新增、還原、換紙色、捲動、放大後都馬上跟著變，不會看到舊的。"""
+
+    r = reader
+    r.set_zoom(r._fit_page_zoom(), allow_curl=False)
+    QApplication.processEvents()
+    r.pencil.set_tool("pen")
+    drag(r, (80, 120), (200, 160), (300, 140))
+    r.pencil.set_tool("highlighter")
+    drag(r, (60, 200), (400, 200))
+    assert same_as_direct(r)
+    assert r.canvas._layer_cache is not None
+    before = view_pixels(r, True)
+    r.pencil.set_tool("pen")
+    drag(r, (100, 400), (300, 450))                       # 快取已經有了：新的一筆要出現
+    import numpy as np
+
+    assert not np.array_equal(before, view_pixels(r, True)) and same_as_direct(r)
+    r.undo()
+    assert np.array_equal(before, view_pixels(r, True)) or same_as_direct(r)
+    assert same_as_direct(r)
+    r.set_page_tint("night")
+    assert same_as_direct(r)
+    r.set_page_tint("white")
+    r.set_zoom(r._fit_page_zoom() * 2.2, allow_curl=False)
+    QApplication.processEvents()
+    bar = r.scroll.verticalScrollBar()
+    for v in (0, bar.maximum() // 3, bar.maximum()):      # 捲到快取範圍外：重建
+        bar.setValue(v)
+        assert same_as_direct(r)
+
+
+def test_layer_bypassed_while_moving_ink(reader):
+    """擦、拖、套索搬動時，被動到的那筆不能還留在快取圖上（看起來會有兩筆）。"""
+    r = reader
+    r.set_zoom(r._fit_page_zoom(), allow_curl=False)
+    r.pencil.set_tool("pen")
+    drag(r, (100, 300), (200, 330))
+    assert r.annot.committed_cacheable()
+    r.pencil.set_tool("lasso")
+    r.pencil.options["lasso"] = "rect"
+    drag(r, (80, 280), (230, 360))
+    QTest.mousePress(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, canvas_point(r, (150, 315)))
+    r.annot.move("lasso", QPointF(canvas_point(r, (250, 415))), r.canvas.page_rect().topLeft(), r.zoom)
+    assert not r.annot.committed_cacheable()
+    assert same_as_direct(r)
+    QTest.mouseRelease(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, canvas_point(r, (250, 415)))
+    assert r.annot.committed_cacheable() and same_as_direct(r)
+    r.pencil.options["lasso"] = "free"
+    r.pencil.set_tool("eraser")
+    QTest.mousePress(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, canvas_point(r, (250, 415)))
+    r.annot.move("eraser", QPointF(canvas_point(r, (300, 430))), r.canvas.page_rect().topLeft(), r.zoom)
+    assert same_as_direct(r)
+    QTest.mouseRelease(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, canvas_point(r, (300, 430)))
+    assert same_as_direct(r)

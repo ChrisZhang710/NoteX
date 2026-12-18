@@ -31,6 +31,7 @@ NOTE_COLORS = ["#FFE680", "#B8F0A0", "#FFB8D9", "#A8DDFF"]  # 黃＝疑問、綠
 PEN_WIDTHS = [0.8, 1.4, 2.6]          # point：細、中（原本的預設）、粗
 HIGHLIGHT_WIDTHS = [6.0, 11.0, 18.0]
 PEN_WIDTH = PEN_WIDTHS[1]
+HIGHLIGHT_MIN_L = 0.55   # 螢光筆最深只能到這個 HSL 亮度：它用 Multiply 疊在字上，再深就把字蓋掉了
 HIGHLIGHT_WIDTH = HIGHLIGHT_WIDTHS[1]
 TAB_H = 22              # 便利貼標籤高度（像素，縮放時不變）
 TAB_MAX_W = 128
@@ -41,6 +42,16 @@ GRID_PAPER = "#EEF6E8"
 GRID_MINOR = "#C4E0BA"
 GRID_MAJOR = "#93C487"
 GRID_STEP_PT = 72 / 25.4 * 5  # 5 mm 一格
+
+
+def highlighter_safe(color: str) -> str:
+    """螢光筆用得了的顏色：太深的保留色相與飽和度、調亮到 HIGHLIGHT_MIN_L。回傳小寫 #rrggbb。"""
+    c = QColor(color)
+    if not c.isValid():
+        return HIGHLIGHT_COLORS[0].lower()
+    if c.lightnessF() >= HIGHLIGHT_MIN_L:
+        return c.name()
+    return QColor.fromHslF(max(0.0, c.hslHueF()), c.hslSaturationF(), HIGHLIGHT_MIN_L).name()
 
 
 # ---- 方格紙頁 -------------------------------------------------------------------

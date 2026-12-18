@@ -25,6 +25,8 @@
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QGuiApplication, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QScrollArea, QSlider,
@@ -67,6 +69,10 @@ TOOL_CURSORS = {"hand": Qt.CursorShape.OpenHandCursor, "pen": Qt.CursorShape.Cro
                 "text": Qt.CursorShape.IBeamCursor, "sticky": Qt.CursorShape.PointingHandCursor}
 
 
+LAYER_MARGIN = (0.15, 0.6)      # 快取圖層比看得到的範圍左右各多 15%、上下各多 60%（捲動多半是上下）
+LAYER_MAX_PX = 8_000_000        # 快取圖層最多幾個實體像素（約 32 MB）
+
+
 class PageCanvas(QWidget):
     """放大檢視：畫一頁（先畫放大的底圖，高解析度圖到了再蓋上去）。大小 = 頁面 × 縮放 + 留白。"""
 
@@ -75,6 +81,8 @@ class PageCanvas(QWidget):
         self.reader = reader
         self.setMouseTracking(True)
         self._pan: tuple[QPointF, int, int] | None = None
+        self.use_layer = True       # 關掉＝每次都直接畫（測試拿來比對兩種畫法一模一樣）
+        self._layer_cache: tuple[tuple, QRectF, tuple[QPointF, QImage]] | None = None
         self.setCursor(Qt.CursorShape.OpenHandCursor)
 
     def page_rect(self) -> QRectF:
@@ -90,10 +98,79 @@ class PageCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         r = self.page_rect()
         self._paint_desk(p, ev.rect(), r)
+        reader = self.reader
+        annot = reader.annot
+        layer = self._layer(r) if self.use_layer and (annot is None or annot.committed_cacheable()) else None
+        if layer is not None:
+            p.drawImage(layer[0], layer[1])
+        else:
+            self._paint_page(p, r, QRectF(ev.rect()))
+            if annot is not None:
+                annot.paint_committed_ink(p, r.topLeft(), reader.zoom)
+        if annot is not None:
+            annot.paint_live_ink(p, r.topLeft(), reader.zoom)
+        tint.paint(p, r.intersected(QRectF(ev.rect())), reader.page_tint)
+        if annot is not None:
+            annot.paint_canvas_overlay(p, r.topLeft(), reader.zoom)
+        if reader.is_bookmarked():
+            paint_ribbon(p, QRectF(r.right() - 56, r.top() - 4, 24, 70))
+
+    def _layer(self, r: QRectF) -> tuple[QPointF, QImage] | None:
+        """看得到的那塊頁面（底圖＋已存的劃記）畫成一張圖留著。
+
+        寫字時每移動一下都要重畫，以前每次都把整頁筆跡重畫一遍，時間和筆數成正比（500 筆約 32 ms）；
+        現在只要貼這張圖再疊上正在畫的那一筆。圖比看得到的範圍上下左右多畫一段（LAYER_MARGIN），
+        捲動時大多只要貼圖，捲出範圍才重畫。content 要包含所有會改變這張圖的東西，漏了就會看到舊的。
+        """
+        reader = self.reader
+        sa = reader.scroll
+        dpr = self.devicePixelRatioF()
+        vw, vh = sa.viewport().width(), sa.viewport().height()
+        view = QRectF(sa.horizontalScrollBar().value(), sa.verticalScrollBar().value(), vw, vh).intersected(r)
+        if view.isEmpty():
+            return None
+        base = reader.fit_images.get(reader.page)
+        hi = reader.hires
+        annot = reader.annot
+        content = (reader.page_key() if reader.pages else None, annot.revision(reader.page) if annot else 0,
+                   reader.zoom, dpr, reader.page_tint == "night", r.getRect(), reader.is_grid(),
+                   (base[0].cacheKey(), base[1]) if base is not None else None,
+                   (hi["image"].cacheKey(), hi["clip"]) if hi and hi["page"] == reader.page and hi.get("image")
+                   else None)
+        cached = self._layer_cache
+        if cached is not None and cached[0] == content and cached[1].contains(view):
+            return cached[2]
+        # 多畫的範圍：總像素不超過 LAYER_MAX_PX（4K 螢幕也不會吃掉太多記憶體），至少是看得到的範圍
+        mx, my = vw * LAYER_MARGIN[0], vh * LAYER_MARGIN[1]
+        while mx + my > 0 and (vw + 2 * mx) * (vh + 2 * my) * dpr * dpr > LAYER_MAX_PX:
+            mx, my = mx * 0.7, my * 0.7
+        region = view.adjusted(-mx, -my, mx, my).intersected(r)
+        # 對齊實體像素：圖貼上去才不會被重新取樣而變糊
+        x0, y0 = math.floor(region.left() * dpr) / dpr, math.floor(region.top() * dpr) / dpr
+        w, h = math.ceil((region.right() - x0) * dpr), math.ceil((region.bottom() - y0) * dpr)
+        img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+        img.setDevicePixelRatio(dpr)
+        img.fill(Qt.GlobalColor.transparent)       # 頁面外的那一點邊是透明的，桌面會透出來
+        lp = QPainter(img)
+        lp.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        lp.translate(-x0, -y0)
+        self._paint_page(lp, r, QRectF(x0, y0, w / dpr, h / dpr))
+        if annot is not None:
+            annot.paint_committed_ink(lp, r.topLeft(), reader.zoom)
+        lp.end()
+        self._layer_cache = (content, QRectF(x0, y0, w / dpr, h / dpr), (QPointF(x0, y0), img))
+        return self._layer_cache[2]
+
+    def drop_layer(self) -> None:
+        """不再需要快取圖層時（關書）把記憶體放掉。"""
+        self._layer_cache = None
+
+    def _paint_page(self, p: QPainter, r: QRectF, clip: QRectF) -> None:
+        """紙（白紙或方格紙）＋頁面圖（適合大小的底圖，放大時再蓋高解析度圖）。"""
         p.fillRect(r, QColor("white"))
         reader = self.reader
         if reader.is_grid():
-            ink.paint_grid_paper(p, r.topLeft(), reader.page_size_pt(), reader.zoom, QRectF(ev.rect()))
+            ink.paint_grid_paper(p, r.topLeft(), reader.page_size_pt(), reader.zoom, clip)
         base = reader.fit_images.get(reader.page) if not reader.is_grid() else None
         if base is not None:
             p.drawImage(r, base[0])
@@ -106,13 +183,6 @@ class PageCanvas(QWidget):
                 z = reader.zoom
                 target = QRectF(r.left() + x0 * z, r.top() + y0 * z, (x1 - x0) * z, (y1 - y0) * z)
                 p.drawImage(target, hi["image"])
-        if reader.annot is not None:
-            reader.annot.paint_canvas_ink(p, r.topLeft(), reader.zoom)
-        tint.paint(p, r.intersected(QRectF(ev.rect())), reader.page_tint)
-        if reader.annot is not None:
-            reader.annot.paint_canvas_overlay(p, r.topLeft(), reader.zoom)
-        if reader.is_bookmarked():
-            paint_ribbon(p, QRectF(r.right() - 56, r.top() - 4, 24, 70))
 
     def _paint_desk(self, p: QPainter, dirty: QRect, page: QRectF) -> None:
         """桌面：暗角跟著視窗走，不跟著放大的頁面走（不然放大後四周全黑）。頁面蓋滿整個範圍時就不用畫。"""
@@ -418,8 +488,13 @@ class ReaderWindow(QWidget):
         self.pencil.snipRequested.connect(self.start_snip)
         self.pencil.set_snap(library.setting("pen_snap", []) or [], notify=False)
         self.pencil.snapChanged.connect(lambda kinds: library.set_setting("pen_snap", sorted(kinds)))
-        self.pencil.set_widths(library.setting("pen_widths", {}) or {}, notify=False)
-        self.pencil.widthsChanged.connect(lambda widths: library.set_setting("pen_widths", widths))
+        self.pencil.set_widths(PencilCase.widths_from_settings(library.setting("stroke_widths"),
+                                                               library.setting("pen_widths")), notify=False)
+        self.pencil.widthsChanged.connect(lambda widths: library.set_setting("stroke_widths", widths))
+        self.pencil.set_colors(library.setting("ink_colors", {}) or {}, notify=False)
+        self.pencil.colorsChanged.connect(lambda colors: library.set_setting("ink_colors", colors))
+        self.pencil.set_recent(library.setting("recent_colors", {}) or {})
+        self.pencil.recentChanged.connect(lambda recent: library.set_setting("recent_colors", recent))
         middle.addWidget(self.drawer)
         middle.addWidget(self.pencil)
         self.math = MathPanel(library, self.kernel, self.page_tag, lambda: self.page_key() if self.pages else "")
@@ -589,6 +664,7 @@ class ReaderWindow(QWidget):
             self.client.cancel(list(self.pending))
             self.client.close_doc(self.doc["doc"])
         self.book, self.doc = None, None
+        self.canvas.drop_layer()
         self._clear_search()
         self.links.reset()
         self._close_references()

@@ -109,19 +109,33 @@ class Annotator(QObject):
         return next((n for n in notes if n.id == note_id), None)
 
     # ---- 畫 -------------------------------------------------------------
-    def paint_canvas_ink(self, p: QPainter, origin: QPointF, zoom: float) -> None:
-        """寫在紙上的東西（之後會一起染色）。"""
-        strokes, notes = self.page_data(self.reader.page)
-        night = self.reader.page_tint == "night"
-        dpr = self.reader.devicePixelRatioF()
+    def _hidden(self) -> set[str]:
+        """正在擦、拖、套索搬動的東西：已存的那份先不畫。"""
         hidden = {s.id for s in self.erasing} if self.erasing else set()
         if self.drag is not None:
             hidden.add(self.drag[0].id)
         hidden |= self.lasso.hidden()
         if self.cut:
             hidden |= set(self.cut)
+        return hidden
+
+    def committed_cacheable(self) -> bool:
+        """已存的劃記現在畫出來和書庫裡一樣（沒有東西被藏起來或切開），可以用快取圖層（PageCanvas）。"""
+        return not self.cut and not self._hidden()
+
+    def paint_committed_ink(self, p: QPainter, origin: QPointF, zoom: float) -> None:
+        """寫在紙上、已經存起來的東西（之後會一起染色）。"""
+        strokes, notes = self.page_data(self.reader.page)
+        night = self.reader.page_tint == "night"
+        dpr = self.reader.devicePixelRatioF()
+        if self.cut:
             strokes = strokes + [piece for _, pieces in self.cut.values() for piece in pieces]
-        ink.paint_page_ink(p, strokes, notes, origin, self.reader.page_size_pt(), zoom, dpr, hidden, night)
+        ink.paint_page_ink(p, strokes, notes, origin, self.reader.page_size_pt(), zoom, dpr, self._hidden(), night)
+
+    def paint_live_ink(self, p: QPainter, origin: QPointF, zoom: float) -> None:
+        """正在畫的那一筆、拖曳中的文字方塊、套索搬動中的東西。每次滑鼠移動都會重畫，要很便宜。"""
+        night = self.reader.page_tint == "night"
+        dpr = self.reader.devicePixelRatioF()
         if self.live is not None:
             ink.paint_stroke(p, self.live, origin, zoom, night)
         if self.drag is not None:
