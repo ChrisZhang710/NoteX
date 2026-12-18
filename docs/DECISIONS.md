@@ -178,6 +178,16 @@
 - 開關兩支筆共用（鋼筆、螢光筆），便利貼手寫板也跟著；手寫計算板不套用（會害辨識）。開關畫成 iOS 撥動開關，
   視窗矮時改成亮起來的單字小籤。設定存在書庫 settings 的 pen_snap。
 
+## D30 2026-12-18 材質改用 CC0 照片、程式圖示自己畫
+- 程式產生的木紋近看像雜訊，換成 ambientCG 的照片材質（CC0，可重新散布、不必標示，仍記在 resources/ASSETS.md）。
+  原圖都能無縫拼貼，所以只轉向、縮放、調成色票的平均色（tools/build_textures.py），不裁切；木紋稍微模糊（先環繞補邊再模糊，接縫才不會出現）。
+  亞麻試過 Fabric061（像棋盤格）、Fabric030，選 Fabric036（有粗細不均的紗，最像 iOS 的亞麻）。
+- 材質 jpg 進 git（共約 530 KB）；skin.texture() 找不到檔案時退回原本的產生程式，所以不會因為少檔就開不了。
+- 程式圖示用 QPainter 畫（tools/build_icon.py），每個尺寸各畫一次，48 px 以下省略框線與布紋；不能用 offscreen 平台跑，
+  那裡沒有字型，N 會變成方塊。EXE（spec 的 icon=）、安裝檔（SetupIconFile）與視窗（setWindowIcon）共用同一個 .ico；
+  另外設 AppUserModelID，開發模式在工作列才不會顯示成 python.exe 的圖示。
+- 抓手工具原本是 ✋ emoji，改成自己畫的手。
+
 ## D29 2026-12-18 便利貼手寫存在 notes.ink（schema v8）
 - 不把手寫塞進 body（標題、搜尋、匯出都讀 body），另加一欄 JSON；座標用卡片像素，卡片上原樣畫。
 - 編輯器的手寫板放大 1.5 倍給滑鼠寫；寫到底下自動加長。只有手寫沒有字也算有內容（Note.is_blank）。

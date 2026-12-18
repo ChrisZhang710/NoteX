@@ -29,6 +29,9 @@ MODEL = ROOT / "models" / "pix2text-mfr"
 if not (MODEL / "encoder_model.onnx").exists():
     raise SystemExit("找不到 models\\pix2text-mfr：先執行 .venv\\Scripts\\python tools\\fetch_models.py")
 datas += [(str(f), "models/pix2text-mfr") for f in MODEL.iterdir() if f.is_file()]
+# 介面素材（照片材質、圖示）：開發時在 notex\resources\，打包後在 _MEIPASS 底下同名資料夾（paths.resource_dir）
+RES = ROOT / "notex" / "resources"
+datas += [(str(f), str(f.parent.relative_to(RES))) for f in RES.rglob("*") if f.is_file() and f.suffix != ".md"]
 
 # 內建 AI（Claude／Gemini／Llama）：金鑰存在 Windows 認證管理員，keyring 用 entry point 找後端，要連 metadata 一起收。
 hiddenimports += collect_submodules("keyring") + collect_submodules("google.genai") + ["anthropic", "ollama"]
@@ -71,6 +74,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="NoteX",
+    icon=str(ROOT / "notex" / "resources" / "notex.ico"),  # tools\build_icon.py 產生
     console=False,
     upx=False,
 )

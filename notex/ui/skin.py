@@ -1,4 +1,5 @@
-"""擬物化材質：全部用程式產生（不用任何 Apple 素材），第一次產生後快取成 PNG。
+"""擬物化材質：照片材質用 ambientCG 的 CC0 素材（notex/resources/textures，見 ASSETS.md 與 tools/build_textures.py），
+找不到檔案時退回程式產生（不用任何 Apple 素材），產生的結果快取成 PNG。
 
 材質（見 docs/UI_SPEC.md 色票）：
     wood()      書櫃背板的胡桃木紋（橫向木紋，可左右上下無縫拼貼）
@@ -22,7 +23,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QRadialGradient)
 
-from ..paths import local_app_dir
+from ..paths import local_app_dir, resource_dir
 
 SKIN_VERSION = 3
 
@@ -136,7 +137,12 @@ _GENERATORS = {
 
 @lru_cache(maxsize=None)
 def texture(name: str) -> QImage:
-    """取得材質圖（QImage，可在任何執行緒使用）。第一次會產生並寫入快取。"""
+    """取得材質圖（QImage，可在任何執行緒使用）。優先用內建的照片材質；沒有才產生並寫入快取。"""
+    photo = resource_dir() / "textures" / f"{name}.jpg"
+    if photo.exists():
+        img = QImage(str(photo))
+        if not img.isNull():
+            return img.convertToFormat(QImage.Format.Format_RGB32)
     folder = local_app_dir() / "skin"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{name}_v{SKIN_VERSION}.png"

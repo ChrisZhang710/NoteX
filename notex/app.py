@@ -9,13 +9,15 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, Qt
-from PySide6.QtGui import QPixmap, QSurfaceFormat
+from PySide6.QtGui import QIcon, QPixmap, QSurfaceFormat
 from PySide6.QtWidgets import QApplication, QGraphicsOpacityEffect, QLabel, QMainWindow, QStackedWidget, QWidget
 
 from . import APP_NAME, __version__
+from .paths import resource_dir
 from .core.importer import BookImporter
 from .core.library import Library
 from .render.client import RenderClient
@@ -126,12 +128,27 @@ class MainWindow(QMainWindow):
         super().closeEvent(ev)
 
 
+def _set_app_user_model_id() -> None:
+    """Windows 工作列依 AppUserModelID 分組並取圖示；不設的話開發模式會顯示成 python.exe 的圖示。"""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("NoteX.Reader")
+    except (AttributeError, OSError):
+        pass
+
+
 def run(argv: list[str]) -> int:
     QSurfaceFormat.setDefaultFormat(default_surface_format())
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    _set_app_user_model_id()
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
+    icon = resource_dir() / "notex.ico"   # tools\build_icon.py 產生；視窗左上角與工作列都用它
+    if icon.exists():
+        app.setWindowIcon(QIcon(str(icon)))
     apply_theme(app)
     win = MainWindow()
     win.show()

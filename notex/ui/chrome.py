@@ -106,10 +106,11 @@ class MetalButton(QAbstractButton):
             top, bottom = QColor("#7F98BB"), QColor("#4C6A93")
         if self.isDown():
             top, bottom = bottom.darker(115), top.darker(115)
-        elif self.underMouse():
+        elif self.underMouse() and self.isEnabled():
             top, bottom = top.lighter(108), bottom.lighter(108)
         if not self.isEnabled():
-            top, bottom = top.lighter(115), bottom.lighter(125)
+            # 停用：整顆變淡（iOS 的作法）。只把顏色調亮的話，光澤分界線會穿過淡色的字，看起來像刪除線
+            p.setOpacity(0.45)
         g = QLinearGradient(r.topLeft(), r.bottomLeft())
         g.setColorAt(0, top)
         g.setColorAt(0.5, top.darker(103))
@@ -123,8 +124,7 @@ class MetalButton(QAbstractButton):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(self._shape(r.adjusted(1, 1, -1, -1)))
         text_rect = r.adjusted(10 if self.kind == "back" else 0, 0, 0, 0)
-        color = QColor("white") if self.isEnabled() else QColor(255, 255, 255, 140)
-        skin.draw_embossed_text(p, text_rect, self.text(), self.font(), color=color,
+        skin.draw_embossed_text(p, text_rect, self.text(), self.font(), color=QColor("white"),
                                 shadow=QColor(30, 40, 60, 180), dy=-1)
 
     def enterEvent(self, ev) -> None:
@@ -152,7 +152,7 @@ class Toast(QLabel):
         self.setStyleSheet("QLabel{background: rgba(24,20,14,215); color: #FFF8E8; border-radius: 12px;"
                            " border: 1px solid rgba(255,240,210,60); padding: 10px 18px;}")
         # 先依文字算寬度再固定，否則 wordWrap 的 QLabel 會縮成很窄
-        text_w = self.fontMetrics().horizontalAdvance(text) + 40
+        text_w = self.fontMetrics().horizontalAdvance(text) + 56  # 左右 padding 18 + 邊框 + 餘裕（差幾 px 就會折行）
         self.setFixedWidth(max(120, min(text_w, 560, host.width() - 40)))
         self.adjustSize()
         self.move((host.width() - self.width()) // 2, host.height() - self.height() - 64)  # 不壓到底部工具列

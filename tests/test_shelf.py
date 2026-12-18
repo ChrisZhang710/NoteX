@@ -126,16 +126,34 @@ def test_crop_keeps_aspect(app):
     assert out.height() == 900  # 寬圖：以高度為準取最大範圍
 
 
-def test_skin_textures_cached(app):
+def test_skin_photo_textures(app):
+    """內建的 CC0 照片材質（notex/resources/textures）都讀得到。"""
     from notex.ui import skin
 
-    t0 = time.perf_counter()
-    wood = skin.texture("wood")
-    assert wood.width() == 1024 and wood.height() == 512
     skin.texture.cache_clear()
-    again = skin.texture("wood")  # 第二次從 PNG 快取讀
-    assert again.size() == wood.size()
-    assert time.perf_counter() - t0 < 10
+    for name in ("wood", "plank", "linen", "leather"):
+        img = skin.texture(name)
+        assert not img.isNull() and img.width() >= 512 and img.height() >= 512, name
+
+
+def test_skin_textures_fallback_cached(app, tmp_path, monkeypatch):
+    """找不到照片材質時退回程式產生，第二次從 PNG 快取讀。"""
+    from notex.ui import skin
+
+    monkeypatch.setattr(skin, "resource_dir", lambda: tmp_path / "no_resources")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    skin.texture.cache_clear()
+    try:
+        t0 = time.perf_counter()
+        wood = skin.texture("wood")
+        assert wood.width() == 1024 and wood.height() == 512
+        assert list((tmp_path / "NoteX" / "skin").glob("wood_v*.png"))
+        skin.texture.cache_clear()
+        again = skin.texture("wood")
+        assert again.size() == wood.size()
+        assert time.perf_counter() - t0 < 10
+    finally:
+        skin.texture.cache_clear()  # 別讓後面的測試拿到產生的材質
 
 
 @pytest.fixture

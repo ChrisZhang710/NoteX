@@ -49,7 +49,9 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/shelf.py` | ✅ | ShelfWindow（工具列、拖放、右鍵選單、刪除確認）＋ ShelfView（QPainter 畫整面書櫃） |
 | `notex/ui/chrome.py` | ✅ | MetalBar 金屬工具列、MetalButton（一般／返回箭頭／完成）、Toast 提示 |
 | `notex/ui/cover_editor.py` | ✅ | 封面編輯器：第一頁／書中某頁／圖片裁切 3:4／布面燙金書皮 |
-| `notex/ui/skin.py` | ✅ | 材質用 numpy 雜訊產生並快取 PNG（木紋、層板、亞麻、皮革）、布面書皮、金屬列、浮雕字 |
+| `notex/ui/skin.py` | ✅ | 材質：優先讀 `resources/textures/*.jpg`（CC0 照片），沒有才用 numpy 雜訊產生並快取 PNG；布面書皮、金屬列、浮雕字 |
+| `notex/resources/` | ✅ | 唯讀素材：`textures/`（木紋、層板、亞麻、皮革）、`notex.ico`、`icons/notex.png`；來源與授權見 `ASSETS.md`。打包時收進 `_internal\`（`paths.resource_dir()`） |
+| `tools/build_textures.py`、`tools/build_icon.py` | ✅ | 從 ambientCG 原圖產生材質；畫程式圖示（多尺寸 .ico） |
 | `notex/ui/reader.py` | ✅ | ReaderWindow：捲頁檢視（PageCurlWidget）↔ 放大檢視（PageCanvas）、渲染快取與預渲染、高解析度重繪、目錄／書籤抽屜、頁面滑桿、跳頁 |
 | `notex/core/pagenum.py` | ✅ | PageNumbers：頁序 ↔ 印刷頁碼（PDF 標籤或 page_offset、羅馬數字、#N） |
 | `notex/core/annotations.py` | ✅ | AnnotationStore（strokes、notes 的 CRUD、每頁 revision）、UndoStack 與指令物件 |

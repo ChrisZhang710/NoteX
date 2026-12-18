@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen, QTransform
 from PySide6.QtWidgets import QWidget
 
 from ..core.geometry import SHAPES
@@ -299,11 +299,26 @@ class PencilCase(QWidget):
         p.drawRoundedRect(rect, radius, radius)
 
     def _draw_hand(self, p: QPainter) -> None:
-        self._body(p, QRectF(4, -12, 52, 24), "#D9D2C3", "#A69C88", 6)
-        p.setPen(QColor(70, 60, 45))
-        f = skin.ui_font(13)
-        p.setFont(f)
-        p.drawText(QRectF(4, -12, 52, 24), Qt.AlignmentFlag.AlignCenter, "✋")
+        """象牙色的小牌子上一隻張開的手（不用 emoji：每台電腦的 emoji 字型長得不一樣）。"""
+        self._body(p, QRectF(4, -12, 52, 24), "#EDE6D6", "#B9AE96", 6)
+        hand = QPainterPath()
+        hand.addRoundedRect(QRectF(23, -3, 15, 13), 5, 5)                    # 手掌
+        for x, top in ((23.2, -8.5), (27.0, -10.5), (30.8, -10.0), (34.6, -7.5)):  # 四根手指
+            finger = QPainterPath()
+            finger.addRoundedRect(QRectF(x, top, 3.6, 10), 1.8, 1.8)
+            hand = hand.united(finger)
+        thumb = QPainterPath()
+        thumb.addRoundedRect(QRectF(0, -1.9, 10.5, 3.8), 1.9, 1.9)           # 從手掌左側往左上伸出去
+        thumb = QTransform().translate(25.5, 5).rotate(215).map(thumb)
+        hand = hand.united(thumb)
+        g = QLinearGradient(QPointF(0, -11), QPointF(0, 10))
+        g.setColorAt(0, QColor("#FBE3C8"))
+        g.setColorAt(1, QColor("#E2B48C"))
+        p.setPen(QPen(QColor(110, 75, 45), 1.0))
+        p.setBrush(g)
+        p.drawPath(hand)
+        p.setPen(QPen(QColor(150, 105, 70, 150), 0.7))                          # 掌紋
+        p.drawLine(QPointF(27, 3), QPointF(33, 1.5))
 
     def _draw_pen(self, p: QPainter) -> None:
         color = self.colors["pen"]

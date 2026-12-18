@@ -25,6 +25,8 @@ OutputBaseFilename=NoteX-Setup-{#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; 程式圖示：tools\build_icon.py 產生
+SetupIconFile=..\notex\resources\notex.ico
 UninstallDisplayIcon={app}\NoteX.exe
 CloseApplications=yes
 
