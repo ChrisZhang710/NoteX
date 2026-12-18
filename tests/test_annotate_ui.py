@@ -752,3 +752,26 @@ def test_page_buttons(reader):
     assert wait_until(lambda: reader.page == 0 and not reader.curl.isAnimating(), 10)
     reader.go_to(reader.page_count() - 1)
     assert not reader.bottom.btn_next.isEnabled()
+
+
+def test_rect_select(reader):
+    """方形選取：框住的選到，框外的沒選到；選到後照樣能拖曳移動。"""
+    reader.pencil.set_tool("pen")
+    drag(reader, (100, 600), (200, 600), mods=Qt.KeyboardModifier.ShiftModifier)
+    drag(reader, (100, 700), (200, 700), mods=Qt.KeyboardModifier.ShiftModifier)
+    inside, outside = strokes_of(reader)
+    reader.pencil.set_tool("lasso")
+    pc = reader.pencil
+    pc.resize(pc.width(), 800)
+    rect_option = next(r for value, _, r in pc._option_rects() if value == "rect")
+    QTest.mouseClick(pc, Qt.MouseButton.LeftButton, pos=rect_option.center().toPoint())
+    assert pc.option("lasso") == "rect"
+    lasso = reader.annot.lasso
+    drag(reader, (80, 570), (150, 600), (220, 640))        # 拖的路徑歪歪的也沒關係：只看起點和終點
+    assert len(lasso.loop or []) == 0 and [s.id for s in lasso.strokes] == [inside.id]
+    drag(reader, (150, 600), (150, 650))
+    moved = {s.id: s for s in strokes_of(reader)}
+    assert abs(moved[inside.id].points[0][1] - 650) < 2 and abs(moved[outside.id].points[0][1] - 700) < 2
+    drag(reader, (220, 720), (80, 560))                     # 由右下往左上拖也可以
+    assert {s.id for s in lasso.strokes} == {inside.id, outside.id}
+    pc.options["lasso"] = "free"

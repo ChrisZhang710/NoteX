@@ -52,7 +52,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 363 項（362 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 364 項（363 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -115,6 +115,9 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - 新增依賴：裝進 .venv、加到 pyproject.toml、重新 `pip freeze > requirements.lock.txt`，打包有資料檔的套件要加進 packaging/notex.spec 的 collect_all 清單。
 
 ## 已知問題／待辦
+- **頁上筆跡多時寫字會卡**：筆每移動一下就把整頁筆跡重畫一次，時間和筆數成正比（150 筆 13 ms、500 筆 32 ms、1500 筆 85 ms，
+  `spikes\ink_live_benchmark.py`）。手寫滿一頁很容易到 500 筆。解法：把「頁面＋已存的筆跡」畫成一張快取圖，寫字時只疊正在畫的那一筆。
+  儲存沒有問題：7.5 萬筆約 35 MB，存一筆 0.4 ms，翻頁讀一頁 1 ms（`spikes\ink_storage_benchmark.py`）；刪掉的空間要 VACUUM 才會還。
 - 頁邊延伸的開關不在復原（Ctrl+Z）裡；收掉之後再復原延伸區的筆跡，要重新打開延伸區才看得到。
 - 參考小窗是釘選當下的快照，之後在那頁新寫的東西不會出現。
 - 改了匯出工作（render/export.py 的 job）的欄位時，notex/selftest.py 裡手寫的那份也要改。

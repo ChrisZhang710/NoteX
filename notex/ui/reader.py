@@ -525,7 +525,11 @@ class ReaderWindow(QWidget):
         try:
             doc = self.client.open(book.file_path).result(timeout=120)
         except Exception as exc:
-            QMessageBox.critical(self, APP_NAME, f"無法開啟「{book.title}」：\n{str(exc).splitlines()[0]}")
+            if isinstance(exc, TimeoutError):
+                reason = "讀檔逾時（檔案太大或渲染行程沒有回應），請再試一次"
+            else:  # 有的例外沒有訊息（str 是空字串）
+                reason = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
+            QMessageBox.critical(self, APP_NAME, f"無法開啟「{book.title}」：\n{reason}")
             return False
         self.book, self.doc = book, doc
         self._dispose_annotator()
@@ -1009,7 +1013,7 @@ class ReaderWindow(QWidget):
     def _on_failed(self, req_id: int, message: str) -> None:
         info = self.pending.pop(req_id, None)
         if info is not None:
-            show_toast(self, f"第 {info[1] + 1} 頁{'截圖' if info[0] == 'snip' else '渲染'}失敗：{message.splitlines()[0]}", 4000)
+            show_toast(self, f"第 {info[1] + 1} 頁{'截圖' if info[0] == 'snip' else '渲染'}失敗：{(message.splitlines() or ['未知錯誤'])[0]}", 4000)
 
     def _show_curl(self) -> None:
         front = self.fit_images.get(self.page)

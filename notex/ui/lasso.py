@@ -1,5 +1,7 @@
 """套索：圈選鋼筆、螢光筆筆跡與文字方塊，拖曳移動、拉右下角縮放、Delete 刪除。
 
+兩種選法（鉛筆盒套索下面切換）：自由圈（手畫一圈）、方形（拖一個矩形）。方形也是存成四個角的圈，之後的判定完全一樣。
+
 由 Annotator 擁有並轉交滑鼠事件（座標慣例相同：pos 是畫布像素，pt 是頁面 point）。
 拖曳中只改 self.moved（副本），放開才寫進書庫，一次動作＝一個復原步驟。便利貼標籤不參與（它的位置由頁緣決定）。
 """
@@ -72,8 +74,14 @@ class Lasso:
             self.clear()
             self.loop = [(pt.x(), pt.y())]
 
+    def rect_mode(self) -> bool:
+        return self.annot.reader.pencil.option("lasso") == "rect"
+
     def move(self, pt: QPointF) -> None:
-        if self.loop is not None:
+        if self.loop is not None and self.rect_mode():
+            (x0, y0), x1, y1 = self.loop[0], pt.x(), pt.y()
+            self.loop = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        elif self.loop is not None:
             self.loop.append((pt.x(), pt.y()))
         elif self.mode:
             w, h = self.annot.reader.page_size_pt()
