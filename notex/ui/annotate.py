@@ -205,14 +205,14 @@ class Annotator(QObject):
         if tool in ("pen", "highlighter"):
             if not inside:
                 return True
-            width = ink.PEN_WIDTH if tool == "pen" else ink.HIGHLIGHT_WIDTH
+            width = self.reader.pencil.stroke_width(tool)
             self.live = Stroke.new(page_key, tool, self.reader.pencil.color(tool), width, [(pt.x(), pt.y())])
             self._close_hover()
             return True
         if tool == "shape":
             if inside:
                 self.shape = (self.reader.pencil.option("shape"), (pt.x(), pt.y()))
-                self.live = Stroke.new(page_key, "pen", self.reader.pencil.color("shape"), ink.PEN_WIDTH,
+                self.live = Stroke.new(page_key, "pen", self.reader.pencil.color("shape"), self.reader.pencil.stroke_width("shape"),
                                        [(pt.x(), pt.y())])
             return True
         if tool == "lasso":

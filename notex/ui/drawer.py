@@ -1,4 +1,4 @@
-"""閱讀器左側的皮革抽屜：目錄、書籤、筆記（便利貼與文字方塊）、錯題本、搜尋五個分頁。
+"""閱讀器左側的側欄（擬物化時代是皮革抽屜）：目錄、書籤、筆記（便利貼與文字方塊）、錯題本、搜尋五個分頁。
 
 只負責顯示與發訊號，不碰書庫也不碰渲染行程：內容由 ReaderWindow 塞進來（set_toc／set_bookmarks／set_notes／
 add_hit），點了項目發 pageChosen(page_key)。搜尋的執行在 ui/book_search.py。
@@ -8,13 +8,13 @@ add_hit），點了項目發 pageChosen(page_key)。搜尋的執行在 ui/book_s
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen
+from PySide6.QtCore import QPointF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon, QPainter, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
                                QPushButton, QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core.pagenum import PageNumbers
-from . import skin
+from . import style
 
 TOC, MARKS, NOTES, SNIPS, SEARCH = range(5)
 SEARCH_DELAY_MS = 350
@@ -31,25 +31,33 @@ class Drawer(QFrame):
     snipAction = Signal(str, str)   # copy / done / delete, 截圖 id
 
     STYLE = """
-        QTreeWidget, QListWidget { background: transparent; border: none; color: #F3E6CF; font-size: 10.5pt; }
-        QTreeWidget::item, QListWidget::item { padding: 4px 2px; }
-        QTreeWidget::item:selected, QListWidget::item:selected { background: rgba(255,255,255,45); color: white; }
-        QTreeWidget::item:hover, QListWidget::item:hover { background: rgba(255,255,255,22); }
+        QTreeWidget, QListWidget { background: transparent; border: none; color: @text; font-size: 10pt;
+                                   outline: none; }
+        QTreeWidget::item, QListWidget::item { padding: 5px 4px; border-radius: 6px; }
+        QTreeWidget::item:selected, QListWidget::item:selected { background: @accent_soft; color: @text; }
+        QTreeWidget::item:hover, QListWidget::item:hover { background: @hover; }
         QHeaderView::section { background: transparent; }
-        QPushButton { color: #F3E6CF; background: rgba(0,0,0,60); border: 1px solid rgba(0,0,0,120);
-                      padding: 5px 4px; font-weight: bold; }
-        QPushButton:checked { background: rgba(255,255,255,40); color: white; }
-        QLabel { color: rgba(243,230,207,160); padding: 12px; }
-        QLineEdit { background: rgba(255,250,240,235); color: #2B2117; border: 1px solid rgba(0,0,0,140);
-                    border-radius: 4px; padding: 5px 8px; font-size: 10.5pt; }
+        QPushButton { color: @text2; background: transparent; border: none; border-radius: 6px;
+                      padding: 5px 4px; font-weight: 600; }
+        QPushButton:hover { color: @text; }
+        QPushButton:checked { background: @surface; color: @text; border: 1px solid @line; }
+        QLabel { color: @text2; padding: 12px; }
+        QLineEdit { background: @field; color: @text; border: 1px solid @line2;
+                    border-radius: 8px; padding: 6px 9px; font-size: 10pt; }
+        QLineEdit:focus { border: 1px solid @accent; }
+        #segments { background: @hover; border-radius: 8px; }
     """
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedWidth(300)
-        self.setStyleSheet(self.STYLE)
-        tabs = QHBoxLayout()
-        tabs.setSpacing(0)
+        style.sheet(self, self.STYLE)
+        segments = QWidget()                     # 分頁做成「分段控制」：灰底膠囊，選中的那段是白色
+        segments.setObjectName("segments")
+        tabs = QHBoxLayout(segments)
+        tabs.setContentsMargins(3, 3, 3, 3)
+        tabs.setSpacing(2)
+        self.segments = segments
         self.tabs: list[QPushButton] = []
         for i, name in enumerate(("目錄", "書籤", "筆記", "錯題", "搜尋")):
             b = QPushButton(name)
@@ -107,7 +115,7 @@ class Drawer(QFrame):
             self.stack.addWidget(w)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 12, 10, 10)
-        lay.addLayout(tabs)
+        lay.addWidget(segments)
         lay.addWidget(self.stack, 1)
         self.tab = TOC
         self.show_tab(TOC)
@@ -258,11 +266,6 @@ class Drawer(QFrame):
 
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
-        p.fillRect(self.rect(), skin.brush("leather"))
-        # 右側縫線與陰影
-        p.setPen(QPen(QColor(230, 200, 150, 120), 1.2, Qt.PenStyle.DashLine))
-        p.drawLine(self.width() - 7, 4, self.width() - 7, self.height() - 4)
-        g = QLinearGradient(self.width() - 4, 0, self.width(), 0)
-        g.setColorAt(0, QColor(0, 0, 0, 0))
-        g.setColorAt(1, QColor(0, 0, 0, 120))
-        p.fillRect(QRectF(self.width() - 4, 0, 4, self.height()), g)
+        p.fillRect(self.rect(), style.c("surface2"))
+        p.setPen(QPen(style.c("line"), 1))
+        p.drawLine(QPointF(self.width() - 0.5, 0), QPointF(self.width() - 0.5, self.height()))

@@ -1,76 +1,93 @@
-"""整個程式共用的外觀：固定的暖色淺底調色盤＋對話框、選單、捲軸、提示的樣式表。
+"""整個程式共用的外觀：調色盤＋對話框、選單、輸入框、捲軸、提示的樣式表（現代風，淺色／深色跟著 Windows）。
 
-為什麼固定：不指定的話對話框會跟著 Windows 深色模式變黑，和木頭、紙張的畫面格格不入，
-而且我們自己寫死的深色文字會看不見。
-
-自繪的元件（書櫃、工具列、鉛筆盒、便利貼）不受影響；自己有 setStyleSheet 的元件以自己的為準。
+顏色都來自 style.py 的 token；apply_theme(app) 啟動時呼叫一次（之後 Windows 切換模式會自動重套）。
+自繪的元件（書櫃、工具列、鉛筆盒、便利貼）在 paintEvent 裡自己向 style 取顏色。
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QApplication
 
-from . import skin
-
-PAPER = "#F7F1E3"
-INK = "#33291B"
+from . import style
 
 _STYLE = """
-QDialog, QMessageBox, QInputDialog { background: #F2EADA; }
-QDialog QLabel, QMessageBox QLabel { color: #33291B; background: transparent; }
+QDialog, QMessageBox, QInputDialog { background: @bg; }
+QDialog QLabel, QMessageBox QLabel { color: @text; background: transparent; }
+QDialog QGroupBox { color: @text2; border: 1px solid @line; border-radius: 10px; margin-top: 14px; padding: 8px; }
+QDialog QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
+QDialog QCheckBox, QDialog QRadioButton { color: @text; spacing: 7px; }
 
-QDialog QPushButton { color: #3A2E1C; border: 1px solid #A8936B; border-radius: 6px; padding: 5px 16px;
-    min-height: 18px;
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #FFFCF4, stop:0.5 #F3E9D2, stop:1 #E3D4B3); }
-QDialog QPushButton:hover { border-color: #7D673D;
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #FFFFFF, stop:1 #EFE2C4); }
-QDialog QPushButton:pressed { background: #DCCBA4; }
-QDialog QPushButton:disabled { color: #A89C84; border-color: #CFC2A4; }
-QDialog QPushButton:default { color: white; border-color: #24508F; font-weight: bold;
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #6FA0E6, stop:0.5 #4C82D2, stop:1 #2F66B8); }
-QDialog QPushButton:default:pressed { background: #2F66B8; }
+QPushButton { color: @text; border: 1px solid @line2; border-radius: 7px; padding: 5px 16px; min-height: 18px;
+    background: @surface; }
+QPushButton:hover { background: @hover; }
+QPushButton:pressed { background: @pressed; }
+QPushButton:disabled { color: @text3; border-color: @line; }
+QPushButton:default { color: @on_accent; border: 1px solid @accent; background: @accent; font-weight: 600; }
+QPushButton:default:hover { background: @accent_hover; border-color: @accent_hover; }
 
-QDialog QLineEdit, QDialog QPlainTextEdit, QDialog QTextEdit, QDialog QSpinBox, QDialog QComboBox,
-QDialog QListView, QDialog QTreeView {
-    background: #FFFDF8; color: #2A2217; border: 1px solid #B9A87F; border-radius: 5px; padding: 4px;
-    selection-background-color: #9CC2F0; selection-color: #101010; }
-QDialog QLineEdit:focus, QDialog QPlainTextEdit:focus, QDialog QSpinBox:focus, QDialog QComboBox:focus {
-    border: 1px solid #4C82D2; }
+QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QListView, QTreeView, QListWidget {
+    background: @field; color: @text; border: 1px solid @line2; border-radius: 7px; padding: 4px 6px;
+    selection-background-color: @accent; selection-color: @on_accent; }
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QComboBox:focus {
+    border: 1px solid @accent; }
+QComboBox::drop-down { border: none; width: 22px; }
+QComboBox QAbstractItemView { background: @surface; color: @text; border: 1px solid @line2;
+    selection-background-color: @accent_soft; selection-color: @text; outline: none; }
 
-QMenu { background: #FBF6EA; color: #33291B; border: 1px solid #A8936B; padding: 5px 0; }
-QMenu::item { padding: 6px 28px 6px 22px; }
-QMenu::item:selected { background: #4C82D2; color: white; }
-QMenu::item:disabled { color: #A89C84; }
-QMenu::separator { height: 1px; background: #DDCFAF; margin: 5px 10px; }
+QMenu { background: @surface; color: @text; border: 1px solid @line2; border-radius: 10px; padding: 6px; }
+QMenu::item { padding: 6px 26px 6px 14px; border-radius: 6px; }
+QMenu::item:selected { background: @accent; color: @on_accent; }
+QMenu::item:disabled { color: @text3; }
+QMenu::separator { height: 1px; background: @line; margin: 5px 8px; }
+QMenu::indicator { width: 14px; height: 14px; margin-left: 4px; }
 
-QToolTip { background: #FFF6D2; color: #3A2E1C; border: 1px solid #B79E5C; padding: 4px 7px; }
+QToolTip { background: @tooltip; color: @on_tooltip; border: none; border-radius: 6px; padding: 5px 8px; }
 
-QScrollBar:vertical { background: transparent; width: 11px; margin: 0; }
-QScrollBar:horizontal { background: transparent; height: 11px; margin: 0; }
-QScrollBar::handle { background: rgba(120, 100, 70, 130); border-radius: 4px; margin: 2px; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 0; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 0; }
+QScrollBar::handle { background: @scroll; border-radius: 3px; margin: 2px; }
 QScrollBar::handle:vertical { min-height: 36px; }
 QScrollBar::handle:horizontal { min-width: 36px; }
-QScrollBar::handle:hover { background: rgba(120, 100, 70, 210); }
+QScrollBar::handle:hover { background: @text2; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
 QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+
+QSplitter::handle { background: @line; }
+QTabBar::tab { color: @text2; padding: 6px 12px; border: none; }
+QTabBar::tab:selected { color: @text; border-bottom: 2px solid @accent; }
 """
+
+_installed = False
 
 
 def apply_theme(app: QApplication) -> None:
+    """啟動時呼叫：決定淺色或深色、套調色盤與樣式表、開始監聽 Windows 的切換。"""
+    global _installed
+    if not _installed:
+        _installed = True
+        style.install(app)      # 會回頭呼叫 _apply
+    else:
+        _apply(app)
+
+
+def _apply(app: QApplication) -> None:
     app.setStyle("Fusion")  # 各版本 Windows 長相一致，樣式表也最可靠
-    app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     pal = QPalette()
-    for role, color in [
-        (QPalette.ColorRole.Window, "#F2EADA"), (QPalette.ColorRole.WindowText, INK),
-        (QPalette.ColorRole.Base, "#FFFDF8"), (QPalette.ColorRole.AlternateBase, PAPER),
-        (QPalette.ColorRole.Text, INK), (QPalette.ColorRole.Button, "#EFE4CB"),
-        (QPalette.ColorRole.ButtonText, INK), (QPalette.ColorRole.Highlight, "#4C82D2"),
-        (QPalette.ColorRole.HighlightedText, "#FFFFFF"), (QPalette.ColorRole.ToolTipBase, "#FFF6D2"),
-        (QPalette.ColorRole.ToolTipText, INK), (QPalette.ColorRole.PlaceholderText, "#9C907A"),
+    for role, name in [
+        (QPalette.ColorRole.Window, "bg"), (QPalette.ColorRole.WindowText, "text"),
+        (QPalette.ColorRole.Base, "field"), (QPalette.ColorRole.AlternateBase, "surface2"),
+        (QPalette.ColorRole.Text, "text"), (QPalette.ColorRole.Button, "surface"),
+        (QPalette.ColorRole.ButtonText, "text"), (QPalette.ColorRole.Highlight, "accent"),
+        (QPalette.ColorRole.HighlightedText, "on_accent"), (QPalette.ColorRole.ToolTipBase, "tooltip"),
+        (QPalette.ColorRole.ToolTipText, "on_tooltip"), (QPalette.ColorRole.PlaceholderText, "text3"),
+        (QPalette.ColorRole.Link, "accent"), (QPalette.ColorRole.Mid, "line2"),
     ]:
-        pal.setColor(role, QColor(color))
+        pal.setColor(role, style.c(name))
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, style.c("text3"))
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText, style.c("text3"))
+    pal.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, style.c("text3"))
     app.setPalette(pal)
-    app.setFont(skin.ui_font(9.5))
-    app.setStyleSheet(_STYLE)
+    app.setFont(style.font(9.5))
+    app.setStyleSheet(style.fill(_STYLE))
+    # 注意：不要呼叫 styleHints().setColorScheme()，設了之後 Qt 就不再回報 Windows 的淺色／深色切換

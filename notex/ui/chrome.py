@@ -1,20 +1,23 @@
-"""共用的擬物化外框元件：金屬工具列、工具列按鈕、浮動提示（toast）。
+"""共用的外框元件（現代風）：頂部工具列、工具列按鈕、浮動提示（toast）。
 
-MetalBar：高 44 px 的藍灰金屬列，左／中／右三區各是一個 QHBoxLayout（left、center、right 屬性）。
-MetalButton：圓角內凹按鈕；kind="back" 時左側是箭頭形（iOS 的「‹ 返回」），kind="done" 是亮藍色（編輯中的「完成」）。
-Toast：疊在任一元件上方的黑色半透明圓角提示，幾秒後自動淡出。
+MetalBar：高 48 px 的工具列（半透明白／深灰＋底部細線），左／中／右三區各是一個 QHBoxLayout
+（left、center、right 屬性）。名稱沿用擬物化時代，免得到處改。
+MetalButton：扁平的工具列按鈕，滑過才出現淡底色；kind="back" 是藍色「‹ 返回」，kind="done" 是開著的狀態
+（淡藍底＋藍字，例如開著的面板、編輯中的「完成」），kind="primary" 是實心藍（主要動作）。
+Toast：疊在任一元件上方的深色圓角提示，幾秒後自動淡出。
+顏色都向 style 取，Windows 切換淺色／深色時自動跟著變。
 """
 
 from __future__ import annotations
 
 import shiboken6
-from PySide6.QtCore import QPropertyAnimation, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QWidget
 
-from . import skin
+from . import style
 
-BAR_HEIGHT = 44
+BAR_HEIGHT = 48
 
 
 class MetalBar(QWidget):
@@ -23,13 +26,13 @@ class MetalBar(QWidget):
         self.setFixedHeight(BAR_HEIGHT)
         self.title = title
         outer = QHBoxLayout(self)
-        outer.setContentsMargins(8, 6, 8, 6)
+        outer.setContentsMargins(10, 8, 10, 8)
         outer.setSpacing(8)
         self.left = QHBoxLayout()
         self.center = QHBoxLayout()
         self.right = QHBoxLayout()
         for lay in (self.left, self.center, self.right):
-            lay.setSpacing(6)
+            lay.setSpacing(4)
         outer.addLayout(self.left, 1)
         outer.addLayout(self.center, 0)
         outer.addLayout(self.right, 1)
@@ -49,83 +52,76 @@ class MetalBar(QWidget):
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        skin.paint_metal_bar(p, QRectF(self.rect()))
+        r = QRectF(self.rect())
+        p.fillRect(r, style.c("bg"))
+        p.fillRect(r, style.c("glass"))
+        p.setPen(QPen(style.c("line"), 1))
+        p.drawLine(QPointF(r.left(), r.bottom() - 0.5), QPointF(r.right(), r.bottom() - 0.5))
         if self.title and self.center.count() == 0:
             # 標題放在整條正中央（不受左右按鈕寬度影響），太長就截斷
-            fm_rect = QRectF(self.width() * 0.25, 0, self.width() * 0.5, self.height())
-            font = skin.ui_font(13, bold=True)
-            p.setFont(font)
-            text = p.fontMetrics().elidedText(self.title, Qt.TextElideMode.ElideRight, int(fm_rect.width()))
-            skin.draw_embossed_text(p, fm_rect, text, font, shadow=QColor(40, 55, 80, 200), dy=-1)
+            rect = QRectF(self.width() * 0.25, 0, self.width() * 0.5, self.height())
+            p.setFont(style.font(11, "bold"))
+            text = p.fontMetrics().elidedText(self.title, Qt.TextElideMode.ElideRight, int(rect.width()))
+            p.setPen(style.c("text"))
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
 
 
 class MetalButton(QAbstractButton):
     def __init__(self, text: str, kind: str = "normal", parent: QWidget | None = None):
         super().__init__(parent)
         self.setText(text)
-        self.kind = kind  # normal / back / done
+        self.kind = kind  # normal / back / done / primary
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setFont(skin.ui_font(10, bold=True))
+        self.setFont(style.font(9.5, "medium"))
 
     def set_kind(self, kind: str) -> None:
         self.kind = kind
         self.update()
 
     def sizeHint(self) -> QSize:
-        w = self.fontMetrics().horizontalAdvance(self.text()) + 22 + (10 if self.kind == "back" else 0)
-        return QSize(max(w, 48), 30)
-
-    def _shape(self, r: QRectF) -> QPainterPath:
-        path = QPainterPath()
-        if self.kind == "back":
-            arrow = 11.0
-            rad = 5.0
-            path.moveTo(r.left(), r.center().y())
-            path.lineTo(r.left() + arrow, r.top())
-            path.lineTo(r.right() - rad, r.top())
-            path.quadTo(r.right(), r.top(), r.right(), r.top() + rad)
-            path.lineTo(r.right(), r.bottom() - rad)
-            path.quadTo(r.right(), r.bottom(), r.right() - rad, r.bottom())
-            path.lineTo(r.left() + arrow, r.bottom())
-            path.closeSubpath()
-        else:
-            path.addRoundedRect(r, 5, 5)
-        return path
+        w = self.fontMetrics().horizontalAdvance(self.text()) + 24 + (12 if self.kind == "back" else 0)
+        return QSize(max(w, 34), 32)
 
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -1.5)
-        shape = self._shape(r)
-        # 底部 1 px 亮邊（按鈕嵌在金屬列裡的感覺）
-        p.setPen(QPen(QColor(255, 255, 255, 70), 1))
-        p.drawPath(shape.translated(0, 1))
-        if self.kind == "done":
-            top, bottom = QColor("#6FA4F0"), QColor("#2D6AD6")
-        else:
-            top, bottom = QColor("#7F98BB"), QColor("#4C6A93")
-        if self.isDown():
-            top, bottom = bottom.darker(115), top.darker(115)
-        elif self.underMouse() and self.isEnabled():
-            top, bottom = top.lighter(108), bottom.lighter(108)
         if not self.isEnabled():
-            # 停用：整顆變淡（iOS 的作法）。只把顏色調亮的話，光澤分界線會穿過淡色的字，看起來像刪除線
-            p.setOpacity(0.45)
-        g = QLinearGradient(r.topLeft(), r.bottomLeft())
-        g.setColorAt(0, top)
-        g.setColorAt(0.5, top.darker(103))
-        g.setColorAt(0.51, bottom.lighter(105))
-        g.setColorAt(1, bottom)
-        p.setBrush(g)
-        p.setPen(QPen(QColor(35, 50, 75), 1))
-        p.drawPath(shape)
-        # 內陰影高光
-        p.setPen(QPen(QColor(255, 255, 255, 60), 1))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawPath(self._shape(r.adjusted(1, 1, -1, -1)))
-        text_rect = r.adjusted(10 if self.kind == "back" else 0, 0, 0, 0)
-        skin.draw_embossed_text(p, text_rect, self.text(), self.font(), color=QColor("white"),
-                                shadow=QColor(30, 40, 60, 180), dy=-1)
+            p.setOpacity(0.35)
+        r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        path = QPainterPath()
+        path.addRoundedRect(r, style.RADIUS_SMALL + 1, style.RADIUS_SMALL + 1)
+        down, hover = self.isDown(), self.underMouse() and self.isEnabled()
+        text_color = style.c("text")
+        if self.kind == "primary":
+            p.fillPath(path, style.c("accent_hover" if hover else "accent"))
+            if down:
+                p.fillPath(path, style.c("pressed"))
+            text_color = style.c("on_accent")
+        elif self.kind == "done":
+            p.fillPath(path, style.c("accent_soft"))
+            if down or hover:
+                p.fillPath(path, style.c("pressed" if down else "hover"))
+            text_color = style.c("accent")
+        else:
+            if down or hover:
+                p.fillPath(path, style.c("pressed" if down else "hover"))
+            if self.kind == "back":
+                text_color = style.c("accent")
+        text_rect = r
+        if self.kind == "back":   # 「‹」畫成細線箭頭
+            cy, x = r.center().y(), r.left() + 9
+            pen = QPen(text_color, 2.0)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            chevron = QPainterPath(QPointF(x + 5, cy - 6.5))
+            chevron.lineTo(QPointF(x, cy))
+            chevron.lineTo(QPointF(x + 5, cy + 6.5))
+            p.drawPath(chevron)
+            text_rect = r.adjusted(14, 0, 0, 0)
+        p.setPen(text_color)
+        p.setFont(self.font())
+        p.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, self.text())
 
     def enterEvent(self, ev) -> None:
         self.update()
@@ -148,9 +144,8 @@ class Toast(QLabel):
             Toast._current.deleteLater()
         Toast._current = self
         self.setWordWrap(True)
-        self.setFont(skin.ui_font(10.5))
-        self.setStyleSheet("QLabel{background: rgba(24,20,14,215); color: #FFF8E8; border-radius: 12px;"
-                           " border: 1px solid rgba(255,240,210,60); padding: 10px 18px;}")
+        self.setFont(style.font(10))
+        style.sheet(self, "QLabel{background: @tooltip; color: @on_tooltip; border-radius: 12px; padding: 10px 18px;}")
         # 先依文字算寬度再固定，否則 wordWrap 的 QLabel 會縮成很窄
         text_w = self.fontMetrics().horizontalAdvance(text) + 56  # 左右 padding 18 + 邊框 + 餘裕（差幾 px 就會折行）
         self.setFixedWidth(max(120, min(text_w, 560, host.width() - 40)))

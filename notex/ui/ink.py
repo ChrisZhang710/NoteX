@@ -23,11 +23,15 @@ from ..core.annotations import Note, Stroke
 from ..mathx.latex import LatexError, render_latex, split_text_math
 from . import skin, tint
 
-PEN_COLORS = ["#1B1B1B", "#1A4FA0", "#C62828", "#2E7D32"]
-HIGHLIGHT_COLORS = ["#FFE14D", "#9BE564", "#FF9EC7", "#7FD3FF"]
+# 筆：黑、藍、紅、綠、橘、紫、青、灰（前四個是原本的，舊劃記的顏色不變）
+PEN_COLORS = ["#1B1B1B", "#1A4FA0", "#C62828", "#2E7D32", "#E8710A", "#7B1FA2", "#00838F", "#78797D"]
+PEN_COLOR_NAMES = ["黑", "藍", "紅", "綠", "橘", "紫", "青", "灰"]
+HIGHLIGHT_COLORS = ["#FFE14D", "#9BE564", "#FF9EC7", "#7FD3FF", "#FFB54D", "#C9A2FF"]
 NOTE_COLORS = ["#FFE680", "#B8F0A0", "#FFB8D9", "#A8DDFF"]  # 黃＝疑問、綠＝重點、粉紅＝考試範圍、藍＝自訂
-PEN_WIDTH = 1.4         # point
-HIGHLIGHT_WIDTH = 11.0  # point
+PEN_WIDTHS = [0.8, 1.4, 2.6]          # point：細、中（原本的預設）、粗
+HIGHLIGHT_WIDTHS = [6.0, 11.0, 18.0]
+PEN_WIDTH = PEN_WIDTHS[1]
+HIGHLIGHT_WIDTH = HIGHLIGHT_WIDTHS[1]
 TAB_H = 22              # 便利貼標籤高度（像素，縮放時不變）
 TAB_MAX_W = 128
 TAB_OUT = 10            # 標籤突出頁緣多少像素
@@ -41,19 +45,21 @@ GRID_STEP_PT = 72 / 25.4 * 5  # 5 mm 一格
 
 # ---- 方格紙頁 -------------------------------------------------------------------
 def paint_grid_paper(p: QPainter, origin: QPointF, size_pt: tuple[float, float], zoom: float,
-                     clip: QRectF | None = None) -> None:
+                     clip: QRectF | None = None, colors: tuple[str, str, str] | None = None) -> None:
     """淡綠工程方格紙：5 mm 細線、每 5 格一條粗線。origin、zoom 的意義同其他函式。
 
     clip（畫布像素）：只畫這個範圍內的線（放大很多倍時整頁的線很多）。
+    colors：（底色, 細線, 粗線），預設淡綠；側邊面板在深色模式傳米黃色（style.grid_colors）。
     """
+    paper, minor_c, major_c = colors or (GRID_PAPER, GRID_MINOR, GRID_MAJOR)
     w, h = size_pt[0] * zoom, size_pt[1] * zoom
     page = QRectF(origin.x(), origin.y(), w, h)
     area = page.intersected(clip) if clip is not None else page
     p.save()
-    p.fillRect(area, QColor(GRID_PAPER))
+    p.fillRect(area, QColor(paper))
     step = GRID_STEP_PT * zoom
-    minor = QPen(QColor(GRID_MINOR), max(1.0, 0.25 * zoom))
-    major = QPen(QColor(GRID_MAJOR), max(1.0, 0.5 * zoom))
+    minor = QPen(QColor(minor_c), max(1.0, 0.25 * zoom))
+    major = QPen(QColor(major_c), max(1.0, 0.5 * zoom))
     minor.setCosmetic(False)
     i0 = max(0, int((area.left() - origin.x()) / step))
     i1 = int((area.right() - origin.x()) / step) + 1

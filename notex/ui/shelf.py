@@ -1,4 +1,4 @@
-"""書櫃畫面：木書架、立著的書、拖放匯入、編輯模式、右鍵選單。
+"""書櫃畫面：封面格狀排列（現代風；擬物化時代是木書架）、拖放匯入、編輯模式、右鍵選單。
 
 結構：
     ShelfWindow（QWidget）
@@ -24,27 +24,27 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTransform
 from PySide6.QtWidgets import (QFileDialog, QFrame, QInputDialog, QLineEdit, QMenu, QMessageBox, QScrollArea,
                                QStackedWidget, QToolTip, QVBoxLayout, QWidget)
 
 from ..core import bundle
 from ..core.importer import BookImporter
 from ..core.library import DEFAULT_SHELF, Book, DuplicateBookError, Library, LibraryError
-from . import skin
+from . import style
 from .chrome import MetalBar, MetalButton, show_toast
 from .export import PdfExporter, build_job
 from .shelf_list import ShelfList
 
 # 版面（邏輯像素）
-BOOK_H = 196          # 書高
+BOOK_H = 196          # 封面高
 SLOT_W = 176          # 每本書佔的寬度（含左右間距）
 SIDE_MARGIN = 40
-ROW_TOP_GAP = 46      # 書頂到上一層層板底的距離
-PLANK_TOP = 12        # 層板上表面（俯視看到的那一條）
-PLANK_FRONT = 18      # 層板前緣厚度
-ROW_H = ROW_TOP_GAP + BOOK_H + PLANK_TOP + PLANK_FRONT
+ROW_TOP_GAP = 30      # 封面上方的留白
+CAPTION_H = 54        # 封面下方：書名、作者
+ROW_H = ROW_TOP_GAP + BOOK_H + CAPTION_H
 TOP_PAD = 8
+COVER_RADIUS = 6
 BADGE_R = 13          # 編輯模式刪除徽章半徑
 EMPTY_HINT = "把 PDF 或 EPUB 拖到這裡，或按右上角「＋ 匯入」"
 SORT_LABELS = {"recent": "最近閱讀", "title": "書名", "added": "加入時間"}
@@ -72,8 +72,6 @@ class ShelfView(QWidget):
         self._hover: str | None = None
         self._flash: dict[str, float] = {}       # book_id → 開始閃爍的時間（重複匯入時提示是哪本）
         self._covers: dict[tuple, QPixmap] = {}  # (id, rev, w, h, dpr) → 縮好的封面
-        self._wood = None
-        self._plank = None
         self._t0 = time.monotonic()
         self._anim = QTimer(self)
         self._anim.setInterval(33)
@@ -123,10 +121,6 @@ class ShelfView(QWidget):
     def _rows_needed(self) -> int:
         """放得下所有書要幾層（決定可捲動的高度）。"""
         return math.ceil(len(self.books) / self.per_row()) if self.books else 1
-
-    def _rows_painted(self) -> int:
-        """實際要畫幾層：書不多時也把層板畫滿整個畫面（最下面一層可以被切掉一半）。"""
-        return max(self._rows_needed(), math.ceil((self.height() - TOP_PAD) / ROW_H))
 
     def sizeHint(self) -> QSize:
         return QSize(SLOT_W * 4 + 2 * SIDE_MARGIN, TOP_PAD + self._rows_needed() * ROW_H)
@@ -189,62 +183,12 @@ class ShelfView(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        if self._wood is None:
-            self._wood = skin.brush("wood")
-            self._plank = skin.brush("plank")
-        w = self.width()
-        p.fillRect(self.rect(), self._wood)
-        p.fillRect(self.rect(), QColor(20, 10, 0, 70))  # 背板比層板暗一點，有深度
-        rows = self._rows_painted()
-        for r in range(rows):
-            top = TOP_PAD + r * ROW_H
-            self._paint_row_back(p, top, w)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        p.fillRect(self.rect(), style.c("bg"))
         for slot in self.slots:
             self._paint_book(p, slot)
-        for r in range(rows):
-            self._paint_plank(p, TOP_PAD + r * ROW_H + ROW_TOP_GAP + BOOK_H, w)
         if not self.books:
             self._paint_empty(p)
-
-    def _paint_row_back(self, p: QPainter, top: float, w: float) -> None:
-        # 上一層層板投在背板上的陰影
-        g = QLinearGradient(0, top, 0, top + 40)
-        g.setColorAt(0, QColor(0, 0, 0, 150))
-        g.setColorAt(1, QColor(0, 0, 0, 0))
-        p.fillRect(QRectF(0, top, w, 40), g)
-        # 左右側板的陰影
-        for x0, x1 in ((0, 26), (w, w - 26)):
-            sg = QLinearGradient(x0, 0, x1, 0)
-            sg.setColorAt(0, QColor(0, 0, 0, 110))
-            sg.setColorAt(1, QColor(0, 0, 0, 0))
-            p.fillRect(QRectF(min(x0, x1), top, 26, ROW_H), sg)
-
-    def _paint_plank(self, p: QPainter, y: float, w: float) -> None:
-        top_face = QRectF(0, y, w, PLANK_TOP)
-        front = QRectF(0, y + PLANK_TOP, w, PLANK_FRONT)
-        p.save()
-        p.setBrushOrigin(0, y)
-        p.fillRect(top_face, self._plank)
-        p.fillRect(top_face, QColor(255, 235, 200, 40))  # 上表面受光較亮
-        g = QLinearGradient(0, y, 0, y + PLANK_TOP)       # 越往後越暗（透視）
-        g.setColorAt(0, QColor(0, 0, 0, 90))
-        g.setColorAt(1, QColor(0, 0, 0, 0))
-        p.fillRect(top_face, g)
-        p.setBrushOrigin(37, y + PLANK_TOP)
-        p.fillRect(front, self._plank)
-        fg = QLinearGradient(0, front.top(), 0, front.bottom())
-        fg.setColorAt(0, QColor(255, 255, 255, 70))
-        fg.setColorAt(0.12, QColor(255, 255, 255, 0))
-        fg.setColorAt(1, QColor(0, 0, 0, 80))
-        p.fillRect(front, fg)
-        p.setPen(QPen(QColor(255, 240, 210, 90), 1))
-        p.drawLine(QPointF(0, front.top() + 0.5), QPointF(w, front.top() + 0.5))
-        # 層板下方陰影
-        sg = QLinearGradient(0, front.bottom(), 0, front.bottom() + 14)
-        sg.setColorAt(0, QColor(0, 0, 0, 160))
-        sg.setColorAt(1, QColor(0, 0, 0, 0))
-        p.fillRect(QRectF(0, front.bottom(), w, 14), sg)
-        p.restore()
 
     def _book_transform(self, slot: _Slot, index: int) -> QTransform:
         t = QTransform()
@@ -266,106 +210,119 @@ class ShelfView(QWidget):
         p.save()
         p.setTransform(self._book_transform(slot, index), combine=True)
         hovered = book.id == self._hover and not self.editing
-        # 投影：往右後方，抬起時更大更淡
-        for i, alpha in enumerate((60, 40, 24, 12)):
-            grow = i * 2 + (3 if hovered else 0)
-            p.fillRect(r.adjusted(4 - grow / 2, 2 - grow / 2, 4 + grow, 1 + grow / 3), QColor(0, 0, 0, alpha))
+        cover = QPainterPath()
+        cover.addRoundedRect(r, COVER_RADIUS, COVER_RADIUS)
+        # 柔和投影：很多層很淡的圓角矩形，往下偏；滑過時浮起來、影子變大
+        p.setPen(Qt.PenStyle.NoPen)
+        spread, drop = (14, 7) if hovered else (9, 4)
+        base = 10 if style.is_dark() else 6
+        for i in range(spread, 0, -1):
+            p.setBrush(QColor(0, 0, 0, base))
+            p.drawRoundedRect(r.adjusted(-i * 0.7, -i * 0.3 + drop, i * 0.7, i * 0.8 + drop),
+                              COVER_RADIUS + i, COVER_RADIUS + i)
+        p.save()
+        p.setClipPath(cover)
         pm = self._cover_pixmap(book, r)
         if pm is not None:
             p.drawPixmap(r.topLeft(), pm)
         else:
             self._paint_placeholder(p, r, book)
-        # 書脊：左側亮線 + 壓痕，看起來是一本有厚度的書
-        sg = QLinearGradient(r.left(), 0, r.left() + r.width() * 0.08, 0)
-        sg.setColorAt(0, QColor(0, 0, 0, 90))
-        sg.setColorAt(0.35, QColor(255, 255, 255, 70))
-        sg.setColorAt(0.6, QColor(0, 0, 0, 40))
+        # 書背那一側一點點暗，像一本書而不是一張卡片
+        sg = QLinearGradient(r.left(), 0, r.left() + 10, 0)
+        sg.setColorAt(0, QColor(0, 0, 0, 55))
         sg.setColorAt(1, QColor(0, 0, 0, 0))
-        p.fillRect(QRectF(r.left(), r.top(), r.width() * 0.08, r.height()), sg)
-        # 封面光澤
-        gloss = QLinearGradient(r.topLeft(), r.bottomRight())
-        gloss.setColorAt(0, QColor(255, 255, 255, 38))
-        gloss.setColorAt(0.45, QColor(255, 255, 255, 0))
-        p.fillRect(r, gloss)
-        p.setPen(QPen(QColor(0, 0, 0, 90), 1))
-        p.setBrush(Qt.BrushStyle.NoBrush)
-        p.drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5))
-        # 閱讀進度：封面底部一條金色細線
-        if book.status == "ready" and book.progress > 0:
-            bar = QRectF(r.left(), r.bottom() - 4, r.width(), 4)
-            p.fillRect(bar, QColor(0, 0, 0, 120))
-            p.fillRect(QRectF(bar.left(), bar.top(), bar.width() * book.progress, bar.height()), QColor("#E2B84C"))
+        p.fillRect(QRectF(r.left(), r.top(), 10, r.height()), sg)
         if book.is_new and book.status == "ready":
             self._paint_new_ribbon(p, r)
+        p.restore()
+        p.setPen(QPen(style.c("line"), 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(cover)
+        # 書名、作者／閱讀進度
+        cap = QRectF(r.left() - 12, r.bottom() + 8, r.width() + 24, 18)
+        p.setFont(style.font(9.5, "medium"))
+        p.setPen(style.c("text"))
+        title = p.fontMetrics().elidedText(book.title, Qt.TextElideMode.ElideRight, int(cap.width()))
+        p.drawText(cap, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, title)
+        sub = QRectF(cap.left(), cap.bottom() + 1, cap.width(), 16)
+        if book.status == "ready" and book.progress > 0:
+            bar = QRectF(r.left() + 8, sub.top() + 7, r.width() - 56, 4)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(style.c("line2"))
+            p.drawRoundedRect(bar, 2, 2)
+            p.setBrush(style.c("accent"))
+            p.drawRoundedRect(QRectF(bar.left(), bar.top(), max(4.0, bar.width() * book.progress), 4), 2, 2)
+            p.setFont(style.font(8.5))
+            p.setPen(style.c("text2"))
+            p.drawText(QRectF(bar.right() + 6, sub.top(), 44, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       f"{round(book.progress * 100)}%")
+        elif book.author:
+            p.setFont(style.font(8.5))
+            p.setPen(style.c("text2"))
+            author = p.fontMetrics().elidedText(book.author, Qt.TextElideMode.ElideRight, int(sub.width()))
+            p.drawText(sub, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, author)
         # 重複匯入時閃兩下
         if book.id in self._flash:
             t = time.monotonic() - self._flash[book.id]
-            a = int(140 * abs(math.sin(t * math.pi * 2.5)))
-            p.setPen(QPen(QColor(255, 220, 120, a), 5))
-            p.drawRect(r.adjusted(-3, -3, 3, 3))
+            col = style.c("accent")
+            col.setAlpha(int(200 * abs(math.sin(t * math.pi * 2.5))))
+            p.setPen(QPen(col, 3))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(r.adjusted(-4, -4, 4, 4), COVER_RADIUS + 3, COVER_RADIUS + 3)
         if self.editing:
             self._paint_badge(p, r)
         p.restore()
 
     def _paint_placeholder(self, p: QPainter, r: QRectF, book: Book) -> None:
-        g = QLinearGradient(r.topLeft(), r.bottomLeft())
-        g.setColorAt(0, QColor("#FAF7F0"))
-        g.setColorAt(1, QColor("#E8E2D4"))
-        p.fillRect(r, g)
-        p.setPen(QColor(90, 80, 70))
-        p.setFont(skin.ui_font(10, bold=True))
-        p.drawText(r.adjusted(10, 16, -10, -60), int(Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap),
+        p.fillRect(r, style.c("surface"))
+        p.setPen(style.c("text"))
+        p.setFont(style.font(10, "bold"))
+        p.drawText(r.adjusted(12, 18, -12, -60), int(Qt.AlignmentFlag.AlignHCenter | Qt.TextFlag.TextWordWrap),
                    book.title)
         if book.status == "importing":
             dots = "." * (1 + int(time.monotonic() * 3) % 3)
-            text, color = f"匯入中{dots}", QColor(110, 100, 90)
+            text, color = f"匯入中{dots}", style.c("text2")
         else:
-            text, color = "無法開啟", QColor(170, 40, 40)
+            text, color = "無法開啟", style.c("danger")
         p.setPen(color)
-        p.setFont(skin.ui_font(9))
+        p.setFont(style.font(9, "medium"))
         p.drawText(r.adjusted(6, 0, -6, -18), int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom),
                    text)
 
     def _paint_new_ribbon(self, p: QPainter, r: QRectF) -> None:
-        """右上角斜放的「新」緞帶。"""
-        p.save()
-        p.setClipRect(r)
-        size = 46
-        p.translate(r.right() - size * 0.5, r.top() + size * 0.5)
-        p.rotate(45)
-        band = QRectF(-size, -9, size * 2, 18)
-        g = QLinearGradient(band.topLeft(), band.bottomLeft())
-        g.setColorAt(0, QColor("#4F8EE8"))
-        g.setColorAt(1, QColor("#2A5FB8"))
-        p.fillRect(band, g)
-        p.setPen(QPen(QColor(255, 255, 255, 120), 1))
-        p.drawLine(band.topLeft() + QPointF(0, 1.5), band.topRight() + QPointF(0, 1.5))
-        skin.draw_embossed_text(p, band, "新", skin.ui_font(8.5, bold=True), shadow=QColor(0, 0, 0, 120), dy=-1)
-        p.restore()
+        """右上角的「新」小膠囊。"""
+        pill = QRectF(r.right() - 34, r.top() + 7, 27, 18)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(style.c("accent"))
+        p.drawRoundedRect(pill, 9, 9)
+        p.setPen(style.c("on_accent"))
+        p.setFont(style.font(8, "bold"))
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, "新")
 
     def _badge_center(self, r: QRectF) -> QPointF:
         return QPointF(r.left() + 3, r.top() + 3)
 
     def _paint_badge(self, p: QPainter, r: QRectF) -> None:
         c = self._badge_center(r)
-        p.setPen(QPen(QColor("white"), 2))
-        g = QLinearGradient(c.x(), c.y() - BADGE_R, c.x(), c.y() + BADGE_R)
-        g.setColorAt(0, QColor(80, 80, 80))
-        g.setColorAt(1, QColor(10, 10, 10))
-        p.setBrush(g)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 50))
+        p.drawEllipse(c + QPointF(0, 1.5), BADGE_R, BADGE_R)
+        p.setBrush(style.c("surface"))
+        p.setPen(QPen(style.c("line2"), 1))
         p.drawEllipse(c, BADGE_R, BADGE_R)
-        pen = QPen(QColor("white"), 2.4)  # PySide6 的 QPen 不接受 cap= 關鍵字
+        pen = QPen(style.c("text"), 2.0)  # PySide6 的 QPen 不接受 cap= 關鍵字
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
-        d = BADGE_R * 0.38
+        d = BADGE_R * 0.34
         p.drawLine(c + QPointF(-d, -d), c + QPointF(d, d))
         p.drawLine(c + QPointF(-d, d), c + QPointF(d, -d))
 
     def _paint_empty(self, p: QPainter) -> None:
-        """空書櫃：在第一層的背板上刻一行字。"""
+        """空書櫃：中間一行說明。"""
         r = QRectF(SIDE_MARGIN, TOP_PAD + ROW_TOP_GAP, self.width() - 2 * SIDE_MARGIN, BOOK_H)
-        skin.draw_embossed_text(p, r, self.empty_hint, skin.ui_font(14, bold=True),
-                                color=QColor(40, 22, 8, 200), shadow=QColor(255, 225, 180, 70), dy=1)
+        p.setFont(style.font(13, "medium"))
+        p.setPen(style.c("text2"))
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.empty_hint)
 
     # ---- 滑鼠 -----------------------------------------------------------
     def _slot(self, book_id: str) -> _Slot | None:
@@ -479,13 +436,13 @@ class ShelfWindow(QWidget):
         self.search.setPlaceholderText("搜尋書名或作者")
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(180)
-        self.search.setStyleSheet("QLineEdit { background: rgba(255,255,255,225); color: #26303F; border-radius: 13px;"
-                                  " border: 1px solid #44587A; padding: 4px 12px; }"
-                                  "QLineEdit:focus { background: white; border-color: #24508F; }")
+        style.sheet(self.search, "QLineEdit { background: @hover; color: @text; border-radius: 9px;"
+                                 " border: 1px solid transparent; padding: 5px 12px; }"
+                                 "QLineEdit:focus { background: @field; border-color: @accent; }")
         self.search.textChanged.connect(lambda _t: self.reload())
         self.bar.add_right(self.search)
         self.bar.add_right(self.btn_shelf)
-        self.btn_import = MetalButton("＋ 匯入")
+        self.btn_import = MetalButton("＋ 匯入", kind="primary")
         self.btn_import.clicked.connect(self.choose_files)
         self.bar.add_right(self.btn_import)
 
@@ -495,7 +452,7 @@ class ShelfWindow(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea{background:#3a2410;}")
+        style.sheet(self.scroll, "QScrollArea{background:@bg;}")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)

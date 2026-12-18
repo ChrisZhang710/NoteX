@@ -48,11 +48,11 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 
 ## 現況
 - M0 技術驗證完成（數字見 M0_REPORT.md）。
-- M1 書櫃完成：木書架、匯入、封面編輯器、編輯模式、右鍵選單（`spikes\shelf_preview.py` 截圖）。
+- M1 書櫃完成：書架（現在是封面格狀，D32）、匯入、封面編輯器、編輯模式、右鍵選單（`spikes\shelf_preview.py` 截圖）。
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 354 項（353 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 363 項（362 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -89,6 +89,14 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **便利貼手寫、形狀校正、翻頁按鈕（2026-12-18）**：便利貼編輯器多了手寫板（notes.ink，schema v8，D29）；
   鋼筆／螢光筆的鉛筆盒選項是形狀校正開關（直線、圓、橢圓、方形、全開／全關，`core/shape_fit.py`，D28）；
   底部列有「◀ 上一頁」「下一頁 ▶」。截圖：`spikes\pen_preview.py`。
+- **介面現代化（2026-12-18，D32）**：2026 年扁平風，跟著 Windows 淺色／深色自動切換（`ui/style.py` 色票，UI_SPEC「色票」）。
+  書櫃改成封面格狀、工具列半透明、側欄分段控制、面板扁平。舊擬物化外觀備份在 git tag／分支 `classic-skeuomorphic`
+  與 `dist\NoteX-Setup-0.1.0-classic.exe`。鉛筆盒工具改成 Lucide 線條圖示（ui/icons.py，D33）。新寫的介面一律用 style token，不要寫死顏色；截圖兩種模式用 `NOTEX_THEME=light|dark`。
+
+- **筆的粗細與更多顏色（2026-12-18）**：鋼筆八色、螢光筆六色，粗細三段（ink.PEN_WIDTHS／HIGHLIGHT_WIDTHS，設定 pen_widths）；
+  便利貼、文字方塊編輯器改成圓形色塊（notes.color_swatch）。深色模式側邊的紙（計算紙、手寫計算板、紀錄卡片）是米黃色（style 的 paper／grid_paper token）。
+  截圖：`spikes\pencil_preview.py`（NOTEX_THEME=dark 看深色）。
+  陷阱：PencilCase 的筆寬叫 stroke_width()，不要取名 width()，會蓋掉 QWidget.width()。
 
 ## 下一步
 1. 請使用者拿真實的（最好是掃描版）教科書用一陣子，依回饋修。目前所有測試都用產生的假教科書。

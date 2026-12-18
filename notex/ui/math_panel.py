@@ -18,19 +18,16 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QKeySequence, QLinearGradient, QPainter, QPen, QShortcut
+from PySide6.QtGui import QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from ..core.cells import Cell, CellStore, save_result
 from ..core.library import Library
 from ..mathx.kernel import ExecResult
 from ..mathx.worker import KernelWorker
-from . import ink, skin
+from . import ink, skin, style
 from .math_cells import MARGIN_X, CellWidget
 
-PAPER = "#FFF8C4"
-PAPER_LINE = "#C9DBE8"
-PAPER_MARGIN = "#E8A0A0"
 LINE_STEP = 24
 UNDO_DELETE_MS = 10_000
 
@@ -49,40 +46,36 @@ class PaperArea(QWidget):
         p = QPainter(self)
         r = QRectF(ev.rect())
         if self.paper == "grid":
-            ink.paint_grid_paper(p, QPointF(0, 0), (self.width() / 1.5, self.height() / 1.5), 1.5, r)
+            ink.paint_grid_paper(p, QPointF(0, 0), (self.width() / 1.5, self.height() / 1.5), 1.5, r, style.grid_colors())
             return
-        p.fillRect(r, QColor(PAPER))
-        p.setPen(QPen(QColor(PAPER_LINE), 1))
+        # 紙：淺色模式白紙，深色模式米黃紙（style 的 paper token），上面的字永遠是深色
+        p.fillRect(r, style.c("paper"))
+        p.setPen(QPen(style.c("paper_line"), 1))
         for y in range(int(r.top() // LINE_STEP) * LINE_STEP, int(r.bottom()) + LINE_STEP, LINE_STEP):
             p.drawLine(QPointF(r.left(), y + 0.5), QPointF(r.right(), y + 0.5))
-        p.setPen(QPen(QColor(PAPER_MARGIN), 1))
+        p.setPen(QPen(style.c("paper_margin"), 1))
         for x in (MARGIN_X - 3, MARGIN_X):
             p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
 
 
 class _Header(QWidget):
-    """便條本的皮革封頭：縫線＋下緣陰影。"""
+    """右側面板的標頭（計算紙、手寫計算、問 AI 共用）：素色底＋下緣細線，按鈕是扁平的。"""
 
     STYLE = """
-        QPushButton { color: #F6E9CF; background: rgba(0,0,0,70); border: 1px solid rgba(0,0,0,130);
-                      border-radius: 5px; padding: 3px 9px; font-weight: bold; }
-        QPushButton:hover { background: rgba(255,255,255,40); }
-        QPushButton:pressed { background: rgba(0,0,0,120); }
-        QPushButton:disabled { color: rgba(246,233,207,90); }
-        QLabel { color: rgba(246,233,207,190); background: transparent; }
+        QPushButton { color: @text; background: transparent; border: none;
+                      border-radius: 7px; padding: 4px 9px; font-weight: 600; }
+        QPushButton:hover { background: @hover; }
+        QPushButton:pressed { background: @pressed; }
+        QPushButton:disabled { color: @text3; }
+        QLabel { color: @text2; background: transparent; }
     """
 
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
-        p.fillRect(self.rect(), skin.brush("leather"))
         r = QRectF(self.rect())
-        g = QLinearGradient(r.topLeft(), r.bottomLeft())
-        g.setColorAt(0, QColor(255, 255, 255, 40))
-        g.setColorAt(0.25, QColor(255, 255, 255, 0))
-        g.setColorAt(1, QColor(0, 0, 0, 90))
-        p.fillRect(r, g)
-        p.setPen(QPen(QColor(232, 204, 150, 150), 1.2, Qt.PenStyle.DashLine))
-        p.drawLine(QPointF(6, r.bottom() - 4), QPointF(r.right() - 6, r.bottom() - 4))
+        p.fillRect(r, style.c("surface2"))
+        p.setPen(QPen(style.c("line"), 1))
+        p.drawLine(QPointF(0, r.bottom() - 0.5), QPointF(r.right(), r.bottom() - 0.5))
 
 
 class MathPanel(QWidget):
@@ -125,9 +118,9 @@ class MathPanel(QWidget):
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.undo_bar = QPushButton("↶ 復原刪除的格子")
         self.undo_bar.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.undo_bar.setStyleSheet("QPushButton { color: #5A4A1C; background: #FFE9A0; border: none;"
-                                    " border-bottom: 1px solid #D9B04A; padding: 5px; font-weight: bold; }"
-                                    "QPushButton:hover { background: #FFF1C4; }")
+        style.sheet(self.undo_bar, "QPushButton { color: @accent; background: @accent_soft; border: none;"
+                                   " border-bottom: 1px solid @line; padding: 6px; font-weight: 600; }"
+                                   "QPushButton:hover { background: @hover; }")
         self.undo_bar.clicked.connect(self.undo_delete)
         self.undo_bar.hide()
         self._undo_timer.timeout.connect(self.undo_bar.hide)
@@ -153,10 +146,10 @@ class MathPanel(QWidget):
 
     def _build_header(self) -> QWidget:
         head = _Header()
-        head.setStyleSheet(_Header.STYLE)
+        style.sheet(head, _Header.STYLE)
         title = QLabel("計算紙")
-        title.setFont(skin.ui_font(12, bold=True))
-        title.setStyleSheet("color: #FBEFD6;")
+        title.setFont(style.font(11.5, "bold"))
+        style.sheet(title, "color: @text;")
         self.status = QLabel("第一次執行時會啟動計算核心")
         self.status.setFont(skin.ui_font(9))
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # 長訊息不撐寬面板
@@ -193,7 +186,7 @@ class MathPanel(QWidget):
                      "x y z t s n k 已經是符號，可以直接用。")
         lab.setWordWrap(True)
         lab.setFont(skin.ui_font(10.5))
-        lab.setStyleSheet("color: rgba(70,56,20,190);")
+        lab.setStyleSheet("color: #6E6E73;")   # 在白紙上
         lab.setContentsMargins(MARGIN_X + 14, 14, 16, 0)
         return lab
 

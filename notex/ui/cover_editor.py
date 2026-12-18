@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QFileDia
 
 from ..core.importer import render_page_image, save_cover
 from ..core.library import Book, Library
-from . import skin
+from . import skin, style
 
 CROP_ASPECT = 3 / 4  # 寬 / 高
 
@@ -44,21 +44,29 @@ class CoverPreview(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        p.fillRect(self.rect(), QColor("#ECE8E0"))
+        p.fillRect(self.rect(), style.c("surface2"))
         area = QRectF(self.rect()).adjusted(24, 20, -24, -24)
         if self.image is None or self.image.isNull():
-            p.setPen(QColor(120, 110, 100))
+            p.setPen(style.c("text2"))
             p.drawText(area, int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap), self.message or "預覽")
             return
         aspect = max(0.6, min(0.85, self.image.width() / self.image.height()))
         h = min(area.height(), area.width() / aspect)
         w = h * aspect
         r = QRectF(area.center().x() - w / 2, area.center().y() - h / 2, w, h)
-        for i, alpha in enumerate((50, 32, 18)):
-            p.fillRect(r.adjusted(5 - i, 4 - i, 5 + i * 2, 4 + i * 2), QColor(0, 0, 0, alpha))
+        p.setPen(Qt.PenStyle.NoPen)
+        for i in range(10, 0, -1):
+            p.setBrush(QColor(0, 0, 0, 7))
+            p.drawRoundedRect(r.adjusted(-i * 0.7, -i * 0.3 + 4, i * 0.7, i * 0.8 + 4), 6 + i, 6 + i)
+        clip = QPainterPath()
+        clip.addRoundedRect(r, 6, 6)
+        p.save()
+        p.setClipPath(clip)
         p.drawImage(r, self.image)
-        p.setPen(QPen(QColor(0, 0, 0, 90), 1))
-        p.drawRect(r)
+        p.restore()
+        p.setPen(QPen(style.c("line"), 1))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.drawPath(clip)
 
 
 class CropView(QWidget):

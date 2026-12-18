@@ -191,41 +191,24 @@ def paint_metal_bar(p: QPainter, rect: QRectF) -> None:
 
 def paint_desk(p: QPainter, area: QRectF, page: QRectF | None, progress: float = 0.0, spread: float = 1.0,
                night: bool = False) -> None:
-    """閱讀器的桌面：深色亞麻布、四周暗角；page 給了就再畫書的厚度（左右露出的頁緣）與投影。
+    """閱讀器的底（現代風）：素色底＋書頁四周柔和的投影。
 
-    progress（0–1）：讀到哪裡。已讀的頁堆在左邊、未讀的在右邊，所以兩側厚度會慢慢此消彼長。
-    night：夜間模式，頁緣調暗，不然兩條亮邊很刺眼。
-    spread：頁緣最大厚度的倍率（放大檢視時頁面很大，頁緣跟著大一點才自然）。
+    progress、spread 是擬物化時代畫書頁厚度用的，現在不畫厚度，參數留著相容。
+    night：夜間模式的紙張，投影淡一點。
     """
+    from . import style
+
     p.save()
-    p.fillRect(area, brush("linen"))
-    glow = QRadialGradient(area.center(), max(area.width(), area.height()) * 0.72)
-    glow.setColorAt(0.0, QColor(255, 250, 235, 26))
-    glow.setColorAt(0.55, QColor(0, 0, 0, 0))
-    glow.setColorAt(1.0, QColor(0, 0, 0, 120))
-    p.fillRect(area, glow)
+    p.fillRect(area, style.c("desk"))
     if page is None:
         p.restore()
         return
-    progress = max(0.0, min(1.0, progress))
-    left, right = (2 + 9 * progress) * spread, (2 + 9 * (1 - progress)) * spread
-    block = page.adjusted(-left, 0, right, 3 * spread)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
-    for i in range(10, 0, -1):  # 疊很多層很淡的圓角矩形＝柔和投影
-        p.setBrush(QColor(0, 0, 0, 13))
-        p.drawRoundedRect(block.adjusted(-i * 1.1, -i * 0.4, i * 1.1, i * 1.7), 3 + i, 3 + i)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-    base, light, dark = ("#4A453C", "#5E584C", "#353129") if night else ("#D9CFB9", "#FBF6EA", "#B9AC90")
-    p.fillRect(block, QColor(base))
-    for x0, x1, step in ((page.left(), block.left(), -1.5), (page.right(), block.right(), 1.5)):
-        n = int(abs(x1 - x0) / 1.5)
-        for i in range(n + 1):  # 一條一條的頁緣
-            x = x0 + i * step
-            p.setPen(QPen(QColor(light if i % 2 == 0 else dark), 1))
-            p.drawLine(QPointF(x, block.top() + i * 0.35), QPointF(x, block.bottom() - 1 - i * 0.2))
-    p.setPen(QPen(QColor(70, 55, 30, 150), 1))
-    p.drawLine(QPointF(block.left() + 1, block.bottom()), QPointF(block.right() - 1, block.bottom()))
+    strength = 5 if night or style.is_dark() else 7
+    for i in range(12, 0, -1):  # 疊很多層很淡的圓角矩形＝柔和投影（往下偏一點，像浮在桌面上）
+        p.setBrush(QColor(0, 0, 0, strength))
+        p.drawRoundedRect(page.adjusted(-i * 0.9, -i * 0.5 + 2, i * 0.9, i * 1.2 + 2), 2 + i, 2 + i)
     p.restore()
 
 
@@ -246,10 +229,10 @@ def draw_embossed_text(p: QPainter, rect: QRectF, text: str, font: QFont,
 
 
 def ui_font(size: float, bold: bool = False) -> QFont:
-    f = QFont(["Microsoft JhengHei UI", "Segoe UI"])
-    f.setPointSizeF(size)
-    f.setBold(bold)
-    return f
+    """介面字型（現代風）：交給 style.font。"""
+    from . import style
+
+    return style.font(size, "bold" if bold else "normal")
 
 
 def cloth_cover(title: str, author: str = "", color: str = CLOTH_COLORS[0],

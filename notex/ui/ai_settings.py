@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDialogButtonBo
 from ..ai import providers
 from ..ai.providers import PROVIDERS, AiConfig
 from .tasks import run_in_background
+from . import style
 
 
 class AiSettingsDialog(QDialog):
@@ -65,7 +66,7 @@ class AiSettingsDialog(QDialog):
         self.help = QLabel()
         self.help.setWordWrap(True)
         self.help.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.help.setStyleSheet("color: #555;")
+        style.sheet(self.help, "color: @text2;")
         lay.addWidget(self.help)
 
         test_row = QHBoxLayout()
@@ -132,7 +133,7 @@ class AiSettingsDialog(QDialog):
     def _busy(self, on: bool, text: str = "") -> None:
         self.btn_list.setEnabled(not on)
         self.btn_test.setEnabled(not on)
-        self.status.setStyleSheet("")
+        style.sheet(self.status, "")
         self.status.setText(text)
 
     def _trial_config(self) -> AiConfig:
@@ -167,12 +168,12 @@ class AiSettingsDialog(QDialog):
         self._busy(True, "連線中…")
         self._task = run_in_background(ping)
         self._task.finished.connect(lambda text: (self._busy(False, f"成功：{text.strip() or '（空白回覆）'}"),
-                                                  self.status.setStyleSheet("color: #1B7F3B;")))
+                                                  style.sheet(self.status, "color: @success;")))
         self._task.failed.connect(self._failed)
 
     def _failed(self, msg: str) -> None:
         self._busy(False, msg)
-        self.status.setStyleSheet("color: #B3261E;")
+        style.sheet(self.status, "color: @danger;")
 
     def accept(self) -> None:
         if self._task is not None:

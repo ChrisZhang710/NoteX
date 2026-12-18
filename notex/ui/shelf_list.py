@@ -9,6 +9,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QHeaderView, QTreeWidget, QTreeWidgetItem
 
 from ..core.library import Book
+from . import style
 
 _ID = Qt.ItemDataRole.UserRole
 _SORT = Qt.ItemDataRole.UserRole + 1
@@ -34,11 +35,12 @@ class ShelfList(QTreeWidget):
         self.setAlternatingRowColors(True)
         self.setSortingEnabled(True)
         self.sortByColumn(4, Qt.SortOrder.DescendingOrder)
-        self.setStyleSheet("QTreeWidget { background: #FBF7EC; alternate-background-color: #F3ECDA; color: #2B2117;"
-                           " border: none; font-size: 11pt; } QTreeWidget::item { padding: 7px 4px; }"
-                           "QTreeWidget::item:selected { background: #C9D8EF; color: #16243A; }"
-                           "QHeaderView::section { background: #E9DFC8; color: #4A3A22; border: none;"
-                           " border-right: 1px solid #CFC2A4; border-bottom: 1px solid #CFC2A4; padding: 6px 14px 6px 6px; }")
+        style.sheet(self, "QTreeWidget { background: @bg; alternate-background-color: @surface2; color: @text;"
+                          " border: none; border-radius: 0; font-size: 10.5pt; outline: none; }"
+                          " QTreeWidget::item { padding: 8px 4px; }"
+                          "QTreeWidget::item:selected { background: @accent_soft; color: @text; }"
+                          "QHeaderView::section { background: @bg; color: @text2; border: none;"
+                          " border-bottom: 1px solid @line; padding: 6px 14px 6px 6px; font-weight: 600; }")
         self.empty_hint = ""
         header = self.header()
         header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)

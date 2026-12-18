@@ -49,7 +49,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/shelf.py` | ✅ | ShelfWindow（工具列、拖放、右鍵選單、刪除確認）＋ ShelfView（QPainter 畫整面書櫃） |
 | `notex/ui/chrome.py` | ✅ | MetalBar 金屬工具列、MetalButton（一般／返回箭頭／完成）、Toast 提示 |
 | `notex/ui/cover_editor.py` | ✅ | 封面編輯器：第一頁／書中某頁／圖片裁切 3:4／布面燙金書皮 |
-| `notex/ui/skin.py` | ✅ | 材質：優先讀 `resources/textures/*.jpg`（CC0 照片），沒有才用 numpy 雜訊產生並快取 PNG；布面書皮、金屬列、浮雕字 |
+| `notex/ui/skin.py` | ✅ | 書頁後的桌面與陰影（paint_desk）、布面書皮；擬物化時代的材質：優先讀 `resources/textures/*.jpg`（CC0 照片），沒有才用 numpy 雜訊產生並快取 PNG；布面書皮、金屬列、浮雕字 |
 | `notex/resources/` | ✅ | 唯讀素材：`textures/`（木紋、層板、亞麻、皮革）、`notex.ico`、`icons/notex.png`；來源與授權見 `ASSETS.md`。打包時收進 `_internal\`（`paths.resource_dir()`） |
 | `tools/build_textures.py`、`tools/build_icon.py` | ✅ | 從 ambientCG 原圖產生材質；畫程式圖示（多尺寸 .ico） |
 | `notex/ui/reader.py` | ✅ | ReaderWindow：捲頁檢視（PageCurlWidget）↔ 放大檢視（PageCanvas）、渲染快取與預渲染、高解析度重繪、目錄／書籤抽屜、頁面滑桿、跳頁 |
@@ -67,7 +67,9 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/lasso.py` | ✅ | Lasso：選取狀態、移動、縮放、刪除（由 Annotator 轉交事件） |
 | `notex/ui/links.py` | ✅ | LinkLayer：書頁連結的命中、停留預覽、點擊；外部網址只收 http／https／mailto 且先詢問 |
 | `notex/ui/tint.py` | ✅ | 紙張顏色（米白、護眼綠、夜間）與夜間筆跡換色 |
-| `notex/ui/theme.py` | ✅ | 對話框、選單、捲軸的固定淺色主題 |
+| `notex/ui/style.py` | ✅ | 現代介面色票：淺色／深色 token、跟著 Windows 切換、`style.sheet`（@token 樣式表）、`style.c`（畫圖取色） |
+| `notex/ui/icons.py` | ✅ | Lucide SVG 線條圖示（resources/icons/tools），換色、快取成 QPixmap |
+| `notex/ui/theme.py` | ✅ | 依 style.py 設調色盤、字型與全域樣式表（對話框、按鈕、選單、捲軸） |
 | `notex/ui/annotate.py` | ✅ | Annotator：工具的滑鼠互動、便利貼標籤停留展開與釘選、捲頁合成圖、截圖加劃記 |
 | `notex/ui/ink.py` | ✅ | 劃記畫法（筆跡平滑、螢光筆 Multiply、便利貼標籤排列）與「文字＋LaTeX」排版 layout_rich |
 | `notex/ui/notes.py` | ✅ | NoteCard（展開的便利貼，含手寫）、NoteEditor（原始碼＋手寫板 InkPad＋即時預覽） |

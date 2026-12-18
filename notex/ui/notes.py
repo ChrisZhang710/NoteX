@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPlai
 from ..core.annotations import Note, Stroke
 from ..core.shape_fit import KINDS as KIND_NAMES
 from ..core.shape_fit import correct as correct_shape
-from . import ink, skin
+from . import ink, skin, style
 
 CARD_W = 280
 CARD_PAD = 12
@@ -119,30 +119,27 @@ class NoteCard(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(2, 2, -7, -7)
         path = QPainterPath()
-        path.addRoundedRect(r, 3, 3)
-        for i, a in enumerate((40, 25, 12)):
-            p.fillPath(path.translated(2 + i, 3 + i), QColor(0, 0, 0, a))
+        path.addRoundedRect(r, 10, 10)
+        p.setPen(Qt.PenStyle.NoPen)
+        for i in range(6, 0, -1):          # 柔和的浮起陰影
+            p.setBrush(QColor(0, 0, 0, 7))
+            p.drawRoundedRect(r.adjusted(-i * 0.4, i * 0.3 + 1, i * 0.4, i * 0.7 + 1), 10 + i, 10 + i)
         base = QColor(self.note.color)
         p.fillPath(path, base)
-        # 上緣一條比較深的膠帶色（便利貼的黏膠區）
-        p.save()
-        p.setClipPath(path)
-        p.fillRect(QRectF(r.left(), r.top(), r.width(), 6), base.darker(112))
-        p.restore()
-        p.setPen(QPen(base.darker(140), 0.8))
+        p.setPen(QPen(base.darker(118), 0.8))
+        p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawPath(path)
         y = r.top() + CARD_PAD
         if self._title:
-            f = skin.ui_font(10.5, bold=True)
-            p.setFont(f)
-            p.setPen(QColor(60, 48, 10))
+            p.setFont(style.font(10.5, "bold"))
+            p.setPen(QColor(40, 34, 12))
             p.drawText(QRectF(r.left() + CARD_PAD, y, r.width() - 2 * CARD_PAD - 14, 20),
                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._title)
             y += 24
         if self.note.pinned:
-            p.setBrush(QColor("#C62828"))
-            p.setPen(QPen(QColor(90, 0, 0), 0.8))
-            p.drawEllipse(QPointF(r.right() - 12, r.top() + 13), 5, 5)
+            p.setBrush(QColor("#0A6CF5"))
+            p.setPen(QPen(QColor(255, 255, 255, 220), 1.5))
+            p.drawEllipse(QPointF(r.right() - 12, r.top() + 13), 4.5, 4.5)
         p.setClipRect(r.adjusted(0, 0, 0, -4))
         if self._layout is not None:
             self._layout.paint(p, QPointF(r.left() + CARD_PAD, y))
@@ -323,6 +320,21 @@ class InkPad(QWidget):
         paint_ink(p, self.strokes + live, QPointF(0, 0), PAD_SCALE)
 
 
+def color_swatch(color: str, name: str) -> QPushButton:
+    """圓形色塊按鈕（顏色多了以後，寫字的按鈕排不下）；選中時外面一圈強調色。名字放在提示裡。"""
+    b = QPushButton()
+    b.setCheckable(True)
+    b.setFixedSize(24, 24)
+    b.setToolTip(name)
+    b.setAccessibleName(name)
+    b.setCursor(Qt.CursorShape.PointingHandCursor)
+    style.sheet(b, f"QPushButton {{ background: {color}; border: 1px solid @line2; border-radius: 12px;"
+                   f" padding: 0; min-width: 0; min-height: 0; }}"
+                   f" QPushButton:hover {{ border: 2px solid @text3; }}"
+                   f" QPushButton:checked {{ border: 3px solid @accent; }}")
+    return b
+
+
 class NoteEditor(QDialog):
     """編輯便利貼或文字方塊。exec() 後看 result_action：'save' / 'delete' / None（取消）。"""
 
@@ -336,7 +348,7 @@ class NoteEditor(QDialog):
         hint = QLabel("可用 $…$ 寫行內公式、$$…$$ 寫獨立公式。" + ("第一行是收合時顯示的標題；也可以只用手寫。" if sticky else "")
                       + "　Ctrl+Enter 完成，Esc 取消。")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #555;")
+        style.sheet(hint, "color: @text2;")
         self.edit = QPlainTextEdit(note.body)
         mono = QFont("Consolas")
         mono.setPointSizeF(11)
@@ -354,20 +366,22 @@ class NoteEditor(QDialog):
         self._color = note.color
         self._swatches: list[QPushButton] = []
         colors = ink.NOTE_COLORS if sticky else ink.PEN_COLORS
-        labels = ["疑問", "重點", "考試", "其他"] if sticky else ["黑", "藍", "紅", "綠"]
+        labels = ["疑問", "重點", "考試", "其他"] if sticky else ink.PEN_COLOR_NAMES
         if not sticky and not note.color.startswith("#"):
             self._color = ink.PEN_COLORS[0]
         if not sticky and self._color not in ink.PEN_COLORS:
             self._color = ink.PEN_COLORS[0]
         options.addWidget(QLabel("顏色："))
         for c, name in zip(colors, labels, strict=True):
-            b = QPushButton(name)
-            b.setCheckable(True)
+            if sticky:  # 便利貼的顏色有意義（疑問、重點…），留著文字
+                b = QPushButton(name)
+                b.setCheckable(True)
+                b.setStyleSheet(f"QPushButton {{ background: {c}; color: #202020; border: 1px solid #888;"
+                                f" padding: 4px 10px; border-radius: 4px; }}"
+                                f" QPushButton:checked {{ border: 2px solid #2D6AD6; }}")
+            else:
+                b = color_swatch(c, name)
             b.setChecked(c.lower() == self._color.lower())
-            text_color = "#202020" if sticky else "white"
-            b.setStyleSheet(f"QPushButton {{ background: {c}; color: {text_color}; border: 1px solid #888;"
-                            f" padding: 4px 10px; border-radius: 4px; }}"
-                            f" QPushButton:checked {{ border: 2px solid #2D6AD6; }}")
             b.clicked.connect(lambda _=False, c=c: self._pick_color(c))
             self._swatches.append(b)
             options.addWidget(b)
@@ -407,13 +421,9 @@ class NoteEditor(QDialog):
             ink_bar = QHBoxLayout()
             ink_bar.addWidget(QLabel("手寫："))
             self._ink_swatches: list[QPushButton] = []
-            for c, name in zip(ink.PEN_COLORS, ["黑", "藍", "紅", "綠"], strict=True):
-                b = QPushButton(name)
-                b.setCheckable(True)
+            for c, name in zip(ink.PEN_COLORS, ink.PEN_COLOR_NAMES, strict=True):
+                b = color_swatch(c, name)
                 b.setChecked(c == self.pad.pen_color)
-                b.setStyleSheet(f"QPushButton {{ background: {c}; color: white; border: 1px solid #888;"
-                                f" padding: 2px 8px; border-radius: 4px; }}"
-                                f" QPushButton:checked {{ border: 2px solid #F5C400; }}")
                 b.clicked.connect(lambda _=False, c=c: self._pick_ink(c))
                 self._ink_swatches.append(b)
                 ink_bar.addWidget(b)
@@ -426,7 +436,7 @@ class NoteEditor(QDialog):
                 ink_bar.addWidget(b)
             if snap:
                 tip = QLabel("形狀校正：" + "、".join(KIND_NAMES[k] for k in KIND_NAMES if k in snap))
-                tip.setStyleSheet("color: #2E7D32;")
+                style.sheet(tip, "color: @success;")
                 tip.setToolTip("跟著鉛筆盒鋼筆下面的開關")
                 ink_bar.addWidget(tip)
             pad_scroll = QScrollArea()

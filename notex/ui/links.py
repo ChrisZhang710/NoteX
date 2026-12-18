@@ -14,7 +14,7 @@ from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import QLabel, QMessageBox
 
 from .. import APP_NAME
-from . import tint
+from . import style, tint
 from .chrome import show_toast
 
 if TYPE_CHECKING:
@@ -38,7 +38,7 @@ class LinkLayer(QObject):
         self._hover: dict | None = None
         self._hover_pos = QPoint()
         self.popup = QLabel(reader, Qt.WindowType.ToolTip)
-        self.popup.setStyleSheet("QLabel { border: 1px solid #6B5A3A; background: white; }")
+        style.sheet(self.popup, "QLabel { border: 1px solid @line2; border-radius: 8px; background: white; }")
         self._timer = QTimer(self, singleShot=True, interval=PREVIEW_DELAY_MS)
         self._timer.timeout.connect(self._request_preview)
         self._links_ready.connect(self._got_links, Qt.ConnectionType.QueuedConnection)

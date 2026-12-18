@@ -179,6 +179,30 @@
 - 開關兩支筆共用（鋼筆、螢光筆），便利貼手寫板也跟著；手寫計算板不套用（會害辨識）。開關畫成 iOS 撥動開關，
   視窗矮時改成亮起來的單字小籤。設定存在書庫 settings 的 pen_snap。
 
+## D33 2026-12-18 鉛筆盒改用線條圖示（Lucide）
+- 使用者：筆、剪刀、橡皮擦那些實物插畫「就是讓介面看起來很老的主因」，要 GoodNotes 那種簡化圖示。
+- 用 Lucide（ISC，可商用、隨程式散布，只要附授權文字）而不是自己畫路徑：九個圖示風格一致，之後加工具也有現成的。
+  SVG 的 currentColor 在畫的時候換成 token 顏色，所以淺色／深色、選中強調色都不用另外存圖；Qt 的 SVG 解析器不認 rgba()，
+  透明度改用 stroke-opacity。快取鍵是（名稱、顏色、大小、DPR）。
+- 鋼筆、螢光筆的目前顏色畫成圖示右下角的小圓點（GoodNotes 的做法），圓點外有一圈底色和細外框，黑色在深色模式也看得到。
+- 打包：resources 整個資料夾都收（.md 除外），QtSvg 由 import 帶進來；`--selftest` 多一項 icons 確認每個圖示畫得出東西。
+- 實物插畫的程式（_draw_pen 等）刪掉了；要找回來看 git tag `classic-skeuomorphic`。
+
+## D32 2026-12-18 介面改成 2026 年的現代風，跟著 Windows 淺色／深色
+- 使用者：「讓他介面看起來像 2026 年的而不是 2006 年的」；選了「跟著 Windows」，並要求「備份後做新風格，確保不喜歡隨時可還原」。
+- **備份**：改之前的最後版本（2c78ca3）打了 git tag 與分支 `classic-skeuomorphic`，安裝檔另存
+  `dist\NoteX-Setup-0.1.0-classic.exe`（dist 不進 git，只在這台電腦）。還原方法：
+  - 只想用舊版：執行那個安裝檔重裝（書庫資料在 %LOCALAPPDATA%\NoteX，兩版共用，不受影響）。
+  - 程式碼整個回到舊外觀：`git checkout classic-skeuomorphic`（看看）或 `git revert` 這次的提交。
+  - 舊外觀當作可切換選項：材質與 skin.py 的繪圖函式都還在，但所有畫面都要同時支援兩種，工作量約加倍，使用者沒選。
+- **做法**：新增 `ui/style.py`（色票 token、淺色／深色兩套、@token 樣式表模板、切換時重套），theme.py 用它設調色盤與全域 QSS。
+  跟著 Windows：讀 `styleHints().colorScheme()`，接 `colorSchemeChanged` 即時切換。
+  **不要呼叫 `styleHints().setColorScheme()`**：設過一次之後 Qt 就不再回報 Windows 的切換。
+- WeakKeyDictionary 記住每個元件的模板：PySide6 有父物件的元件 Python 包裝會一直活著，所以只掛在版面上的 QLabel 也會重套
+  （tests/test_style.py 驗證）；C++ 物件刪掉後套用會丟 RuntimeError，接住並移除。
+- 紙張類（書頁、計算紙、方格紙、便利貼）深色模式也維持淺色，避免公式排版、手寫墨水顏色全部要跟著換；外框跟模式。
+- 鉛筆盒的工具保留實物插畫（使用者之前特地要求美化過），只把背景、選取底換成扁平。
+
 ## D31 2026-12-18 手寫計算板：按鈕才辨識、貼到書頁貼整條算式
 - 使用者回報：停筆自動辨識完，結果列出現讓方格紙往下跳，還在寫的筆畫整個歪掉。改成按「辨識」（只看結果）
   或「＝」「解」「T/F」（辨識完直接算）才辨識；方格紙上方的狀態列、預覽、候選列都固定高度，有沒有結果都不會移動。

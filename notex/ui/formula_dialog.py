@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QPushBut
 from ..ai import providers
 from ..ai.providers import PROVIDERS, AiConfig
 from ..mathx import formula_ocr, hw_compute
-from . import ink
+from . import ink, style
 from .math_panel import FOREIGN_PREFIX
 from .tasks import BackgroundTask, run_in_background
 
@@ -84,7 +84,7 @@ class FormulaDialog(QDialog):
         shown = image.scaled(520, 140, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         preview.setPixmap(QPixmap.fromImage(shown))
         preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        preview.setStyleSheet("background: white; border: 1px solid #BBB; padding: 6px;")
+        style.sheet(preview, "background: #FFFFFF; border: 1px solid @line2; border-radius: 8px; padding: 6px;")
         lay.addWidget(preview)
 
         self.status = QLabel("辨識中…（離線模型，約 1 秒）")
@@ -182,12 +182,12 @@ class FormulaDialog(QDialog):
     def _ocr_failed(self, msg: str) -> None:
         self._set_busy(False)
         self.status.setText(f"離線辨識失敗：{msg}\n可以直接輸入 LaTeX，或按「用 AI 再認一次」。")
-        self.status.setStyleSheet("color: #B3261E;")
+        style.sheet(self.status, "color: @danger;")
 
     def ask_ai(self) -> None:
         cfg = AiConfig.load(self.library)
         self.btn_ai.setEnabled(False)
-        self.status.setStyleSheet("")
+        style.sheet(self.status, "")
         self.status.setText(f"請 {PROVIDERS[cfg.provider].name} 辨識中…")
         msgs = [{"role": "user", "text": AI_PROMPT, "images": [self.png]}]
 
@@ -216,7 +216,7 @@ class FormulaDialog(QDialog):
     def _ai_failed(self, msg: str) -> None:
         self.btn_ai.setEnabled(True)
         self.status.setText(msg)
-        self.status.setStyleSheet("color: #B3261E;")
+        style.sheet(self.status, "color: @danger;")
 
     # ---- 編輯與計算 -----------------------------------------------------------
     def _edited(self, _text: str) -> None:
@@ -241,7 +241,7 @@ class FormulaDialog(QDialog):
         self._stop_job()
         self.job_id = f"{FOREIGN_PREFIX}{uuid.uuid4().hex[:8]}"
         started = self.kernel.is_started()
-        self.status.setStyleSheet("")
+        style.sheet(self.status, "")
         self.status.setText("計算中…" + ("" if started else "（第一次要先啟動計算核心，約 3 秒）"))
         self.result_view.set_body("")
         self.kernel.execute(self.job_id, hw_compute.kernel_code(tex, mode))
@@ -259,7 +259,7 @@ class FormulaDialog(QDialog):
         data = hw_compute.parse_output(result.outputs) or {"ok": False, "error": "計算核心沒有回傳結果"}
         if not data.get("ok"):
             self.status.setText(data.get("error", "計算失敗") + "　可以修改上面的 LaTeX 再試一次。")
-            self.status.setStyleSheet("color: #B3261E;")
+            style.sheet(self.status, "color: @danger;")
             return
         self.result = data
         self.status.setText("算好了：按「貼到書頁」（Enter）放到手寫旁邊。")

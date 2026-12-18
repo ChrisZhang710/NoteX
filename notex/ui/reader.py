@@ -26,8 +26,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QCursor, QGuiApplication, QIcon, QImage, QImageReader, QKeySequence, QLinearGradient,
-                           QPainter, QPainterPath, QPen, QPixmap, QShortcut)
+from PySide6.QtGui import (QColor, QCursor, QGuiApplication, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QScrollArea, QSlider,
                                QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 from shiboken6 import isValid
@@ -38,7 +37,7 @@ from ..core.pagenum import PageNumbers
 from ..core.snips import SnipStore
 from ..mathx.worker import KernelWorker
 from ..render.client import RenderClient
-from . import ink, skin, tint
+from . import ink, skin, style, tint
 from .ai_panel import AiPanel, image_png
 from .ai_settings import AiSettingsDialog
 from .annotate import Annotator
@@ -222,15 +221,8 @@ def paint_ribbon(p: QPainter, r: QRectF) -> None:
     path.closeSubpath()
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    p.fillPath(path.translated(2, 2), QColor(0, 0, 0, 70))
-    g = QLinearGradient(r.left(), 0, r.right(), 0)
-    g.setColorAt(0, QColor("#9E1B22"))
-    g.setColorAt(0.5, QColor("#D63A3F"))
-    g.setColorAt(1, QColor("#9E1B22"))
-    p.fillPath(path, g)
-    p.setPen(QPen(QColor(255, 255, 255, 90), 1, Qt.PenStyle.DashLine))
-    p.drawLine(QPointF(r.left() + 3, r.top()), QPointF(r.left() + 3, r.bottom() - 3))
-    p.drawLine(QPointF(r.right() - 3, r.top()), QPointF(r.right() - 3, r.bottom() - 3))
+    p.fillPath(path.translated(0, 1.5), QColor(0, 0, 0, 40))   # 扁平書籤：一點點影子就好
+    p.fillPath(path, QColor("#FF3B30"))
     p.restore()
 
 
@@ -253,37 +245,35 @@ class BottomBar(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setFixedHeight(40)
+        self.setFixedHeight(46)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(12, 5, 12, 5)
-        lay.setSpacing(8)
+        lay.setContentsMargins(12, 6, 12, 6)
+        lay.setSpacing(6)
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setTracking(False)  # 放開才跳頁；拖動時只顯示提示
-        self.slider.setStyleSheet("""
-            QSlider::groove:horizontal { height: 6px; border-radius: 3px; background: #2F3A4C;
-                                         border: 1px solid #1E2633; }
-            QSlider::sub-page:horizontal { background: #7FA2D6; border-radius: 3px; }
-            QSlider::handle:horizontal { width: 18px; height: 18px; margin: -7px 0; border-radius: 9px;
-                background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #FFFFFF, stop:1 #C9CED6);
-                border: 1px solid #5A6474; }
+        style.sheet(self.slider, """
+            QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: @line2; }
+            QSlider::sub-page:horizontal { background: @accent; border-radius: 2px; }
+            QSlider::handle:horizontal { width: 16px; height: 16px; margin: -6px 0; border-radius: 8px;
+                background: #FFFFFF; border: 1px solid @line2; }
         """)
         self.label = QLabel()
-        self.label.setStyleSheet("color: white;")
-        self.label.setFont(skin.ui_font(10, bold=True))
+        style.sheet(self.label, "color: @text;")
+        self.label.setFont(style.font(9.5, "medium"))
         self.label.setMinimumWidth(150)
         self.label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.btn_prev = MetalButton("◀ 上一頁")
+        self.btn_prev = MetalButton("‹  上一頁")
         self.btn_prev.setToolTip("翻到上一頁（← 或 PageUp）")
-        self.btn_next = MetalButton("下一頁 ▶")
+        self.btn_next = MetalButton("下一頁  ›")
         self.btn_next.setToolTip("翻到下一頁（→、PageDown 或空白鍵）")
-        self.btn_grid = MetalButton("＋方格紙")
+        self.btn_grid = MetalButton("＋ 方格紙")
         self.btn_grid.setToolTip("在這頁後面插入一張方格紙頁（Ctrl+Shift+G）")
         self.btn_out = MetalButton("－")
         self.btn_fit = MetalButton("適合頁面")
         self.btn_in = MetalButton("＋")
         self.zoom_label = QLabel()
-        self.zoom_label.setStyleSheet("color: white;")
-        self.zoom_label.setFont(skin.ui_font(9.5))
+        style.sheet(self.zoom_label, "color: @text2;")
+        self.zoom_label.setFont(style.font(9.5))
         self.zoom_label.setMinimumWidth(48)
         lay.addWidget(self.btn_prev)
         lay.addWidget(self.slider, 1)
@@ -298,11 +288,9 @@ class BottomBar(QWidget):
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
         r = QRectF(self.rect())
-        g = QLinearGradient(r.topLeft(), r.bottomLeft())
-        g.setColorAt(0, QColor("#4F5B6E"))
-        g.setColorAt(1, QColor("#323B49"))
-        p.fillRect(r, g)
-        p.setPen(QPen(QColor(255, 255, 255, 60), 1))
+        p.fillRect(r, style.c("bg"))
+        p.fillRect(r, style.c("glass"))
+        p.setPen(QPen(style.c("line"), 1))
         p.drawLine(QPointF(0, 0.5), QPointF(r.width(), 0.5))
 
 
@@ -397,7 +385,7 @@ class ReaderWindow(QWidget):
         self.scroll.setWidget(self.canvas)
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.scroll.setStyleSheet("QScrollArea { background: #3B3E44; }")
+        style.sheet(self.scroll, "QScrollArea { background: @desk; }")
         self.scroll.viewport().installEventFilter(self)
         self.scroll.installEventFilter(self)
         for bar in (self.scroll.horizontalScrollBar(), self.scroll.verticalScrollBar()):
@@ -430,6 +418,8 @@ class ReaderWindow(QWidget):
         self.pencil.snipRequested.connect(self.start_snip)
         self.pencil.set_snap(library.setting("pen_snap", []) or [], notify=False)
         self.pencil.snapChanged.connect(lambda kinds: library.set_setting("pen_snap", sorted(kinds)))
+        self.pencil.set_widths(library.setting("pen_widths", {}) or {}, notify=False)
+        self.pencil.widthsChanged.connect(lambda widths: library.set_setting("pen_widths", widths))
         middle.addWidget(self.drawer)
         middle.addWidget(self.pencil)
         self.math = MathPanel(library, self.kernel, self.page_tag, lambda: self.page_key() if self.pages else "")
@@ -456,8 +446,7 @@ class ReaderWindow(QWidget):
         self._snip_purpose = "copy"  # copy：一般截圖；ask：截圖並問 AI；formula：框選公式轉 LaTeX
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setHandleWidth(5)
-        self.splitter.setStyleSheet("QSplitter::handle { background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
-                                    " stop:0 #2A1A0E, stop:0.5 #8B5A2B, stop:1 #2A1A0E); }")
+        style.sheet(self.splitter, "QSplitter::handle { background: @line; }")
         self.splitter.addWidget(self.views)
         self.splitter.addWidget(self.math)
         self.splitter.addWidget(self.hw)

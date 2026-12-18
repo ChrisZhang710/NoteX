@@ -152,12 +152,29 @@ def run_selftest() -> int:
         return {"anthropic": anthropic.__version__, "genai": genai.__version__ if hasattr(genai, "__version__")
                 else "ok", "ollama": "ok" if ollama.Client else "", "keyring": backend}
 
+    def icons():
+        """工具列的 SVG 圖示打包進去了、QtSvg 載得到，而且真的畫得出東西。"""
+        from PySide6.QtGui import QColor
+
+        from .ui import icons as ic
+        from .ui.pencil_case import ICONS
+
+        blank = []
+        for name in ICONS.values():
+            img = ic.pixmap(name, QColor("#1D1D1F"), 24).toImage()
+            if not any(img.pixelColor(x, y).alpha() for x in range(24) for y in range(24)):
+                blank.append(name)
+        if blank:
+            raise RuntimeError(f"圖示畫不出來：{blank}")
+        return {"count": len(ICONS)}
+
     _check(results, "pdf_render", pdf_render)
     _check(results, "export", export)
     _check(results, "latex", latex)
     _check(results, "kernel", kernel)
     _check(results, "formula_ocr", formula_ocr)
     _check(results, "ai_clients", ai_clients)
+    _check(results, "icons", icons)
 
     ok = all(r["ok"] for r in results.values())
     results["all_ok"] = ok

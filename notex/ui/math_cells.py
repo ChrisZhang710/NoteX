@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePol
 
 from ..core.cells import Cell, result_latex
 from ..mathx.latex import LatexError, latex_to_svg, render_latex
-from . import ink
+from . import ink, style
 from .code_edit import CodeEdit, code_font
 
 MARGIN_X = 30                # 便條紙左側紅色邊線的位置；格子的內容從它右邊開始
@@ -29,20 +29,20 @@ _ERROR_TEXT = {
 }
 
 _CELL_STYLE = """
-QPushButton { color: #5A4A1C; background: rgba(255,255,255,130); border: 1px solid rgba(120,100,40,90);
-              border-radius: 9px; padding: 1px 9px; font-size: 9pt; }
-QPushButton:hover { background: white; border-color: rgba(120,100,40,160); }
-QPushButton:pressed { background: #F3E6B0; }
-QPushButton:disabled { color: rgba(58,52,32,80); background: transparent; border-color: rgba(120,100,40,40); }
-QPushButton#run { color: white; background: #4F8A4C; border-color: #356534; font-weight: bold; }
-QPushButton#run:hover { background: #5FA05B; }
-QPushButton#tag { color: #7A4B00; background: #FFE08A; border: 1px solid #D9B04A; border-radius: 3px;
-                  padding: 1px 7px; font-weight: bold; }
-QPushButton#tag:hover { background: #FFEBB0; }
-QPlainTextEdit { background: rgba(255,255,255,165); color: #1E1E1E; border: 1px solid rgba(120,110,60,80);
-                 border-radius: 5px; selection-background-color: #9CC2F0; selection-color: #101010; }
-QPlainTextEdit:focus { background: rgba(255,255,255,235); border: 1px solid #5B8BD0; }
-QLabel { color: rgba(74,60,20,170); font-size: 9pt; background: transparent; }
+QPushButton { color: #3A3A3C; background: transparent; border: 1px solid @card_line;
+              border-radius: 8px; padding: 1px 9px; font-size: 9pt; }
+QPushButton:hover { background: rgba(0,0,0,13); }
+QPushButton:pressed { background: rgba(0,0,0,26); }
+QPushButton:disabled { color: #B8BBC1; border-color: #EEF0F3; }
+QPushButton#run { color: white; background: #0A6CF5; border: none; font-weight: 600; }
+QPushButton#run:hover { background: #2A80FF; }
+QPushButton#tag { color: #0A4FB5; background: #EAF2FE; border: none; border-radius: 6px;
+                  padding: 1px 7px; font-weight: 600; }
+QPushButton#tag:hover { background: #DCEAFE; }
+QPlainTextEdit { background: @card_field; color: #1D1D1F; border: 1px solid @card_line;
+                 border-radius: 8px; selection-background-color: #B9D5FD; selection-color: #101010; }
+QPlainTextEdit:focus { background: @card; border: 1px solid #0A6CF5; }
+QLabel { color: #8A8A8F; font-size: 9pt; background: transparent; }
 """
 
 
@@ -183,7 +183,7 @@ class CellWidget(QFrame):
         self.cell = cell
         self.state_ = ""  # "" / queued / running
         python = cell.kind == "python"
-        self.setStyleSheet(_CELL_STYLE)
+        style.sheet(self, _CELL_STYLE)   # 欄位底色跟著紙（深色模式是米黃紙）
         self.tag = self._button(page_label, "在這一頁算的；點一下跳回那頁", "tag")
         self.tag.clicked.connect(lambda: self.pageRequested.emit(self.cell.page_key))
         self.state = QLabel("")
@@ -283,5 +283,5 @@ class CellWidget(QFrame):
     def paintEvent(self, ev) -> None:
         if self.state_:
             p = QPainter(self)
-            color = QColor("#2D6AD6") if self.state_ == "running" else QColor(45, 106, 214, 90)
+            color = QColor("#0A6CF5") if self.state_ == "running" else QColor(10, 108, 245, 90)
             p.fillRect(QRectF(MARGIN_X + 1, 6, 3, self.height() - 12), color)

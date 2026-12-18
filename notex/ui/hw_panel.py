@@ -37,6 +37,7 @@ from ..core.annotations import Stroke
 from ..core.library import Library
 from ..mathx import formula_ocr, hw_compute
 from . import ink, skin
+from . import style as themed  # _button 的參數也叫 style
 from .ai_panel import image_png
 from .formula_dialog import RichView
 from .math_panel import FOREIGN_PREFIX, PaperArea, _Header
@@ -54,29 +55,27 @@ HISTORY_LIMIT = 200
 MODE_NAMES = {"auto": "自動", "eval": "求值", "solve": "解方程", "truth": "真假"}
 
 _BTN = """
-    QPushButton { color: #2B2F36; font-weight: bold; padding: 5px 12px; border-radius: 6px;
-                  border: 1px solid rgba(0,0,0,110);
-                  background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #FDFDFD, stop:0.5 #E6E8EC, stop:1 #CDD1D8); }
-    QPushButton:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #FFFFFF, stop:1 #DDE1E7); }
-    QPushButton:pressed { background: #C3C8D0; }
-    QPushButton:disabled { color: #9AA0A8; }
+    QPushButton { color: @text; font-weight: 600; padding: 6px 12px; border-radius: 8px;
+                  border: 1px solid @line2; background: @surface; }
+    QPushButton:hover { background: @hover; }
+    QPushButton:pressed { background: @pressed; }
+    QPushButton:disabled { color: @text3; }
 """
 _BTN_GO = """
-    QPushButton { color: white; font-weight: bold; font-size: 11pt; padding: 5px 16px; border-radius: 6px;
-                  border: 1px solid #1D4E9A;
-                  background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #7FB2F0, stop:0.5 #3C7FD9, stop:0.51 #2F6FCB, stop:1 #2763B8); }
-    QPushButton:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #92C0F5, stop:1 #2F6FCB); }
-    QPushButton:pressed { background: #2459A6; }
+    QPushButton { color: @on_accent; font-weight: 600; font-size: 10.5pt; padding: 6px 16px; border-radius: 8px;
+                  border: none; background: @accent; }
+    QPushButton:hover { background: @accent_hover; }
+    QPushButton:pressed { background: @accent; padding-top: 7px; }
 """
 _CHIP = """
-    QPushButton { color: #23324A; background: rgba(255,255,255,190); border: 1px solid rgba(40,70,120,90);
+    QPushButton { color: #1D3A66; background: #EEF3FB; border: 1px solid #D2DEF2;
                   border-radius: 9px; padding: 1px 8px; font-family: Consolas; text-align: left; }
-    QPushButton:hover { background: white; border-color: #3C7FD9; }
+    QPushButton:hover { background: #FFFFFF; border-color: #0A6CF5; }
 """
 _LINK = """
-    QPushButton { color: #3A3F46; background: rgba(255,255,255,150); border: 1px solid rgba(0,0,0,50);
-                  border-radius: 4px; padding: 1px 7px; }
-    QPushButton:hover { background: white; }
+    QPushButton { color: #0A6CF5; background: transparent; border: none; border-radius: 5px; padding: 1px 6px; }
+    QPushButton:hover { background: rgba(10,108,245,24); }
+    QPushButton:disabled { color: #B0B4BA; }
 """
 
 
@@ -91,7 +90,7 @@ def full_text(res: dict) -> str:
 def _button(text: str, tip: str, style: str, fn) -> QPushButton:
     b = QPushButton(text)
     b.setToolTip(tip)
-    b.setStyleSheet(style)
+    themed.sheet(b, style)
     b.setCursor(Qt.CursorShape.PointingHandCursor)
     b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
     b.clicked.connect(lambda _=False: fn())
@@ -258,7 +257,8 @@ class WritingPad(QWidget):
     # ---- 畫 -------------------------------------------------------------------
     def paintEvent(self, ev) -> None:
         p = QPainter(self)
-        ink.paint_grid_paper(p, QPointF(0, 0), (self.width() / 1.5, self.height() / 1.5), 1.5, QRectF(ev.rect()))
+        ink.paint_grid_paper(p, QPointF(0, 0), (self.width() / 1.5, self.height() / 1.5), 1.5, QRectF(ev.rect()),
+                             themed.grid_colors())
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if not self.strokes and self._current is None:
             p.setPen(QColor(60, 110, 60, 150))
@@ -283,8 +283,7 @@ class ResultCard(QFrame):
         super().__init__()
         self.entry, self.panel = entry, panel
         self.setObjectName("card")
-        self.setStyleSheet("#card { background: rgba(255,255,255,165); border: 1px solid rgba(120,100,40,70);"
-                           " border-radius: 7px; }")
+        themed.sheet(self, "#card { background: @card; border: 1px solid @card_line; border-radius: 7px; }")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 5, 8, 6)
         lay.setSpacing(3)
@@ -294,8 +293,8 @@ class ResultCard(QFrame):
         self.tag.setFlat(True)
         self.tag.setCursor(Qt.CursorShape.PointingHandCursor)
         self.tag.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.tag.setStyleSheet("QPushButton { color: #8A6A1E; border: none; padding: 0; font-size: 9pt; }"
-                               "QPushButton:hover { color: #3C7FD9; text-decoration: underline; }")
+        self.tag.setStyleSheet("QPushButton { color: #6E6E73; background: transparent; border: none; padding: 0; font-size: 9pt; }"
+                               "QPushButton:hover { color: #0A6CF5; text-decoration: underline; }")
         self.tag.setToolTip("跳到在這頁算的地方")
         self.tag.clicked.connect(lambda: panel.pageRequested.emit(entry.get("page", "")))
         self.mode_label = QLabel()
@@ -311,7 +310,7 @@ class ResultCard(QFrame):
         lay.addWidget(self.view)
         self.error = QLabel()
         self.error.setWordWrap(True)
-        self.error.setStyleSheet("color: #B3261E;")
+        self.error.setStyleSheet("color: #D93025;")
         lay.addWidget(self.error)
         self.alts = QHBoxLayout()
         self.alts.setSpacing(4)
@@ -407,7 +406,7 @@ class HandwritingPanel(QWidget):
                             "點頁碼可以跳回當時那頁。")
         self.empty.setWordWrap(True)
         self.empty.setFont(skin.ui_font(10))
-        self.empty.setStyleSheet("color: rgba(70,56,20,170);")
+        self.empty.setStyleSheet("color: #8A8A8F;")
         self.empty.setContentsMargins(40, 8, 8, 0)
         self.list_layout.addStretch(1)
         self.list_layout.addWidget(self.empty)
@@ -426,8 +425,7 @@ class HandwritingPanel(QWidget):
         self.pad.escaped.connect(self.escaped.emit)
         bottom = QWidget()
         bottom.setObjectName("bottom")
-        bottom.setStyleSheet("#bottom { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #E9EBEE,"
-                             " stop:1 #D5D9DF); }")
+        themed.sheet(bottom, "#bottom { background: @surface2; }")
         b = QVBoxLayout(bottom)
         b.setContentsMargins(0, 0, 0, 0)
         b.setSpacing(0)
@@ -436,7 +434,7 @@ class HandwritingPanel(QWidget):
         s.setContentsMargins(8, 5, 8, 5)
         s.setSpacing(3)
         self.status = QLabel(IDLE_HINT)
-        self.status.setStyleSheet("color: #555A60; font-size: 9pt;")
+        themed.sheet(self.status, "color: @text2; font-size: 9pt;")
         self.status.setFixedHeight(self.status.fontMetrics().height() + 4)  # 一行不折行（折行會讓方格紙跳動）
         self.preview = RichView(18)
         preview_box = QWidget()                        # 預覽固定高度：RichView 自己會依內容改高度
@@ -506,10 +504,10 @@ class HandwritingPanel(QWidget):
 
     def _build_header(self) -> QWidget:
         head = _Header()
-        head.setStyleSheet(_Header.STYLE)
+        themed.sheet(head, _Header.STYLE)
         title = QLabel("手寫計算")
         title.setFont(skin.ui_font(12, bold=True))
-        title.setStyleSheet("color: #FBEFD6;")
+        themed.sheet(title, "color: @text;")
         hint = QLabel("寫完按「解」")
         hint.setFont(skin.ui_font(9))
         hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)

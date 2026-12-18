@@ -402,11 +402,63 @@ def test_lasso_stays_on_page_and_clears(reader):
 
 def test_pencil_case_fits_small_window(reader):
     """最小視窗高度：圓點與選項都要點得到。"""
-    for tool in ("shape", "pen"):  # 鋼筆的形狀校正開關最多（5 個）
-        reader.pencil.set_tool(tool)
+    from notex.ui import pencil_case
+
+    pc = reader.pencil
+    for tool in ("shape", "pen", "highlighter"):  # 鋼筆的形狀校正開關最多（5 個）、顏色最多（8 色）
+        pc.set_tool(tool)
         for h in (900, 620, 590, 450):  # 450 = 最小視窗 540 扣掉上下工具列
-            reader.pencil.resize(reader.pencil.width(), h)
-            assert reader.pencil._option_rects()[-1][2].bottom() <= h
+            pc.resize(pc.width(), h)
+            last_tool = pc._slot_rect(len(pencil_case.TOOLS) - 1).bottom()
+            dots, widths = pc._dot_centers(), pc._width_rects()
+            assert dots[0].y() - pc._dot_r() >= last_tool                       # 不蓋到工具
+            assert widths[0].top() >= dots[-1].y() + pc._dot_r()                 # 粗細在顏色下面
+            assert pc._option_rects()[0][2].top() >= widths[-1].bottom()
+            assert pc._option_rects()[-1][2].bottom() <= h
+            for d in dots:                                                       # 每顆顏色點下去都是它自己
+                assert 0 <= d.x() - pc._dot_r() and d.x() + pc._dot_r() <= pc.width()
+                assert pc._hit(d) == ("color", pc._palette()[dots.index(d)])
+            for i, r in enumerate(widths):
+                assert pc._hit(r.center()) == ("width", str(i))
+
+
+def test_pen_width_and_new_colors_used(reader):
+    """選粗、選第 6 色畫一筆：筆跡用的是選的粗細和顏色；設定存起來，下次開還在。"""
+    from notex.ui import ink
+
+    pc = reader.pencil
+    pc.set_tool("pen")
+    pc.resize(pc.width(), 800)
+    center = pc._width_rects()[2].center()
+    QTest.mouseClick(pc, Qt.MouseButton.LeftButton, pos=center.toPoint())
+    QTest.mouseClick(pc, Qt.MouseButton.LeftButton, pos=pc._dot_centers()[5].toPoint())
+    drag(reader, (100, 300), (160, 320), (220, 300))
+    s = strokes_of(reader)[-1]
+    assert s.width == ink.PEN_WIDTHS[2] and s.color == ink.PEN_COLORS[5]
+    assert reader.library.setting("pen_widths")["pen"] == 2
+    pc.set_tool("highlighter")
+    QTest.mouseClick(pc, Qt.MouseButton.LeftButton, pos=pc._width_rects()[0].center().toPoint())
+    drag(reader, (100, 400), (220, 400))
+    assert strokes_of(reader)[-1].width == ink.HIGHLIGHT_WIDTHS[0]
+    assert pc.stroke_width("pen") == ink.PEN_WIDTHS[2]                                 # 兩支筆各自記
+    pc.set_widths({"pen": 1, "highlighter": 1})
+
+
+def test_editor_color_swatches_cover_all_colors(reader):
+    from notex.ui import ink, notes as notes_mod
+
+    for kind in ("textbox", "sticky"):
+        dlg = notes_mod.NoteEditor(Note.new(f"p{reader.page}", kind, 100, 100, "x"), reader, is_new=True)
+        want = len(ink.NOTE_COLORS) if kind == "sticky" else len(ink.PEN_COLORS)
+        assert len(dlg._swatches) == want
+        if kind == "textbox":
+            dlg._swatches[6].click()
+            assert dlg._color == ink.PEN_COLORS[6] and [b.isChecked() for b in dlg._swatches].count(True) == 1
+        else:
+            assert len(dlg._ink_swatches) == len(ink.PEN_COLORS)
+            dlg._ink_swatches[4].click()
+            assert dlg.pad.pen_color == ink.PEN_COLORS[4]
+        dlg.reject()
 
 
 # ---- 截圖標註、錯題本、圖表貼頁面 ---------------------------------------------------

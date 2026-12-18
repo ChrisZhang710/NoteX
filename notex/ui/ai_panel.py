@@ -14,13 +14,13 @@ from __future__ import annotations
 import re
 
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QGuiApplication, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
                                QVBoxLayout, QWidget)
 
 from ..ai import providers
 from ..ai.providers import PROVIDERS, AiConfig
-from . import ink, skin
+from . import ink, skin, style
 from .math_panel import _Header
 from .tasks import BackgroundTask, run_in_background
 
@@ -60,6 +60,7 @@ class Bubble(QWidget):
 
     def __init__(self, role: str, text: str = "", images: list[QImage] | None = None):
         super().__init__()
+        style.on_change(self._recolor)
         self.role = role
         self.text = text
         self.images = images or []
@@ -76,7 +77,7 @@ class Bubble(QWidget):
         return max(120.0, self.width() * 0.86 - 2 * self.PAD)
 
     def _relayout(self) -> None:
-        color = "#B3261E" if self.error else ("#FFFFFF" if self.role == "user" else "#1E1E1E")
+        color = style.css("danger") if self.error else ("#FFFFFF" if self.role == "user" else style.css("text"))
         body = self.text if self.role == "user" or self.error else to_rich(self.text)
         shown = body or ("思考中…" if self.waiting else "")
         self._layout = ink.layout_rich(shown, 14.5, self._max_width(), color, self.devicePixelRatioF())
@@ -94,6 +95,11 @@ class Bubble(QWidget):
         if self._layout is None:
             self._relayout()
 
+    def _recolor(self) -> None:
+        """切換淺色／深色：文字顏色是排版時決定的，要重排。"""
+        if self._layout is not None:
+            self._relayout()
+
     def bubble_rect(self) -> QRectF:
         lay = self._layout
         w = max(lay.width if lay else 60, (self.THUMB + 6) * len(self.images[:4]) - 6) + 2 * self.PAD
@@ -108,23 +114,13 @@ class Bubble(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = self.bubble_rect()
         path = QPainterPath()
-        path.addRoundedRect(r, 14, 14)
-        g = QLinearGradient(r.topLeft(), r.bottomLeft())
+        path.addRoundedRect(r, 16, 16)
         if self.role == "user":
-            g.setColorAt(0, QColor("#7DB7F5"))
-            g.setColorAt(0.5, QColor("#3D8EE8"))
-            g.setColorAt(1, QColor("#2A73CF"))
-            border = QColor("#1F5BA8")
+            p.fillPath(path, style.c("accent"))
         else:
-            g.setColorAt(0, QColor("#FFFFFF"))
-            g.setColorAt(1, QColor("#E3E6EA"))
-            border = QColor("#AEB4BC")
-        p.fillPath(path, g)
-        gloss = QPainterPath()
-        gloss.addRoundedRect(QRectF(r.left() + 3, r.top() + 2, r.width() - 6, min(18.0, r.height() / 2)), 10, 10)
-        p.fillPath(gloss, QColor(255, 255, 255, 60))
-        p.setPen(QPen(border, 1))
-        p.drawPath(path)
+            p.fillPath(path, style.c("surface"))
+            p.setPen(QPen(style.c("line"), 1))
+            p.drawPath(path)
         x, y = r.left() + self.PAD, r.top() + self.PAD
         for img in self.images[:4]:
             s = img.scaled(self.THUMB, self.THUMB, Qt.AspectRatioMode.KeepAspectRatio,
@@ -148,9 +144,9 @@ class AnswerActions(QWidget):
             b = QPushButton(text)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            b.setStyleSheet("QPushButton { color: #3A3F46; background: rgba(255,255,255,150);"
-                            " border: 1px solid rgba(0,0,0,50); border-radius: 4px; padding: 1px 8px; }"
-                            "QPushButton:hover { background: white; }")
+            style.sheet(b, "QPushButton { color: @accent; background: transparent; border: none;"
+                           " border-radius: 6px; padding: 2px 7px; }"
+                           "QPushButton:hover { background: @hover; }")
             b.clicked.connect(lambda _=False, f=fn: f())
             lay.addWidget(b)
         lay.addStretch(1)
@@ -200,15 +196,14 @@ class AiPanel(QWidget):
         lay.addWidget(self._build_header())
         self.list = QWidget()
         self.list.setObjectName("chat")
-        self.list.setStyleSheet("#chat { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #DCE3EA,"
-                                " stop:1 #C9D3DD); }")
+        style.sheet(self.list, "#chat { background: @bg; }")
         self.items = QVBoxLayout(self.list)
         self.items.setContentsMargins(0, 8, 0, 8)
         self.items.setSpacing(2)
         self.empty = QLabel()
         self.empty.setWordWrap(True)
         self.empty.setFont(skin.ui_font(10.5))
-        self.empty.setStyleSheet("color: #4A5561; padding: 14px 18px;")
+        style.sheet(self.empty, "color: @text2; padding: 14px 18px;")
         self.items.addWidget(self.empty)
         self.items.addStretch(1)
         self.scroll = QScrollArea()
@@ -226,10 +221,10 @@ class AiPanel(QWidget):
     # ---- 畫面 ---------------------------------------------------------------
     def _build_header(self) -> QWidget:
         head = _Header()
-        head.setStyleSheet(_Header.STYLE)
+        style.sheet(head, _Header.STYLE)
         title = QLabel("問 AI")
         title.setFont(skin.ui_font(12, bold=True))
-        title.setStyleSheet("color: #FBEFD6;")
+        style.sheet(title, "color: @text;")
         self.provider_label = QLabel()
         self.provider_label.setFont(skin.ui_font(9))
         self.provider_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
@@ -255,13 +250,12 @@ class AiPanel(QWidget):
     def _build_input(self) -> QWidget:
         box = QWidget()
         box.setObjectName("inputbar")
-        box.setStyleSheet("#inputbar { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #E9ECEF,"
-                          " stop:1 #C3C9D0); border-top: 1px solid #9AA3AD; }"
-                          "QPushButton { color: #2F3640; background: qlineargradient(x1:0,y1:0,x2:0,y2:1,"
-                          " stop:0 #FFFFFF, stop:1 #D5DAE0); border: 1px solid #8E979F; border-radius: 5px;"
-                          " padding: 3px 8px; }"
-                          "QPushButton:checked { background: #BFD6F2; border-color: #4A7FC1; }"
-                          "QPushButton:disabled { color: #9AA1A8; }")
+        style.sheet(box, "#inputbar { background: @surface2; border-top: 1px solid @line; }"
+                         "QPushButton { color: @text; background: @surface; border: 1px solid @line2;"
+                         " border-radius: 7px; padding: 4px 9px; }"
+                         "QPushButton:hover { background: @hover; }"
+                         "QPushButton:checked { background: @accent_soft; color: @accent; border-color: @accent; }"
+                         "QPushButton:disabled { color: @text3; }")
         v = QVBoxLayout(box)
         v.setContentsMargins(8, 6, 8, 8)
         v.setSpacing(5)
@@ -283,20 +277,22 @@ class AiPanel(QWidget):
         tools.addStretch(1)
         v.addLayout(tools)
         self.chips = QLabel()
-        self.chips.setStyleSheet("color: #2A5D9F;")
+        style.sheet(self.chips, "color: @accent;")
         self.chips.hide()
         v.addWidget(self.chips)
         row = QHBoxLayout()
         self.input = InputBox()
         self.input.setPlaceholderText("輸入問題，Enter 送出（Shift+Enter 換行）")
         self.input.setFixedHeight(64)
-        self.input.setStyleSheet("QPlainTextEdit { background: white; border: 1px solid #8E979F; border-radius: 6px;"
-                                 " padding: 3px; color: #1E1E1E; }")
+        style.sheet(self.input, "QPlainTextEdit { background: @field; border: 1px solid @line2; border-radius: 10px;"
+                                " padding: 5px; color: @text; } QPlainTextEdit:focus { border-color: @accent; }")
         self.input.send.connect(self.send)
         self.input.escaped.connect(self.escaped.emit)
         self.btn_send = QPushButton("送出")
         self.btn_send.setFixedWidth(64)
         self.btn_send.setCursor(Qt.CursorShape.PointingHandCursor)
+        style.sheet(self.btn_send, "QPushButton { color: @on_accent; background: @accent; border: none; border-radius: 8px;"
+                                   " padding: 6px 8px; font-weight: 600; } QPushButton:hover { background: @accent_hover; }")
         self.btn_send.clicked.connect(self._send_or_stop)
         row.addWidget(self.input, 1)
         row.addWidget(self.btn_send, 0, Qt.AlignmentFlag.AlignBottom)
