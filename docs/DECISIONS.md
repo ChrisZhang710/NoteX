@@ -146,3 +146,12 @@
   視窗程式沒有主控台，--kernel 子行程繼承到無效的 handle。在終端機裡跑 `NoteX.exe --selftest` 會有正常的 handle，所以之前的自檢沒抓到。
 - 修法兩邊都做：KernelSession.start 在打包後給子行程 DEVNULL；kernel_entry.ensure_std_streams 把不能用的串流換成 os.devnull。
 - 驗證方式改成 `Start-Process NoteX.exe --selftest -Wait`（ShellExecute，不繼承 handle，和雙擊一樣）。
+
+## D26 2026-12-18 手寫計算板：右側常駐方格紙，不跳確認小窗
+- 使用者：「希望右邊有一塊可以手寫式子，寫完按解就解出，方便快速大量計算；圈選有點慢」。圈選功能保留。
+- 做成第三個右側面板（和計算紙、問 AI 並排），不放進計算紙：計算紙是打字的，板子要大、要一直在。
+- 快的關鍵：停筆就先辨識（按鈕時多半已經好了）；送出後板子馬上清空（Ctrl+Z 拿得回來），計算在核心排隊；
+  結果卡片上保留其他候選，認錯了點一下重算，不用重寫。
+- 紀錄依書存在 settings（不另開資料表）；筆跡只在記憶體，「改」只對這次開書算的題目放得回筆跡。
+- 陷阱：板子是自訂元件，閱讀器的單鍵快捷鍵（P、N…）與 Ctrl+Z 會搶走按鍵；用 ShortcutOverride 攔下。
+  從版面拿掉的元件要先 setParent(None) 再 deleteLater，否則刪掉之前還會畫在原位（截圖時看到殘影）。

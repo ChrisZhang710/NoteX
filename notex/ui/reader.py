@@ -46,6 +46,7 @@ from .book_search import BookSearch
 from .chrome import MetalBar, MetalButton, show_toast
 from .drawer import NOTES, SNIPS, Drawer
 from .formula_dialog import FormulaDialog
+from .hw_panel import HandwritingPanel
 from .links import LinkLayer
 from .math_panel import MathPanel
 from .page_curl import PageCurlWidget
@@ -362,7 +363,10 @@ class ReaderWindow(QWidget):
         self.btn_ai = MetalButton("問 AI")
         self.btn_ai.setToolTip("內建 AI 問答（Ctrl+J）；截圖並問 Ctrl+Shift+A")
         self.btn_ai.clicked.connect(self.toggle_ai)
-        for b in (self.btn_mark, self.btn_page, self.btn_view, self.btn_math, self.btn_ai):
+        self.btn_hw = MetalButton("手寫計算")
+        self.btn_hw.setToolTip("右側方格紙手寫算式，按「解」或「＝」直接算（Ctrl+K）")
+        self.btn_hw.clicked.connect(self.toggle_hw)
+        for b in (self.btn_mark, self.btn_page, self.btn_view, self.btn_math, self.btn_hw, self.btn_ai):
             self.bar.add_right(b)
 
         # ---- 檢視區 ----
@@ -435,6 +439,12 @@ class ReaderWindow(QWidget):
         self.ai.settingsRequested.connect(self.open_ai_settings)
         self.ai.escaped.connect(lambda: self.views.currentWidget().setFocus())
         self.ai.closeRequested.connect(self.toggle_ai)
+        self.hw = HandwritingPanel(library, self.kernel, self.page_tag, lambda: self.page_key() if self.pages else "")
+        self.hw.hide()
+        self.hw.pageRequested.connect(self._math_page)
+        self.hw.pasteRequested.connect(self.paste_to_page)
+        self.hw.escaped.connect(lambda: self.views.currentWidget().setFocus())
+        self.hw.closeRequested.connect(self.toggle_hw)
         self._snip_purpose = "copy"  # copy：一般截圖；ask：截圖並問 AI；formula：框選公式轉 LaTeX
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setHandleWidth(5)
@@ -442,7 +452,9 @@ class ReaderWindow(QWidget):
                                     " stop:0 #2A1A0E, stop:0.5 #8B5A2B, stop:1 #2A1A0E); }")
         self.splitter.addWidget(self.views)
         self.splitter.addWidget(self.math)
+        self.splitter.addWidget(self.hw)
         self.splitter.addWidget(self.ai)
+        self.splitter.setStretchFactor(3, 0)
         self.splitter.setStretchFactor(2, 0)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
@@ -477,6 +489,7 @@ class ReaderWindow(QWidget):
         self._math_width_timer = QTimer(self, singleShot=True, interval=400)
         self._math_width_timer.timeout.connect(
             lambda: (self.math.isVisible() and library.set_setting("math_width", self.math.width()),
+                     self.hw.isVisible() and library.set_setting("hw_width", self.hw.width()),
                      self.ai.isVisible() and library.set_setting("ai_width", self.ai.width())))
         client.rendered.connect(self._on_rendered)
         client.failed.connect(self._on_failed)
@@ -495,7 +508,7 @@ class ReaderWindow(QWidget):
             ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+Shift+S", self.start_snip), ("Ctrl+Shift+N", self.toggle_all_notes),
             ("Ctrl+Shift+G", self.insert_grid_page), ("Ctrl+M", self.toggle_math), ("Ctrl+.", self.math.interrupt),
-            ("Ctrl+J", self.toggle_ai), ("Ctrl+Shift+A", lambda: self._start_snip("ask")),
+            ("Ctrl+J", self.toggle_ai), ("Ctrl+K", self.toggle_hw), ("Ctrl+Shift+A", lambda: self._start_snip("ask")),
             ("Ctrl+Shift+F", lambda: self._start_snip("formula")), ("Ctrl+Shift+R", self.recognize_handwriting),
         ]
         for keys, fn in shortcuts:
@@ -554,8 +567,11 @@ class ReaderWindow(QWidget):
         self._fit_zoom_seen = self._fit_page_zoom()
         self.math.set_book(book.id)
         self.ai.set_book(book.id)
+        self.hw.set_book(book.id)
         if bool(self.library.setting("math_open", False)) != self.math.isVisibleTo(self):
             self._show_math(not self.math.isVisibleTo(self))
+        if bool(self.library.setting("hw_open", False)) != self.hw.isVisibleTo(self):
+            self._show_hw(not self.hw.isVisibleTo(self))
         self._after_page_change()
         self.views.currentWidget().setFocus()
         return True
@@ -576,6 +592,7 @@ class ReaderWindow(QWidget):
         self._dispose_annotator()
         self.math.set_book(None)
         self.ai.set_book(None)
+        self.hw.set_book(None)
         self.fit_images, self.hires, self.pending = {}, None, {}
         self.curl.clear()
         self.closed.emit()
@@ -585,6 +602,7 @@ class ReaderWindow(QWidget):
         if self.book is not None:
             self.close_book()
         self.math.shutdown()
+        self.hw.shutdown()
         self.ai.shutdown()
         self.kernel.shutdown()
 
@@ -1266,6 +1284,7 @@ class ReaderWindow(QWidget):
         a.setChecked(self.library.setting("snip_caption", True))
         a.triggered.connect(lambda on: self.library.set_setting("snip_caption", bool(on)))
         menu.addSeparator()
+        menu.addAction("手寫計算板（Ctrl+K）", self.toggle_hw)
         menu.addAction("AI 設定（Claude／Gemini／Llama）…", self.open_ai_settings)
         menu.exec(self.btn_view.mapToGlobal(self.btn_view.rect().bottomLeft()))
 
@@ -1297,10 +1316,11 @@ class ReaderWindow(QWidget):
         self._layout_side_panels()
 
     def _layout_side_panels(self) -> None:
-        """右側的計算紙與 AI 面板：寬度用上次記住的，書頁至少留 320 px。"""
+        """右側的計算紙、手寫計算與 AI 面板：寬度用上次記住的，書頁至少留 320 px。"""
         total = self.splitter.width()
         widths = []
-        for panel, key, default in ((self.math, "math_width", 430), (self.ai, "ai_width", 400)):
+        for panel, key, default in ((self.math, "math_width", 430), (self.hw, "hw_width", 380),
+                                    (self.ai, "ai_width", 400)):
             want = int(self.library.setting(key, default)) if panel.isVisible() else 0
             widths.append(max(panel.minimumWidth(), want) if want else 0)
         room = total - 320
@@ -1308,6 +1328,20 @@ class ReaderWindow(QWidget):
             widths = [max(280, int(w * room / sum(widths))) if w else 0 for w in widths]
         self.splitter.setSizes([max(320, total - sum(widths))] + widths)
         self._resize_timer.start()
+
+    def toggle_hw(self) -> None:
+        show = not self.hw.isVisible()
+        self._show_hw(show)
+        self.library.set_setting("hw_open", show)
+        if show:
+            self.hw.focus_pad()
+        else:
+            self.views.currentWidget().setFocus()
+
+    def _show_hw(self, show: bool) -> None:
+        self.hw.setVisible(show)
+        self.btn_hw.set_kind("done" if show else "normal")
+        self._layout_side_panels()
 
     def toggle_ai(self) -> None:
         show = not self.ai.isVisible()
@@ -1569,6 +1603,7 @@ class ReaderWindow(QWidget):
         self._reload_bookmarks()
         self._reload_notes()
         self.math.refresh_labels()
+        self.hw.refresh_labels()
 
     def show_page_menu(self, global_pos) -> None:
         if not self.doc:

@@ -347,7 +347,7 @@ def test_reader_handwriting_and_ai(monkeypatch, tmp_path):
         r.toggle_ai()
         assert r.ai.isVisible() and r.btn_ai.kind == "done"
         sizes = r.splitter.sizes()
-        assert len(sizes) == 3 and sizes[0] >= 320 and sizes[2] > 0
+        assert len(sizes) == 4 and sizes[0] >= 320 and sizes[3] > 0
         r.add_sticky_to_page("AI 說：$E=mc^2$")
         _, notes = r.annot.page_data(r.page)
         assert any(n.kind == "sticky" and "mc^2" in n.body for n in notes)

@@ -23,7 +23,8 @@ NoteX.exe（主行程，Qt 主執行緒）
   例外：匯入時取第一頁當封面、匯出 PDF，可以在背景執行緒或渲染行程做，不能在主執行緒。
 - 背景執行緒不能碰 QWidget；只能發 signal 或建立 QImage。
 - 計算核心的執行（KernelSession.execute 是同步的）只在 KernelWorker 的背景執行緒；主執行緒只能呼叫 interrupt()／kill()。
-- 計算紙以外借用計算核心（手寫算式）時 cell id 以 `math_panel.FOREIGN_PREFIX`（"hw:"）開頭，MathPanel 會略過這些結果。
+- 計算紙以外借用計算核心（手寫算式小窗、手寫計算板）時 cell id 以 `math_panel.FOREIGN_PREFIX`（"hw:"）開頭，MathPanel 會略過這些結果。
+  計算紙按「中斷／重啟」會清掉排隊中的 hw 題目而不發 finished；手寫計算板用計時器查 `is_queued`／`running_id` 偵測並標成已取消。
 - AI 呼叫與公式辨識在 `ui/tasks.py` 的一次性背景執行緒；ONNX 推論在主行程裡（不碰 PyMuPDF，所以可以），模型第一次用才載入（約 0.3 秒）。
 - AI 金鑰只存在 Windows 認證管理員（keyring，服務名 "NoteX"），書庫與設定檔都沒有金鑰。
 
@@ -80,6 +81,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/ai_panel.py` | ✅ | AiPanel：右側問答面板（泡泡、串流、附圖、回答貼到書頁／存成便利貼）；對話只在記憶體 |
 | `notex/mathx/formula_ocr.py` | ✅ | 離線公式辨識：Pix2Text-MFR ONNX（encoder＋decoder）、beam search、自寫 byte-level BPE 解碼、候選重排 |
 | `notex/mathx/hw_compute.py` | ✅ | 在計算核心裡執行：LaTeX 正規化 → parse_latex → 求值或解方程，輸出 JSON（MARKER 開頭）給主程式 |
+| `notex/ui/hw_panel.py` | ✅ | HandwritingPanel：右側手寫計算板（方格紙 WritingPad、停筆自動辨識、＝／解、結果卡片、取消偵測）；紀錄依書存在設定 `hw_history:<book_id>` |
 | `notex/ui/formula_dialog.py` | ✅ | 辨識確認小窗：候選、可改 LaTeX、即時預覽、＝／解（借用 KernelWorker，cell id 以 "hw:" 開頭）、用 AI 再認一次 |
 | `models/pix2text-mfr/` | 不進 git | 公式辨識模型（113 MB），`tools/fetch_models.py` 依固定版本下載並驗 SHA-256；打包時收進 `_internal\models` |
 

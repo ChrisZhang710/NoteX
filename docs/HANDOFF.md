@@ -52,7 +52,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 225 項（224 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 231 項（230 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -77,13 +77,16 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
   - 手寫算式（套索圈起後 Ctrl+Shift+R）與框選公式（Ctrl+Shift+F）：`mathx/formula_ocr.py`（離線模型）、
     `mathx/hw_compute.py`（核心裡的 SymPy）、`ui/formula_dialog.py`。實測數字與取捨見 ROADMAP「M6」與 DECISIONS D23、D24。
   - 截圖：`spikes\ai_preview.py`。
+- **手寫計算板完成（2026-12-18）**：Ctrl+K 或工具列「手寫計算」，右側方格紙寫算式按「解／＝」（`ui/hw_panel.py`，DECISIONS D26）。
+  套索圈選的流程保留。截圖：`spikes\hw_preview.py`。
 
 ## 下一步
 1. 請使用者拿真實的（最好是掃描版）教科書用一陣子，依回饋修。目前所有測試都用產生的假教科書。
 2. 請使用者設定一家 AI 的金鑰（或裝 Ollama）實際問一次，確認錯誤訊息與串流在真服務上正常。
-3. 手寫辨識準確度：用使用者真的寫的字多收集幾個例子，調 formula_ocr.rank 的重排規則；可以試 34 MB 的量化版模型能不能取代 113 MB 版。
-4. 打包體積 624 MB（模型 113、onnxruntime 49、PyMuPDF 94）：PyMuPDF 附的版面分析模型、onnxruntime 的 training／tools 可以再排除。
-5. 觸控筆壓感與防誤觸（v1 最後一項）要有筆的裝置。
+3. 手寫計算板的紀錄不能互相引用（例如先寫 a=3 再算 a²）；使用者需要的話可以讓「解」出來的值變成之後題目的已知數。
+4. 手寫辨識準確度：用使用者真的寫的字多收集幾個例子，調 formula_ocr.rank 的重排規則；可以試 34 MB 的量化版模型能不能取代 113 MB 版。
+5. 打包體積 624 MB（模型 113、onnxruntime 49、PyMuPDF 94）：PyMuPDF 附的版面分析模型、onnxruntime 的 training／tools 可以再排除。
+6. 觸控筆壓感與防誤觸（v1 最後一項）要有筆的裝置。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。
