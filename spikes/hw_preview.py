@@ -104,6 +104,15 @@ def main() -> None:
     hw.edit.textEdited.emit(hw.edit.text())
     hw.submit("eval")
     until(lambda: hw.entries[-1]["result"] is not None)
+    for tex in ("\\forall x(x \\in R, x\\times0=0)", "\\exists x\\in\\mathbb{Z}, x^{2}=2",
+                "\\forall x\\in\\mathbb{R}, x^{2}>0"):           # 命題：判斷真假
+        hw.edit.setText(tex)
+        hw.edit.textEdited.emit(tex)
+        hw.submit("truth")
+        until(lambda: hw.entries[-1]["result"] is not None)
+        print("真假：", hw.entries[-1]["result"].get("display"))
+    pump(0.6)
+    r.grab().save(str(OUT / "hw_truth.png"))
     pad.set_strokes(scaled(FIVE_PLUS_TWO[:4], 30, 50))   # 寫到一半的下一題
     until(lambda: hw.edit.text() != "")
     pump(0.5)

@@ -6,6 +6,9 @@
 - mode = "auto"：有等號且右邊不是空的 → 解方程；否則 → 求值。
 - mode = "eval"：求值（尾巴的「=」會去掉）。
 - mode = "solve"：解方程；沒有等號的式子當作「= 0」。多條方程式用 \\\\ 分行（cases、aligned 也可以）。
+  不等式（x^2-4<0）解出範圍。
+- mode = "truth"：判斷命題真假，回傳 T／F（見 logic.py）；沒被量詞綁住的變數當作任意實數。
+  auto 遇到 ∀ ∃ ∈ ∧ ∨ ¬ ⇒ ⇔，或不含變數的等式、不等式，也會走這條。
 
 已知限制：SymPy 的 parse_latex 不認識矩陣；dx 前面要有乘號以外的東西時偶爾解析錯，請在確認小窗裡改。
 """
@@ -87,7 +90,9 @@ def compute(tex: str, mode: str = "auto") -> dict:
     """
     import sympy as sp
 
-    src = normalize(tex)
+    from . import logic
+
+    src = normalize(logic.from_unicode(tex))
     if not src:
         return {"ok": False, "error": "沒有內容"}
     if re.search(r"[+\-*/^_]$|\\(times|cdot|div)$", src.rstrip("=")):
@@ -95,6 +100,16 @@ def compute(tex: str, mode: str = "auto") -> dict:
     trailing_eq = src.endswith("=")
     body = src.rstrip("=")
     has_rhs = bool(_top_level_eq(body))
+    try:
+        if mode == "truth" or (mode == "auto" and logic.looks_logical(body)):
+            return logic.evaluate(body)
+        if logic.has_inequality(body):
+            return _inequality(body, mode)
+    except logic.LogicError as exc:
+        return {"ok": False, "error": f"看不懂這個命題（{exc}）", "normalized": src}
+    except Exception as exc:
+        msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+        return {"ok": False, "error": f"判斷不出來（{msg[:160]}）", "normalized": src}
     if mode == "auto":
         mode = "solve" if has_rhs else "eval"
     try:
@@ -121,10 +136,8 @@ def compute(tex: str, mode: str = "auto") -> dict:
                 eqs.append(_parse(line))
         eqs = [sp.sympify(e).doit() for e in eqs]
         syms = _unknowns(eqs, len(eqs))
-        if not set().union(*(e.free_symbols for e in eqs)):
-            ok = all(sp.simplify(e) == 0 for e in eqs)
-            text = "✓ 成立" if ok else "✗ 不成立"
-            return {"ok": True, "kind": "solve", "display": f"${body}$　{text}", "paste": text}
+        if not set().union(*(e.free_symbols for e in eqs)):  # 沒有未知數：判斷等式真假
+            return logic.evaluate(body)
         try:
             sols = sp.solve(eqs, syms, dict=True)
         except NotImplementedError:
@@ -146,6 +159,31 @@ def compute(tex: str, mode: str = "auto") -> dict:
     except Exception as exc:  # 解析或計算失敗：給使用者看原因，讓他改 LaTeX
         msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
         return {"ok": False, "error": f"看不懂這個式子（{msg[:160]}）", "normalized": src}
+
+
+def _inequality(body: str, mode: str) -> dict:
+    """不等式：沒有變數 → 真假；一個變數而且不是「求值」→ 解出範圍；其他 → 真假（變數視為任意實數）。"""
+    import sympy as sp
+
+    from . import logic
+
+    node = logic.parse(body)
+    names = sorted(logic._names(node))
+    if len(names) != 1 or mode == "eval" or logic._quantifiers(node):
+        return logic.evaluate(body)
+    x = sp.Symbol(names[0])
+    sat = logic._solution_set(logic._to_sympy(node, {}), x, sp.S.Reals)
+    if sat is None:
+        return logic.evaluate(body)
+    name = sp.latex(x)
+    if sat is sp.S.EmptySet:
+        out, paste = "無解", "無解"
+    elif sat == sp.S.Reals:
+        out = f"${name} \\in \\mathbb{{R}}$（任意實數都成立）"
+        paste = f"${name} \\in \\mathbb{{R}}$"
+    else:
+        out = paste = f"${name} \\in {sp.latex(sat)}$"
+    return {"ok": True, "kind": "solve", "display": f"${body}$　⇒　{out}", "paste": paste}
 
 
 def run(tex: str, mode: str = "auto") -> None:

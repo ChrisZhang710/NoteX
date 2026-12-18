@@ -82,6 +82,7 @@
 - [x] 框選頁面上的公式轉成 LaTeX／SymPy（Ctrl+Shift+F；印刷公式實測 8/8 正確）
 - [x] M6 手寫算式辨識成 LaTeX，按一下算出等號右邊或解出未知數（套索圈起後 Ctrl+Shift+R 或右鍵）
 - [x] 手寫計算板（Ctrl+K）：右側方格紙寫算式按「解／＝」直接算，連續大量計算用（ui/hw_panel.py；tests/test_hw_panel.py）
+- [x] 命題真假判定：∀ ∃ ∈ ∧ ∨ ¬ ⇒ ⇔ → T／F 附反例或例子；不等式解出範圍（mathx/logic.py；tests/test_logic.py）
 
 ## M6 手寫算式：實作與實測（2026-12-18）
 

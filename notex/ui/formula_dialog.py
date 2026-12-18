@@ -114,11 +114,14 @@ class FormulaDialog(QDialog):
         self.btn_solve = QPushButton("解方程")
         self.btn_solve.setToolTip("解出未知數（x 優先）；多條方程式用 \\\\ 分行")
         self.btn_solve.clicked.connect(lambda: self.compute("solve"))
+        self.btn_truth = QPushButton("判斷真假")
+        self.btn_truth.setToolTip("命題真假：∀x∈ℝ, x²≥0 → T；∃x∈ℤ, x²=2 → F（附反例或例子）")
+        self.btn_truth.clicked.connect(lambda: self.compute("truth"))
         self.btn_ai = QPushButton("用 AI 再認一次")
         cfg = AiConfig.load(library)
         self.btn_ai.setToolTip(f"用 {PROVIDERS[cfg.provider].name}（{cfg.model()}）辨識同一張圖；要先在「AI 設定」設定好")
         self.btn_ai.clicked.connect(self.ask_ai)
-        for b in (self.btn_eval, self.btn_solve, self.btn_ai):
+        for b in (self.btn_eval, self.btn_solve, self.btn_truth, self.btn_ai):
             row.addWidget(b)
         row.addStretch(1)
         lay.addLayout(row)
@@ -228,7 +231,7 @@ class FormulaDialog(QDialog):
         self.preview.set_body(f"${tex}$" if tex else "")
 
     def _set_busy(self, busy: bool) -> None:
-        for b in (self.btn_eval, self.btn_solve, self.btn_latex):
+        for b in (self.btn_eval, self.btn_solve, self.btn_truth, self.btn_latex):
             b.setEnabled(not busy)
 
     def compute(self, mode: str) -> None:

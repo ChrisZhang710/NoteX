@@ -82,6 +82,10 @@ def run_selftest() -> int:
             hw = hw_compute.parse_output(k.execute(hw_compute.kernel_code("x^{2}-5x+6=0", "solve")).outputs)
             if not hw or hw.get("paste") != "$x = 2,\\; 3$":
                 raise RuntimeError(f"手寫算式計算失敗：{hw}")
+            truth = hw_compute.parse_output(k.execute(hw_compute.kernel_code(
+                "\\forall x\\in\\mathbb{R}, x^{2}>0", "truth")).outputs)
+            if not truth or truth.get("paste") != "F":
+                raise RuntimeError(f"命題真假判定失敗：{truth}")
             return {"startup_s": round(startup, 2), "laplace": latex_out, "packages": extra.text().strip(),
                     "interrupt": stopped.status, "after_interrupt": alive}
         finally:

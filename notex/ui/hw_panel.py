@@ -11,7 +11,8 @@
 3. 卡片：「也可能是」的其他候選點一下就改用那個重算；「改」把筆跡與 LaTeX 放回板子；「貼到書頁」「複製」。
    紀錄依書存在書庫設定 hw_history:<book_id>（最多 HISTORY_LIMIT 題；筆跡只留在記憶體）。
 
-操作：左鍵寫、右鍵拖過去擦掉整筆；Enter＝自動（有等號右邊就解，結尾是「=」就求值）；
+操作：左鍵寫、右鍵拖過去擦掉整筆；Enter＝自動（有等號右邊就解，結尾是「=」就求值，∀∃∈ 等命題判斷真假）；
+「T/F」判斷命題真假（mathx/logic.py）；
 Ctrl+Z 復原筆畫（清空後也能復原）；Delete 清空；Esc 回到書頁。
 鍵盤：和計算紙一樣，面板吃掉自己收到的按鍵，不往上傳給閱讀器（否則方向鍵會翻頁）；
 板子另外攔下 Ctrl+Z 與沒有 Ctrl／Alt 的按鍵（ShortcutOverride），不讓閱讀器的快捷鍵（復原劃記、P 換鋼筆、
@@ -46,7 +47,7 @@ ERASE_PX = 8
 PREVIEW_DELAY_MS = 600
 CANCEL_CHECK_MS = 700
 HISTORY_LIMIT = 200
-MODE_NAMES = {"auto": "自動", "eval": "求值", "solve": "解方程"}
+MODE_NAMES = {"auto": "自動", "eval": "求值", "solve": "解方程", "truth": "真假"}
 
 _BTN = """
     QPushButton { color: #2B2F36; font-weight: bold; padding: 5px 12px; border-radius: 6px;
@@ -447,13 +448,16 @@ class HandwritingPanel(QWidget):
         self.btn_undo = _button("↶", "復原筆畫（Ctrl+Z）", _BTN, self.pad.undo)
         self.btn_clear = _button("清除", "清空板子（Delete）；清錯了可以按 ↶", _BTN, self.clear_pad)
         self.btn_eval = _button("＝ 求值", "算出值：5×4= → 20、∫…dx → 結果", _BTN_GO, lambda: self.submit("eval"))
-        self.btn_solve = _button("解", "解出未知數（x 優先；沒有等號就當作 = 0；兩行就是聯立）", _BTN_GO,
+        self.btn_solve = _button("解", "解出未知數（x 優先；沒有等號就當作 = 0；兩行就是聯立；不等式解出範圍）", _BTN_GO,
                                  lambda: self.submit("solve"))
         buttons.addWidget(self.btn_undo)
         buttons.addWidget(self.btn_clear)
         buttons.addStretch(1)
+        self.btn_truth = _button("T/F", "判斷命題真假：∀x∈ℝ, x²≥0 → T；∃x∈ℤ, x²=2 → F（附反例或例子）。"
+                                 "沒被 ∀∃ 綁住的變數當作任意實數", _BTN_GO, lambda: self.submit("truth"))
         buttons.addWidget(self.btn_eval)
         buttons.addWidget(self.btn_solve)
+        buttons.addWidget(self.btn_truth)
         b.addWidget(strip)
         b.addWidget(self.pad, 1)
         b.addLayout(buttons)

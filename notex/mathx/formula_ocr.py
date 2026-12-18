@@ -159,6 +159,9 @@ COMMON_COMMANDS = {
     "log", "exp", "pi", "theta", "alpha", "beta", "gamma", "lambda", "omega", "mu", "sigma", "phi", "partial",
     "left", "right", "le", "ge", "leq", "geq", "neq", "approx", "prime", "mathrm", "operatorname", "begin", "end",
     "matrix", "bmatrix", "pmatrix", "cases", "vec", "dot", "ddot", "bar", "hat", "Delta", "nabla", "circ",
+    # 命題（真假判定）
+    "forall", "exists", "in", "notin", "land", "lor", "wedge", "vee", "neg", "lnot", "Rightarrow", "implies",
+    "iff", "Leftrightarrow", "mathbb", "subseteq", "subset", "emptyset", "varnothing", "mid",
 }
 
 
