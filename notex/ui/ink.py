@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import base64
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 import numpy as np
@@ -126,6 +126,28 @@ def paint_stroke(p: QPainter, s: Stroke, origin: QPointF, zoom: float, night: bo
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(path)
     p.restore()
+
+
+def strokes_image(strokes: list[Stroke], scale: float = 3.0, pad_pt: float = 10.0) -> QImage:
+    """手寫辨識用：白底黑字畫出選取的筆跡（不論原本顏色），每 point scale 像素、四周留白 pad_pt。
+
+    3 px/pt 與筆寬至少 2 px 是用實際滑鼠筆跡測過的設定（見 mathx/formula_ocr.py 的說明）。
+    """
+    x0 = min(min(x for x, _ in s.points) for s in strokes)
+    y0 = min(min(y for _, y in s.points) for s in strokes)
+    x1 = max(max(x for x, _ in s.points) for s in strokes)
+    y1 = max(max(y for _, y in s.points) for s in strokes)
+    w = max(16, int((x1 - x0 + 2 * pad_pt) * scale))
+    h = max(16, int((y1 - y0 + 2 * pad_pt) * scale))
+    img = QImage(w, h, QImage.Format.Format_RGB32)
+    img.fill(QColor("white"))
+    p = QPainter(img)
+    origin = QPointF((pad_pt - x0) * scale, (pad_pt - y0) * scale)
+    for s in strokes:
+        black = replace(s, color="#000000", width=max(s.width, 2.0 / scale))
+        paint_stroke(p, black, origin, scale)
+    p.end()
+    return img
 
 
 # ---- 文字＋LaTeX 排版 ----------------------------------------------------------

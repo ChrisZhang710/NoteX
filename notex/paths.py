@@ -26,6 +26,13 @@ def resource_dir() -> Path:
     return Path(__file__).resolve().parent / "resources"
 
 
+def models_dir() -> Path:
+    """內建的離線模型（models\\pix2text-mfr 等）。開發時由 tools\\fetch_models.py 下載到專案根目錄的 models\\。"""
+    if is_frozen():
+        return resource_dir() / "models"
+    return Path(__file__).resolve().parent.parent / "models"
+
+
 def local_app_dir() -> Path:
     """設定、快取、kernel spec 等機器本地資料。"""
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")

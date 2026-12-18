@@ -125,3 +125,24 @@
 - 陷阱：PyMuPDF 的 insert_image、draw_* 在「旋轉過且裁切過」（或原點不是 0）的頁面會畫在錯的位置；註解不會。
   寫進頁面內容前要暫時 set_rotation(0)，見 render/export.py 的 _upright。
 - 捲頁時目前頁與下一頁長寬比不同，下一頁會置中補底色（page_curl.fit_into），不再被拉變形。
+
+## D23 2026-12-18 手寫辨識用專門的離線模型，大語言模型只當備援
+- 使用者問「一定要大語言模型嗎」：數學運算交給 SymPy（確定、不會算錯）；辨識用 Pix2Text-MFR（MIT，TrOCR 架構，ONNX 共 118 MB）。
+  考慮過 TexTeller（1.2 GB 太大）、MyScript iink（商業授權、C#/C++）、只用雲端 AI（要網路與金鑰）。使用者選擇「內建在安裝檔」。
+- 推論自己寫（formula_ocr.py）：沒有 KV cache，每步重跑 decoder，對 256 token 內的算式夠快；tokenizers 1.0 沒有 decode，所以自寫 byte-level BPE 解碼。
+- 手寫圖要補成正方形（模型輸入 384×384，直接拉伸會變形）並加一個「加粗」版本一起 beam search，合併後重排：
+  罕見指令（\varsigma 之類）與 `_{+` 這類下標扣分。滑鼠寫的字第一個猜測常錯，所以 UI 一定給前 3 個候選和可改的 LaTeX。
+- 陷阱：測試用圖如果用 QSvgRenderer 在 offscreen 平台畫，字會是空的；要用 app 自己的 render_latex。
+
+## D24 2026-12-18 內建 AI：三家可選、金鑰存在認證管理員
+- 使用者要「開放選擇 Claude、Gemini 或 Llama」。Llama 走本機 Ollama（免金鑰，`ollama pull llama3.2-vision`）。
+- Claude 預設 claude-opus-5-5，開啟伺服器端備援（`server-side-fallback-2026-07-01` beta、`fallbacks="default"`），檢查 stop_reason（refusal、max_tokens）。
+- 金鑰用 keyring 存 Windows 認證管理員；設定對話框的「測試連線」用 key_override，不會在按儲存前就存下金鑰。
+- 對話不寫進書庫（換書、清除就沒了），避免書的內容被存到別處；送出的圖最長邊縮到 1600 px。
+- 陷阱：BackgroundTask 一建立就開執行緒的話，很快的工作會在呼叫端接好 signal 前結束、結果漏接；所以 start() 延到下一輪事件迴圈。
+
+## D25 2026-12-18 打包後的計算核心要自備標準輸出入
+- 使用者回報：從開始功能表開的 NoteX，計算核心一啟動就 `OSError: [Errno 22] Invalid argument`（ipykernel init_io 的 sys.stderr.flush()）。
+  視窗程式沒有主控台，--kernel 子行程繼承到無效的 handle。在終端機裡跑 `NoteX.exe --selftest` 會有正常的 handle，所以之前的自檢沒抓到。
+- 修法兩邊都做：KernelSession.start 在打包後給子行程 DEVNULL；kernel_entry.ensure_std_streams 把不能用的串流換成 os.devnull。
+- 驗證方式改成 `Start-Process NoteX.exe --selftest -Wait`（ShellExecute，不繼承 handle，和雙擊一樣）。

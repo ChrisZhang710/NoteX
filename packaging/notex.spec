@@ -4,7 +4,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
 
 ROOT = Path(SPECPATH).parent
 
@@ -16,12 +16,25 @@ for pkg in ["ziamath", "ziafont", "latex2mathml", "pint", "ipykernel", "matplotl
     datas += d
     binaries += b
     hiddenimports += h
-hiddenimports += ["notex.mathx.kernel_entry", "notex.selftest", "notex.app"]
+hiddenimports += ["notex.mathx.kernel_entry", "notex.selftest", "notex.app",
+                  "notex.mathx.hw_compute", "notex.mathx.formula_ocr"]  # hw_compute 只在計算核心裡以字串 import
+
+# M6 離線公式辨識：onnxruntime 的 DLL 與內建模型（models\ 不進 git，先跑 tools\fetch_models.py）。
+d, b, h = collect_all("onnxruntime")
+datas += d
+binaries += b
+hiddenimports += h
+MODEL = ROOT / "models" / "pix2text-mfr"
+if not (MODEL / "encoder_model.onnx").exists():
+    raise SystemExit("找不到 models\\pix2text-mfr：先執行 .venv\\Scripts\\python tools\\fetch_models.py")
+datas += [(str(f), "models/pix2text-mfr") for f in MODEL.iterdir() if f.is_file()]
+
+# 內建 AI（Claude／Gemini／Llama）：金鑰存在 Windows 認證管理員，keyring 用 entry point 找後端，要連 metadata 一起收。
+hiddenimports += collect_submodules("keyring") + collect_submodules("google.genai") + ["anthropic", "ollama"]
+datas += copy_metadata("keyring")
 
 # 計算紙的套件：主程式本身沒有 import 它們（只在計算核心裡由使用者的程式碼用到），
 # PyInstaller 分析不到，必須明確收進來，否則核心會 ModuleNotFoundError。測試模組不收。
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
-
 _no_tests = lambda name: ".tests" not in name and ".testing" not in name and ".benchmarks" not in name
 for pkg in ["sympy", "mpmath", "numpy", "scipy", "matplotlib", "pint"]:
     hiddenimports += collect_submodules(pkg, filter=_no_tests)
@@ -34,6 +47,7 @@ hiddenimports += ["cmath", "fractions", "decimal", "statistics", "random", "iter
 # 用不到的大型 Qt 模組，排除可省下數百 MB。
 excludes = [
     "tkinter", "debugpy", "zmq.green",  # 除錯器與 gevent 版 zmq 用不到
+    "tokenizers", "torch", "transformers",  # 公式辨識自己解碼，不需要這些
     "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebEngineQuick",
     "PySide6.QtWebChannel", "PySide6.QtQuick", "PySide6.QtQml", "PySide6.Qt3DCore", "PySide6.QtCharts",
     "PySide6.QtDataVisualization", "PySide6.QtMultimedia", "PySide6.QtPdf", "PySide6.QtPdfWidgets",

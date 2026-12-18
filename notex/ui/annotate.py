@@ -522,13 +522,19 @@ class Annotator(QObject):
                 setattr(note, k, v)
             self.undo.push(SaveNote(note))
 
-    def add_textbox(self, body: str, pt: QPointF) -> Note:
-        """不開編輯器直接放一個文字方塊（計算紙的「貼到書頁」）。"""
+    def add_textbox(self, body: str, pt: QPointF, font_pt: float = 11.0) -> Note:
+        """不開編輯器直接放一個文字方塊（計算紙、AI 回答、手寫算式結果的「貼到書頁」）。"""
         w, _ = self.reader.page_size_pt()
         note = Note.new(self.key(self.reader.page), "textbox", pt.x(), pt.y(), body,
-                        color=self.reader.pencil.color("text"), font_pt=11.0)
+                        color=self.reader.pencil.color("text"), font_pt=font_pt)
         note.w = max(60.0, w - pt.x() - 24)
         return self._put(note, pt)
+
+    def add_sticky(self, body: str, pt: QPointF) -> Note:
+        """不開編輯器直接新增一張便利貼（AI 回答「存成便利貼」）。標題取第一行。"""
+        note = Note.new(self.key(self.reader.page), "sticky", pt.x(), pt.y(), body, color=ink.NOTE_COLORS[0])
+        self.undo.push(SaveNote(note))
+        return note
 
     def add_image(self, png_b64: str, pt: QPointF) -> Note:
         """計算紙的圖表貼到書頁，寬度最多半頁。"""

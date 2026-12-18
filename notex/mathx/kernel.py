@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import queue
+import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,7 +24,7 @@ from pathlib import Path
 from jupyter_client.kernelspec import KernelSpecManager
 from jupyter_client.manager import KernelManager
 
-from ..paths import local_app_dir, self_command
+from ..paths import is_frozen, local_app_dir, self_command
 
 KERNEL_NAME = "notex-python"
 MAX_STREAM_CHARS = 200_000  # 一格最多保留多少文字輸出（無窮迴圈裡 print 會把記憶體吃光）
@@ -97,7 +98,10 @@ class KernelSession:
         t0 = time.perf_counter()
         ksm = KernelSpecManager(kernel_dirs=[str(_write_kernel_spec())])
         self.km = KernelManager(kernel_name=KERNEL_NAME, kernel_spec_manager=ksm)
-        self.km.start_kernel()
+        # 打包後（視窗程式）自己沒有標準輸出入，要明確給子行程有效的 handle，見 kernel_entry.ensure_std_streams。
+        # 開發時保留繼承，核心的錯誤訊息才看得到。
+        quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+        self.km.start_kernel(**(quiet if is_frozen() else {}))
         self._connect(timeout)
         return time.perf_counter() - t0
 

@@ -26,6 +26,7 @@ cd C:\Users\0710r\Desktop\NoteX
 .venv\Scripts\python -m notex                      # 開程式
 .venv\Scripts\python -m notex samples\engineering_math.pdf
 .venv\Scripts\python -m notex --selftest           # 無視窗自我檢查
+Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一定要」這樣跑（像雙擊一樣沒有主控台），結果看 %LOCALAPPDATA%\NoteX\selftest.json
 .venv\Scripts\python tools\make_sample_pdf.py      # 產生測試用假教科書 samples\engineering_math.pdf
 .venv\Scripts\python spikes\curl_benchmark.py      # 捲頁幀率量測（會開視窗約 6 秒）
 .venv\Scripts\python spikes\render_jitter.py       # 渲染對介面延遲的量測
@@ -37,7 +38,9 @@ cd C:\Users\0710r\Desktop\NoteX
 .venv\Scripts\python spikes\math_preview.py          # 計算紙截圖（真的核心）
 .venv\Scripts\python spikes\mvp_acceptance.py        # MVP 驗收情境 8 步（450 頁、真視窗、真核心；要看到 ALL PASS）
 .venv\Scripts\python spikes\links_preview.py         # 書內連結的截圖
-ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Setup 6、先打包 EXE）
+.venv\Scripts\python spikes\ai_preview.py            # AI 面板（假回答）與手寫辨識→計算→貼回的截圖（真模型、真核心）
+.venv\Scripts\python tools\fetch_models.py           # 下載公式辨識模型到 models\（不進 git；打包前一定要有）
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" packaging\notex.iss   # 安裝檔 → dist\NoteX-Setup-0.1.0.exe（先打包 EXE）
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。
 - 套件版本鎖在 `requirements.lock.txt`；重建：`.venv\Scripts\pip install -r requirements.lock.txt`。
@@ -49,7 +52,7 @@ ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Se
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 199 項（198 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 225 項（224 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -66,11 +69,21 @@ ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Se
 - **v1 第二到四批（2026-12-18）**：圖形工具、套索、局部擦除；截圖標註書名頁碼、錯題本、圖表貼到書頁；
   清單檢視、.notex 打包檔、參考小窗、裁掉白邊、便利貼「+N」、頁邊延伸計算區。截圖：`spikes\batch4_preview.py`。
 
+- **M5 完成（2026-12-18）**：Inno Setup 6 用 winget 裝在使用者層（`%LOCALAPPDATA%\Programs\Inno Setup 6`），
+  安裝檔編譯、靜默安裝、安裝後的 EXE 自檢、解除安裝都實際跑過。
+- **v1 內建 AI 與 M6 手寫算式完成（2026-12-18）**：
+  - 問 AI 面板（Ctrl+J）：`ai/providers.py`（Claude／Gemini／Ollama 統一串流介面）、`ui/ai_settings.py`、`ui/ai_panel.py`。
+    使用者還沒設定任何金鑰，**Claude／Gemini 沒有真的連線測過**（測試用假的 client；不要自己拿使用者金鑰付費測）。
+  - 手寫算式（套索圈起後 Ctrl+Shift+R）與框選公式（Ctrl+Shift+F）：`mathx/formula_ocr.py`（離線模型）、
+    `mathx/hw_compute.py`（核心裡的 SymPy）、`ui/formula_dialog.py`。實測數字與取捨見 ROADMAP「M6」與 DECISIONS D23、D24。
+  - 截圖：`spikes\ai_preview.py`。
+
 ## 下一步
-1. M5 收尾：問使用者要不要裝 Inno Setup 6，裝了就編譯 packaging\notex.iss 並實際安裝一次（還沒編譯過）。
-2. v1 只剩觸控筆壓感與防誤觸（要有筆的裝置才能實測）和內建 AI 面板。
-3. 內建 AI 面板與 M6 手寫辨識要使用者先決定（金鑰、費用、模型下載）。
-4. 請使用者拿真實的（最好是掃描版）教科書用一陣子，依回饋修。目前所有測試都用產生的假教科書。
+1. 請使用者拿真實的（最好是掃描版）教科書用一陣子，依回饋修。目前所有測試都用產生的假教科書。
+2. 請使用者設定一家 AI 的金鑰（或裝 Ollama）實際問一次，確認錯誤訊息與串流在真服務上正常。
+3. 手寫辨識準確度：用使用者真的寫的字多收集幾個例子，調 formula_ocr.rank 的重排規則；可以試 34 MB 的量化版模型能不能取代 113 MB 版。
+4. 打包體積 624 MB（模型 113、onnxruntime 49、PyMuPDF 94）：PyMuPDF 附的版面分析模型、onnxruntime 的 training／tools 可以再排除。
+5. 觸控筆壓感與防誤觸（v1 最後一項）要有筆的裝置。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。
@@ -89,3 +102,7 @@ ISCC.exe packaging\notex.iss                        # 安裝檔（先裝 Inno Se
 - 捲頁：翻到後段紙張會疊到書脊左邊（像攤開的雙頁）並略超出頁面下緣；單頁模式時考慮淡出，或做雙頁模式。
 - 渲染量測用的是簡單的假教科書；請使用者提供一本真實（最好是掃描版）教科書再量一次（放到 samples\，不進 git）。
 - 核心啟動時 ipykernel 會印「Kernel is running over TCP without encryption」警告：只聽 127.0.0.1 且有 HMAC，可忽略。
+- 手寫辨識對沒有勾的「1」常認成「|」、5 少一橫常認成 ς 或 c；確認小窗的候選可以補救，但重排規則還很粗。
+- AI 面板的回答不支援 Markdown 表格與程式碼上色（原樣顯示）；一次只能問一題，要等回答完或按「停止」。
+- hw_compute 用 sympy 的 parse_latex：矩陣（\begin{bmatrix}）解析不了，會顯示「看不懂這個式子」請使用者改用計算紙。
+  等號只認大括號外的（\sum_{k=1} 裡的不算），見 hw_compute._top_level_eq。

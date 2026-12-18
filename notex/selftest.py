@@ -77,6 +77,11 @@ def run_selftest() -> int:
             timer.start()
             stopped = k.execute("while True:\n    pass", timeout=20)
             alive = k.execute("1 + 1").text().strip()
+            from .mathx import hw_compute
+
+            hw = hw_compute.parse_output(k.execute(hw_compute.kernel_code("x^{2}-5x+6=0", "solve")).outputs)
+            if not hw or hw.get("paste") != "$x = 2,\\; 3$":
+                raise RuntimeError(f"手寫算式計算失敗：{hw}")
             return {"startup_s": round(startup, 2), "laplace": latex_out, "packages": extra.text().strip(),
                     "interrupt": stopped.status, "after_interrupt": alive}
         finally:
@@ -109,10 +114,46 @@ def run_selftest() -> int:
         dest.unlink()
         return {"bytes": size}
 
+    def formula_ocr():
+        """M6：內建的離線公式辨識模型（onnxruntime）與計算核心裡的 hw_compute。"""
+        from PySide6.QtGui import QColor, QImage, QPainter
+
+        from .mathx import formula_ocr as ocr
+        from .mathx.latex import render_latex
+
+        m = render_latex(r"\frac{1}{2}+x^{2}", size=28, inline=False)
+        img = QImage(m.width() + 40, m.height() + 40, QImage.Format.Format_RGB32)
+        img.fill(QColor("white"))
+        p = QPainter(img)
+        p.drawImage(20, 20, m)
+        p.end()
+        path = Path(tempfile.gettempdir()) / "notex_selftest_formula.png"
+        img.save(str(path))
+        cands = ocr.recognize_png(path.read_bytes(), handwritten=False)
+        path.unlink()
+        if not cands or cands[0].replace(" ", "") != r"\frac{1}{2}+x^{2}":
+            raise RuntimeError(f"辨識結果不對：{cands[:3]}")
+        return {"model": str(ocr.model_path()), "top": cands[0]}
+
+    def ai_clients():
+        """三家 AI 的套件與 Windows 認證管理員（keyring）在打包後都載得到（不連網）。"""
+        import anthropic
+        import keyring
+        import ollama
+        from google import genai
+
+        backend = type(keyring.get_keyring()).__name__
+        if "fail" in backend.lower() or "null" in backend.lower():
+            raise RuntimeError(f"keyring 沒有可用的後端：{backend}")
+        return {"anthropic": anthropic.__version__, "genai": genai.__version__ if hasattr(genai, "__version__")
+                else "ok", "ollama": "ok" if ollama.Client else "", "keyring": backend}
+
     _check(results, "pdf_render", pdf_render)
     _check(results, "export", export)
     _check(results, "latex", latex)
     _check(results, "kernel", kernel)
+    _check(results, "formula_ocr", formula_ocr)
+    _check(results, "ai_clients", ai_clients)
 
     ok = all(r["ok"] for r in results.values())
     results["all_ok"] = ok

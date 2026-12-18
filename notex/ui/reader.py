@@ -39,10 +39,13 @@ from ..core.snips import SnipStore
 from ..mathx.worker import KernelWorker
 from ..render.client import RenderClient
 from . import ink, skin, tint
+from .ai_panel import AiPanel, image_png
+from .ai_settings import AiSettingsDialog
 from .annotate import Annotator
 from .book_search import BookSearch
 from .chrome import MetalBar, MetalButton, show_toast
 from .drawer import NOTES, SNIPS, Drawer
+from .formula_dialog import FormulaDialog
 from .links import LinkLayer
 from .math_panel import MathPanel
 from .page_curl import PageCurlWidget
@@ -356,7 +359,10 @@ class ReaderWindow(QWidget):
         self.btn_view = MetalButton("顯示 ▾")
         self.btn_view.setToolTip("紙張顏色、翻頁動畫、截圖標註")
         self.btn_view.clicked.connect(self._view_menu)
-        for b in (self.btn_mark, self.btn_page, self.btn_view, self.btn_math):
+        self.btn_ai = MetalButton("問 AI")
+        self.btn_ai.setToolTip("內建 AI 問答（Ctrl+J）；截圖並問 Ctrl+Shift+A")
+        self.btn_ai.clicked.connect(self.toggle_ai)
+        for b in (self.btn_mark, self.btn_page, self.btn_view, self.btn_math, self.btn_ai):
             self.bar.add_right(b)
 
         # ---- 檢視區 ----
@@ -421,12 +427,23 @@ class ReaderWindow(QWidget):
         self.math.imagePasteRequested.connect(lambda png: self.paste_to_page(png, image=True))
         self.math.escaped.connect(lambda: self.views.currentWidget().setFocus())
         self.math.closeRequested.connect(self.toggle_math)
+        self.ai = AiPanel(library, self._ai_context, self._page_image_for_ai, lambda: self.last_snip)
+        self.ai.hide()
+        self.ai.pasteRequested.connect(self.paste_to_page)
+        self.ai.stickyRequested.connect(self.add_sticky_to_page)
+        self.ai.snipRequested.connect(lambda: self._start_snip("ask"))
+        self.ai.settingsRequested.connect(self.open_ai_settings)
+        self.ai.escaped.connect(lambda: self.views.currentWidget().setFocus())
+        self.ai.closeRequested.connect(self.toggle_ai)
+        self._snip_purpose = "copy"  # copy：一般截圖；ask：截圖並問 AI；formula：框選公式轉 LaTeX
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setHandleWidth(5)
         self.splitter.setStyleSheet("QSplitter::handle { background: qlineargradient(x1:0, y1:0, x2:1, y2:0,"
                                     " stop:0 #2A1A0E, stop:0.5 #8B5A2B, stop:1 #2A1A0E); }")
         self.splitter.addWidget(self.views)
         self.splitter.addWidget(self.math)
+        self.splitter.addWidget(self.ai)
+        self.splitter.setStretchFactor(2, 0)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setChildrenCollapsible(False)
@@ -459,7 +476,8 @@ class ReaderWindow(QWidget):
         self._fit_zoom_seen = 0.0  # 上次算出的「適合頁面」縮放，判斷改變大小前是不是剛好適合頁面
         self._math_width_timer = QTimer(self, singleShot=True, interval=400)
         self._math_width_timer.timeout.connect(
-            lambda: self.math.isVisible() and library.set_setting("math_width", self.math.width()))
+            lambda: (self.math.isVisible() and library.set_setting("math_width", self.math.width()),
+                     self.ai.isVisible() and library.set_setting("ai_width", self.ai.width())))
         client.rendered.connect(self._on_rendered)
         client.failed.connect(self._on_failed)
 
@@ -477,6 +495,8 @@ class ReaderWindow(QWidget):
             ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+Shift+S", self.start_snip), ("Ctrl+Shift+N", self.toggle_all_notes),
             ("Ctrl+Shift+G", self.insert_grid_page), ("Ctrl+M", self.toggle_math), ("Ctrl+.", self.math.interrupt),
+            ("Ctrl+J", self.toggle_ai), ("Ctrl+Shift+A", lambda: self._start_snip("ask")),
+            ("Ctrl+Shift+F", lambda: self._start_snip("formula")), ("Ctrl+Shift+R", self.recognize_handwriting),
         ]
         for keys, fn in shortcuts:
             sc = QShortcut(QKeySequence(keys), self)
@@ -533,6 +553,7 @@ class ReaderWindow(QWidget):
                 self.zoom = self._fit_page_zoom()
         self._fit_zoom_seen = self._fit_page_zoom()
         self.math.set_book(book.id)
+        self.ai.set_book(book.id)
         if bool(self.library.setting("math_open", False)) != self.math.isVisibleTo(self):
             self._show_math(not self.math.isVisibleTo(self))
         self._after_page_change()
@@ -554,6 +575,7 @@ class ReaderWindow(QWidget):
         self._close_references()
         self._dispose_annotator()
         self.math.set_book(None)
+        self.ai.set_book(None)
         self.fit_images, self.hires, self.pending = {}, None, {}
         self.curl.clear()
         self.closed.emit()
@@ -563,6 +585,7 @@ class ReaderWindow(QWidget):
         if self.book is not None:
             self.close_book()
         self.math.shutdown()
+        self.ai.shutdown()
         self.kernel.shutdown()
 
     def _dispose_annotator(self) -> None:
@@ -1242,6 +1265,8 @@ class ReaderWindow(QWidget):
         a.setCheckable(True)
         a.setChecked(self.library.setting("snip_caption", True))
         a.triggered.connect(lambda on: self.library.set_setting("snip_caption", bool(on)))
+        menu.addSeparator()
+        menu.addAction("AI 設定（Claude／Gemini／Llama）…", self.open_ai_settings)
         menu.exec(self.btn_view.mapToGlobal(self.btn_view.rect().bottomLeft()))
 
     def set_page_tint(self, mode: str) -> None:
@@ -1268,13 +1293,90 @@ class ReaderWindow(QWidget):
 
     def _show_math(self, show: bool) -> None:
         self.math.setVisible(show)
-        if show:
-            total = self.splitter.width()
-            want = int(self.library.setting("math_width", 430))
-            want = max(self.math.minimumWidth(), min(want, total - 320))  # 書頁至少留 320 px
-            self.splitter.setSizes([total - want, want])
         self.btn_math.set_kind("done" if show else "normal")
+        self._layout_side_panels()
+
+    def _layout_side_panels(self) -> None:
+        """右側的計算紙與 AI 面板：寬度用上次記住的，書頁至少留 320 px。"""
+        total = self.splitter.width()
+        widths = []
+        for panel, key, default in ((self.math, "math_width", 430), (self.ai, "ai_width", 400)):
+            want = int(self.library.setting(key, default)) if panel.isVisible() else 0
+            widths.append(max(panel.minimumWidth(), want) if want else 0)
+        room = total - 320
+        if sum(widths) > room > 0:  # 放不下：等比例縮
+            widths = [max(280, int(w * room / sum(widths))) if w else 0 for w in widths]
+        self.splitter.setSizes([max(320, total - sum(widths))] + widths)
         self._resize_timer.start()
+
+    def toggle_ai(self) -> None:
+        show = not self.ai.isVisible()
+        self.ai.setVisible(show)
+        self.btn_ai.set_kind("done" if show else "normal")
+        self._layout_side_panels()
+        if show:
+            self.ai.refresh_provider()
+            self.ai.input.setFocus()
+        else:
+            self.views.currentWidget().setFocus()
+
+    def open_ai_settings(self) -> None:
+        if AiSettingsDialog(self.library, self).exec():
+            self.ai.refresh_provider()
+
+    def _ai_context(self) -> str:
+        if self.book is None or not self.pages:
+            return ""
+        return f"《{self.book.title}》的{self.page_title(self.page)}"
+
+    def _page_image_for_ai(self) -> QImage | None:
+        """目前頁（含劃記）給 AI 看。"""
+        base = self.fit_images.get(self.page)
+        if base is None:
+            return None
+        img, scale = base
+        if self.annot is not None:
+            w, h = self.page_size_pt()
+            img = self.annot.paint_snip(img.copy(), self.page, scale, (0.0, 0.0, w, h))
+        return img
+
+    def add_sticky_to_page(self, text: str) -> None:
+        if self.annot is None or not self.pages:
+            return
+        w, h = self.page_size_pt()
+        self.annot.add_sticky(text, QPointF(w * 0.5, h * 0.3))
+        show_toast(self, "已存成這頁的便利貼", 1800)
+
+    # ---- 手寫算式辨識（M6）----------------------------------------------------
+    def recognize_handwriting(self) -> None:
+        """套索圈起來的手寫筆跡 → 確認小窗（候選、＝、解）→ 結果貼在筆跡右邊。"""
+        if self.annot is None:
+            return
+        lasso = self.annot.lasso
+        strokes = [s for s in lasso.strokes if s.tool in ("pen", "shape")]
+        if not strokes or lasso.box is None:
+            if self.pencil.tool != "lasso":
+                self.pencil.set_tool("lasso")
+            show_toast(self, "用套索圈起手寫的算式，再按 Ctrl+Shift+R（或右鍵）", 2600)
+            return
+        image = ink.strokes_image(strokes)
+        box = lasso.box
+        page_w, _ = self.page_size_pt()
+        size = max(11.0, min(36.0, box.height() * 0.95))  # 結果的數字和手寫差不多高（數字約字級的 0.7）
+        if box.right() + 80 < page_w:  # 放在手寫右邊、垂直置中；右邊沒空間就放下面
+            anchor = QPointF(box.right() + 8, box.center().y() - size * 0.45)  # 實測對齊手寫中線
+        else:
+            anchor = QPointF(box.left(), box.bottom() + 6)
+        place = lambda text: (self.annot.add_textbox(text, anchor, size), lasso.clear())  # noqa: E731
+        FormulaDialog(image_png(image), image, True, self.kernel, self.library, place, self).exec()
+
+    def _formula_from_snip(self, image: QImage, page: int, clip: tuple) -> None:
+        """框選課本上的公式 → LaTeX（可計算），結果放在框的下面。"""
+        if page != self.page or self.annot is None:
+            return
+        anchor = QPointF(clip[0], clip[3] + 4)
+        place = lambda text: self.annot.add_textbox(text, anchor)  # noqa: E731
+        FormulaDialog(image_png(image), image, False, self.kernel, self.library, place, self).exec()
 
     def _splitter_moved(self, _pos: int, _index: int) -> None:
         self._math_width_timer.start()
@@ -1472,6 +1574,9 @@ class ReaderWindow(QWidget):
         if not self.doc:
             return
         menu = QMenu(self)
+        if self.annot is not None and any(s.tool in ("pen", "shape") for s in self.annot.lasso.strokes):
+            menu.addAction("辨識圈起來的手寫算式（＝／解）　Ctrl+Shift+R", self.recognize_handwriting)
+            menu.addSeparator()
         menu.addAction("在這頁後插入方格紙", self.insert_grid_page)
         if self.is_grid():
             menu.addAction("刪除這張方格紙", self.delete_grid_page)
@@ -1484,6 +1589,9 @@ class ReaderWindow(QWidget):
         menu.addSeparator()
         menu.addAction("移除書籤" if self.is_bookmarked() else "加入書籤", self.toggle_bookmark)
         menu.addAction("截圖（Ctrl+Shift+S）", self.start_snip)
+        menu.addAction("截圖並問 AI（Ctrl+Shift+A）", lambda: self._start_snip("ask"))
+        menu.addAction("框選公式轉 LaTeX／計算（Ctrl+Shift+F）", lambda: self._start_snip("formula"))
+        menu.addAction("手寫算式辨識（套索圈起後 Ctrl+Shift+R）", self.recognize_handwriting)
         menu.addAction("釘成參考小窗", self.pin_reference)
         if self.annot is not None:
             menu.addAction("展開／收起這頁的便利貼", self.toggle_all_notes)
@@ -1579,14 +1687,21 @@ class ReaderWindow(QWidget):
 
     # ---- 一鍵截圖 -------------------------------------------------------------
     def start_snip(self) -> None:
+        self._start_snip("copy")
+
+    def _start_snip(self, purpose: str) -> None:
         if not self.doc or self._snip_overlay is not None or self.curl.isAnimating():
             return
+        self._snip_purpose = purpose
+        if purpose != "copy":
+            show_toast(self, "框選要問 AI 的地方" if purpose == "ask" else "框選一個公式", 1500)
         self._snip_overlay = SnipOverlay(self.views)
         self._snip_overlay.selected.connect(self._snip_selected)
         self._snip_overlay.cancelled.connect(self._snip_done)
 
     def _snip_done(self) -> None:
         self._snip_overlay = None
+        self._snip_purpose = "copy"
 
     def _snip_selected(self, rect) -> None:
         self._snip_overlay = None
@@ -1615,8 +1730,17 @@ class ReaderWindow(QWidget):
 
     def _finish_snip(self, info: tuple, image: QImage) -> None:
         _, page, scale, clip = info
+        purpose, self._snip_purpose = self._snip_purpose, "copy"
         if self.annot is not None:
             image = self.annot.paint_snip(image, page, scale, clip)
+        if purpose == "ask":
+            if not self.ai.isVisible():
+                self.toggle_ai()
+            self.ai.attach_image(image)
+            return
+        if purpose == "formula":
+            self._formula_from_snip(image, page, clip)
+            return
         if self.library.setting("snip_caption", True):
             image = add_caption(image, f"{self.book.title}　{self.page_title(page)}", scale)
         QGuiApplication.clipboard().setImage(image)

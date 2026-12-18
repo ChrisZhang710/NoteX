@@ -17,6 +17,12 @@ dependencies = [
     "latex2mathml>=3.77",
     "pygments>=2.18",
     "antlr4-python3-runtime==4.11",
+    "onnxruntime>=1.20",     # M6 離線公式辨識（模型用 tools/fetch_models.py 下載）
+    "pillow>=10",
+    "anthropic>=2.20",       # 內建 AI：Claude
+    "google-genai>=3.0",     # 內建 AI：Gemini
+    "ollama>=0.6",           # 內建 AI：本機 Llama
+    "keyring>=25",           # AI 金鑰存在 Windows 認證管理員
 ]
 
 [project.optional-dependencies]

@@ -35,6 +35,9 @@ LINE_STEP = 24
 UNDO_DELETE_MS = 10_000
 
 
+FOREIGN_PREFIX = "hw:"  # 別的功能（手寫算式）借用計算核心時的 cell id 開頭，計算紙不處理
+
+
 class PaperArea(QWidget):
     """儲存格的容器，畫便條紙背景（橫線＋左側紅色邊線，或淡綠方格）。"""
 
@@ -381,6 +384,8 @@ class MathPanel(QWidget):
         self.status.setText("核心已重啟，變數已清空")
 
     def _on_started(self, cell_id: str) -> None:
+        if cell_id.startswith(FOREIGN_PREFIX):
+            return
         w = self.widgets.get(cell_id)
         if w is not None:
             w.set_state("running")
@@ -388,6 +393,9 @@ class MathPanel(QWidget):
         self._update_buttons()
 
     def _on_finished(self, cell_id: str, result: ExecResult) -> None:
+        if cell_id.startswith(FOREIGN_PREFIX):
+            self._update_buttons()
+            return  # 手寫辨識借用核心算的，不是計算紙的格子
         if self._closed:
             return  # 書庫已經關了
         interrupted = result.status == "aborted" or any(o.get("ename") == "KeyboardInterrupt" for o in result.outputs)

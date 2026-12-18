@@ -9,3 +9,5 @@ samples/*.pdf
 spikes/out/
 devdata/
 build_log.txt
+# 離線模型（太大不進 git）：用 tools\fetch_models.py 下載，打包時會收進 EXE
+models/

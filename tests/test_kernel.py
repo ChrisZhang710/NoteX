@@ -84,3 +84,30 @@ def test_kill_unblocks_execute():
         assert res.status == "error" and res.outputs[-1]["ename"] == "KernelDied"
     finally:
         k.shutdown()
+
+
+def test_kernel_entry_replaces_broken_std_streams(monkeypatch):
+    """打包後從開始功能表開：子行程的 stderr 是無效 handle，flush 會 OSError，要換成 devnull（見 kernel_entry）。"""
+    import sys
+
+    from notex.mathx import kernel_entry
+
+    class Broken:
+        def flush(self):
+            raise OSError(22, "Invalid argument")
+
+        def fileno(self):
+            raise OSError(22, "Invalid argument")
+
+    monkeypatch.setattr(sys, "stderr", Broken())
+    monkeypatch.setattr(sys, "__stderr__", sys.__stderr__)
+    monkeypatch.setattr(sys, "stdin", None)
+    monkeypatch.setattr(sys, "__stdin__", sys.__stdin__)
+    good_stdout = sys.stdout
+    kernel_entry.ensure_std_streams()
+    assert sys.stdout is good_stdout          # 好的不動
+    sys.stderr.write("x")
+    sys.stderr.flush()
+    assert sys.__stderr__ is sys.stderr and sys.stdin.read() == ""
+    sys.stderr.close()
+    sys.stdin.close()

@@ -23,6 +23,9 @@ NoteX.exe（主行程，Qt 主執行緒）
   例外：匯入時取第一頁當封面、匯出 PDF，可以在背景執行緒或渲染行程做，不能在主執行緒。
 - 背景執行緒不能碰 QWidget；只能發 signal 或建立 QImage。
 - 計算核心的執行（KernelSession.execute 是同步的）只在 KernelWorker 的背景執行緒；主執行緒只能呼叫 interrupt()／kill()。
+- 計算紙以外借用計算核心（手寫算式）時 cell id 以 `math_panel.FOREIGN_PREFIX`（"hw:"）開頭，MathPanel 會略過這些結果。
+- AI 呼叫與公式辨識在 `ui/tasks.py` 的一次性背景執行緒；ONNX 推論在主行程裡（不碰 PyMuPDF，所以可以），模型第一次用才載入（約 0.3 秒）。
+- AI 金鑰只存在 Windows 認證管理員（keyring，服務名 "NoteX"），書庫與設定檔都沒有金鑰。
 
 ## 模組地圖
 
@@ -71,6 +74,14 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/math_panel.py` | ✅ | MathPanel：便條本面板，格子增刪、執行、存檔、核心狀態 |
 | `notex/ui/math_cells.py` | ✅ | CellWidget（一格）、OutputView（文字／數學式／圖表／錯誤） |
 | `notex/ui/code_edit.py` | ✅ | CodeEdit：自動長高、Python 上色、縮排 |
+| `notex/ui/tasks.py` | ✅ | BackgroundTask／run_in_background：一次性背景工作（AI 串流、公式辨識），結果用 signal 回主執行緒，可取消 |
+| `notex/ai/providers.py` | ✅ | 內建 AI 服務層：AiConfig（存在書庫設定 "ai"，不含金鑰）、keyring 金鑰、stream_chat（Claude／Gemini／Ollama 統一介面）、錯誤翻成中文 AiError |
+| `notex/ui/ai_settings.py` | ✅ | AI 設定對話框：選服務、貼金鑰、列出模型、測試連線（測試時金鑰不存檔） |
+| `notex/ui/ai_panel.py` | ✅ | AiPanel：右側問答面板（泡泡、串流、附圖、回答貼到書頁／存成便利貼）；對話只在記憶體 |
+| `notex/mathx/formula_ocr.py` | ✅ | 離線公式辨識：Pix2Text-MFR ONNX（encoder＋decoder）、beam search、自寫 byte-level BPE 解碼、候選重排 |
+| `notex/mathx/hw_compute.py` | ✅ | 在計算核心裡執行：LaTeX 正規化 → parse_latex → 求值或解方程，輸出 JSON（MARKER 開頭）給主程式 |
+| `notex/ui/formula_dialog.py` | ✅ | 辨識確認小窗：候選、可改 LaTeX、即時預覽、＝／解（借用 KernelWorker，cell id 以 "hw:" 開頭）、用 AI 再認一次 |
+| `models/pix2text-mfr/` | 不進 git | 公式辨識模型（113 MB），`tools/fetch_models.py` 依固定版本下載並驗 SHA-256；打包時收進 `_internal\models` |
 
 ## 資料
 
