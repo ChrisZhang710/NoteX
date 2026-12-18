@@ -58,6 +58,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/export.py`、`notex/render/export.py` | ✅ | 匯出含劃記的 PDF：主行程收集劃記並排版文字方塊，專用子行程寫檔 |
 | `notex/core/snips.py` | ✅ | 錯題本：截圖 PNG 在書的資料夾 snips/，清單在 snips 表（schema v6） |
 | `notex/core/geometry.py` | ✅ | 筆跡幾何（純函式）：圖形、局部擦除、套索命中、縮放平移 |
+| `notex/core/shape_fit.py` | ✅ | 手繪圖形校正（純函式）：依弧長重新取樣，認直線、圓、橢圓、方形／長方形，誤差都除以圖形大小 |
 | `notex/core/bundle.py` | ✅ | .notex 打包檔匯出／匯入（zip；匯入走 Library.restore，只收認得的檔名） |
 | `notex/ui/shelf_list.py` | ✅ | ShelfList：書櫃的清單檢視 |
 | `notex/ui/ref_window.py` | ✅ | RefWindow：釘選參考頁的浮動小窗 |
@@ -67,7 +68,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/theme.py` | ✅ | 對話框、選單、捲軸的固定淺色主題 |
 | `notex/ui/annotate.py` | ✅ | Annotator：工具的滑鼠互動、便利貼標籤停留展開與釘選、捲頁合成圖、截圖加劃記 |
 | `notex/ui/ink.py` | ✅ | 劃記畫法（筆跡平滑、螢光筆 Multiply、便利貼標籤排列）與「文字＋LaTeX」排版 layout_rich |
-| `notex/ui/notes.py` | ✅ | NoteCard（展開的便利貼）、NoteEditor（原始碼＋即時預覽） |
+| `notex/ui/notes.py` | ✅ | NoteCard（展開的便利貼，含手寫）、NoteEditor（原始碼＋手寫板 InkPad＋即時預覽） |
 | `notex/ui/pencil_case.py` | ✅ | 鉛筆盒：工具畫成實物、顏色圓點 |
 | `notex/ui/snip.py` | ✅ | 截圖拖框遮罩 |
 | `notex/core/cells.py` | ✅ | CellStore：計算紙儲存格的 CRUD、插入順序；save_result（換書後補存結果） |
@@ -110,7 +111,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | books | id、title、author、shelf、file_name、sha1、page_count、status（importing/ready/error）、error、added_at、last_opened_at、last_page_key、zoom、progress、page_offset、cover_kind、cover_meta、cover_rev | **已實作（schema v1，見 notex/core/library.py）**。page_offset：PDF 沒有頁碼標籤時，印刷頁碼 = 實體頁序 + 1 − page_offset |
 | pages | book_id、page_key、ord（REAL，方便插入）、kind（pdf / grid / blank）、source_page、ext_right、ext_bottom（頁邊延伸，schema v7） | **已實作**。閱讀順序；插入的方格紙頁也是一頁。page_key 是固定字串（原書頁用 `p<index>`，插入頁用 uuid），插頁後舊劃記不會錯位 |
 | strokes | id、page_key、tool、color、width、points（blob）、bbox、created_at | points = 每點 (x, y, pressure) 的 float32 little-endian；座標是 PDF 頁面單位（point） |
-| notes | id、page_key、kind（sticky / textbox）、x、y、w、body、color、edge、pinned | body 是含 LaTeX 的原始文字，標題取第一行；edge = 標籤貼在哪一側頁緣 |
+| notes | id、page_key、kind（sticky / textbox）、x、y、w、body、color、edge、pinned、ink | body 是含 LaTeX 的原始文字，標題取第一行；edge = 標籤貼在哪一側頁緣；ink（schema v8）＝便利貼手寫 JSON，卡片像素座標（見 ui/notes.py） |
 | bookmarks | book_id、page_key、title、created_at | **已實作（schema v2）**。title 預設「第 237 頁」 |
 | snips | id、book_id、page_key、rect、image（blob）、created_at | 錯題本（v1） |
 | cells | id、book_id、page_key、ord、kind（python / latex）、source、output（json）、status | **已實作（schema v4）**。計算紙 |

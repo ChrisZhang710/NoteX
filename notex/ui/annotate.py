@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication
 from ..core.annotations import (AddStroke, AnnotationStore, DeleteNote, DeleteStrokes, EditItems, Note, SaveNote,
                                 Stroke, UndoStack)
 from ..core.geometry import cut_circle, shape_points
+from ..core.shape_fit import correct as correct_shape
 from . import ink, tint
 from .chrome import show_toast
 from .lasso import Lasso
@@ -34,6 +35,7 @@ HOVER_OPEN_MS = 300
 HOVER_CLOSE_MS = 500
 ERASER_RADIUS_PX = 7
 MIN_POINT_DIST_PX = 0.8
+SNAP_MIN_PX = 36  # 形狀校正：筆跡在螢幕上至少這麼大才校正（寫字的 o、l、1 不會被改成圓或直線）
 COMPOSITE_CACHE = 6
 DRAG_START_PX = 4  # 文字方塊：按住移動超過這個距離才算拖曳，否則是點一下編輯
 
@@ -300,6 +302,12 @@ class Annotator(QObject):
                 self.reader.canvas.update()
                 return  # 螢光筆只點一下不算
             self.undo.push(AddStroke(stroke))
+            if shape is None and len(stroke.points) > 2:
+                fixed = correct_shape(stroke.points, self.reader.pencil.snap, SNAP_MIN_PX / zoom)
+                if fixed is not None:
+                    # 分成兩步：Ctrl+Z 第一次只拿掉校正，留下手繪的原樣
+                    clean = Stroke.new(stroke.page_key, stroke.tool, stroke.color, stroke.width, fixed[1])
+                    self.undo.push(EditItems(stroke.page_key, [stroke], [clean]))
         elif tool == "lasso":
             self.lasso.release(zoom)
         elif self.cut is not None:
@@ -513,10 +521,10 @@ class Annotator(QObject):
                             color=self.reader.pencil.color("text"), font_pt=11.0)
             w, _ = self.reader.page_size_pt()
             note.w = max(60.0, w - pt.x() - 24)  # 寫到頁面右邊界前自動換行
-        dlg = NoteEditor(note, self.reader, is_new=True)
+        dlg = NoteEditor(note, self.reader, is_new=True, snap=self.reader.pencil.snap)
         if dlg.exec() and dlg.result_action == "save":
             vals = dlg.values()
-            if not vals["body"].strip():
+            if not vals["body"].strip() and not vals.get("ink"):
                 return
             for k, v in vals.items():
                 setattr(note, k, v)
@@ -576,14 +584,14 @@ class Annotator(QObject):
             return
         self._card_hovered = False
         self.hover_card.hide()
-        dlg = NoteEditor(note, self.reader)
+        dlg = NoteEditor(note, self.reader, snap=self.reader.pencil.snap)
         if not dlg.exec():
             return
         if dlg.result_action == "delete":
             self.undo.push(DeleteNote(note))
         elif dlg.result_action == "save":
             vals = dlg.values()
-            if not vals["body"].strip():
+            if not vals["body"].strip() and not vals.get("ink"):
                 self.undo.push(DeleteNote(note))
                 return
             after = Note(**{**note.__dict__, **vals})

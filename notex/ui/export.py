@@ -58,7 +58,8 @@ def build_job(library: Library, book: Book, info: dict, dest: Path) -> dict:
             "label": label if e.kind == "pdf" or not label else f"{label}+",
             "strokes": [{"tool": s.tool, "color": s.color, "width": s.width, "points": s.points}
                         for s in store.strokes(e.key)],
-            "notes": [{"x": n.x, "y": n.y, "body": n.body, "color": n.color} for n in notes if n.kind == "sticky"],
+            "notes": [{"x": n.x, "y": n.y, "body": n.body or ("（手寫便利貼）" if n.ink else ""), "color": n.color}
+                      for n in notes if n.kind == "sticky"],
             "images": [_textbox_image(n) for n in notes if n.on_page and n.body.strip()]})
     return {"src": str(book.file_path), "dest": str(dest), "pages": pages,
             "grid": {"step": ink.GRID_STEP_PT, "paper": ink.GRID_PAPER, "minor": ink.GRID_MINOR,

@@ -29,7 +29,7 @@ from pathlib import Path
 
 from ..paths import default_library_dir
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 SUPPORTED_SUFFIXES = (".pdf", ".epub")
 DEFAULT_SHELF = "我的書櫃"
 
@@ -112,6 +112,10 @@ ALTER TABLE pages ADD COLUMN ext_bottom REAL NOT NULL DEFAULT 0;
 """
 
 # v2（M2）：書籤
+_SCHEMA_V8 = """
+ALTER TABLE notes ADD COLUMN ink TEXT NOT NULL DEFAULT '';
+"""
+
 _SCHEMA_V2 = """
 CREATE TABLE bookmarks(
     book_id    TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -257,7 +261,9 @@ class Library:
                 self._db.executescript("BEGIN;" + _SCHEMA_V6 + "PRAGMA user_version=6; COMMIT;")
             if version < 7:
                 self._db.executescript("BEGIN;" + _SCHEMA_V7 + "PRAGMA user_version=7; COMMIT;")
-            # 之後：if version < 8: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
+            if version < 8:  # 便利貼手寫（notes.ink：JSON 筆跡）
+                self._db.executescript("BEGIN;" + _SCHEMA_V8 + "PRAGMA user_version=8; COMMIT;")
+            # 之後：if version < 9: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
 
     # ---- 介面設定 ---------------------------------------------------------
     def setting(self, key: str, default=None):

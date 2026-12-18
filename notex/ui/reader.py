@@ -249,7 +249,7 @@ class RibbonOverlay(QWidget):
 
 
 class BottomBar(QWidget):
-    """底部：頁面滑桿與縮放。"""
+    """底部：上一頁／下一頁、頁面滑桿與縮放。"""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -272,6 +272,10 @@ class BottomBar(QWidget):
         self.label.setFont(skin.ui_font(10, bold=True))
         self.label.setMinimumWidth(150)
         self.label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.btn_prev = MetalButton("◀ 上一頁")
+        self.btn_prev.setToolTip("翻到上一頁（← 或 PageUp）")
+        self.btn_next = MetalButton("下一頁 ▶")
+        self.btn_next.setToolTip("翻到下一頁（→、PageDown 或空白鍵）")
         self.btn_grid = MetalButton("＋方格紙")
         self.btn_grid.setToolTip("在這頁後面插入一張方格紙頁（Ctrl+Shift+G）")
         self.btn_out = MetalButton("－")
@@ -281,7 +285,9 @@ class BottomBar(QWidget):
         self.zoom_label.setStyleSheet("color: white;")
         self.zoom_label.setFont(skin.ui_font(9.5))
         self.zoom_label.setMinimumWidth(48)
+        lay.addWidget(self.btn_prev)
         lay.addWidget(self.slider, 1)
+        lay.addWidget(self.btn_next)
         lay.addWidget(self.label)
         lay.addSpacing(10)
         lay.addWidget(self.btn_grid)
@@ -422,6 +428,8 @@ class ReaderWindow(QWidget):
         self.pencil = PencilCase()
         self.pencil.toolChanged.connect(self._tool_changed)
         self.pencil.snipRequested.connect(self.start_snip)
+        self.pencil.set_snap(library.setting("pen_snap", []) or [], notify=False)
+        self.pencil.snapChanged.connect(lambda kinds: library.set_setting("pen_snap", sorted(kinds)))
         middle.addWidget(self.drawer)
         middle.addWidget(self.pencil)
         self.math = MathPanel(library, self.kernel, self.page_tag, lambda: self.page_key() if self.pages else "")
@@ -469,6 +477,8 @@ class ReaderWindow(QWidget):
         self.bottom.btn_out.clicked.connect(lambda: self.zoom_by(1 / ZOOM_STEP))
         self.bottom.btn_fit.clicked.connect(self.zoom_fit_page)
         self.bottom.btn_grid.clicked.connect(self.insert_grid_page)
+        self.bottom.btn_prev.clicked.connect(self.prev_page)
+        self.bottom.btn_next.clicked.connect(self.next_page)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -1071,6 +1081,8 @@ class ReaderWindow(QWidget):
         self.btn_page.setText(f"{title} ▾")
         self.btn_page.updateGeometry()
         self.bottom.label.setText(f"{title}　{self.page + 1} / {n}")
+        self.bottom.btn_prev.setEnabled(self.page > 0)
+        self.bottom.btn_next.setEnabled(self.page + 1 < n)
         s = self.bottom.slider
         s.blockSignals(True)
         s.setValue(self.page)

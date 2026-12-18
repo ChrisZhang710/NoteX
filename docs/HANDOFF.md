@@ -52,7 +52,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 271 項（270 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 353 項（352 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -81,6 +81,9 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
   套索圈選的流程保留。截圖：`spikes\hw_preview.py`。
 - **命題真假（2026-12-18）**：手寫計算板的「T/F」與圈選小窗的「判斷真假」，∀ ∃ ∈ 連接詞 → T／F，附反例或例子；
   Enter（自動）遇到命題也會判斷真假，一個變數的不等式解出範圍（`mathx/logic.py`，DECISIONS D27，tests/test_logic.py）。
+- **便利貼手寫、形狀校正、翻頁按鈕（2026-12-18）**：便利貼編輯器多了手寫板（notes.ink，schema v8，D29）；
+  鋼筆／螢光筆的鉛筆盒選項是形狀校正開關（直線、圓、橢圓、方形、全開／全關，`core/shape_fit.py`，D28）；
+  底部列有「◀ 上一頁」「下一頁 ▶」。截圖：`spikes\pen_preview.py`。
 
 ## 下一步
 1. 請使用者拿真實的（最好是掃描版）教科書用一陣子，依回饋修。目前所有測試都用產生的假教科書。

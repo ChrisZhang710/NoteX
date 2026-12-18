@@ -89,6 +89,7 @@ class Note:
     font_pt: float = 11.0
     created_at: float = field(default_factory=_created)
     updated_at: float = field(default_factory=time.time)
+    ink: str = ""                  # 便利貼的手寫：JSON {"s": [{"c": 顏色, "w": 粗細, "p": [[x, y], …]}]}，卡片像素座標
 
     @staticmethod
     def new(page_key: str, kind: str, x: float, y: float, body: str = "", **kw) -> "Note":
@@ -106,7 +107,11 @@ class Note:
             t = line.strip().replace("$", "").replace("\\", "")
             if t:
                 return t[:12] + ("…" if len(t) > 12 else "")
-        return "（空白）"
+        return "（手寫）" if self.ink else "（空白）"
+
+    def is_blank(self) -> bool:
+        """沒字也沒手寫（編輯器存檔時當作刪除）。"""
+        return not self.body.strip() and not self.ink
 
 
 def _pack(points) -> bytes:
@@ -161,7 +166,7 @@ class AnnotationStore:
         self._bump(s.page_key)
 
     # ---- 便利貼與文字方塊 ---------------------------------------------------
-    _NOTE_COLS = "id, page_key, kind, x, y, body, w, color, edge, pinned, font_pt, created_at, updated_at"
+    _NOTE_COLS = "id, page_key, kind, x, y, body, w, color, edge, pinned, font_pt, created_at, updated_at, ink"
 
     def notes(self, page_key: str | None = None, images: bool = True) -> list[Note]:
         """images=False：不要圖片（內容很大，列清單和搜尋用不到）。"""
@@ -174,7 +179,7 @@ class AnnotationStore:
             sql += " AND kind != 'image'"
         with self._lock:
             rows = self._db.execute(sql + " ORDER BY created_at", args).fetchall()
-        return [Note(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], bool(r[9]), r[10], r[11], r[12])
+        return [Note(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], bool(r[9]), r[10], r[11], r[12], r[13])
                 for r in rows]
 
     def save_note(self, n: Note) -> None:
@@ -182,9 +187,9 @@ class AnnotationStore:
         n.updated_at = time.time()
         with self._lock:
             self._db.execute(
-                f"INSERT OR REPLACE INTO notes(book_id, {self._NOTE_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                f"INSERT OR REPLACE INTO notes(book_id, {self._NOTE_COLS}) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (self.book_id, n.id, n.page_key, n.kind, n.x, n.y, n.body, n.w, n.color, n.edge, int(n.pinned),
-                 n.font_pt, n.created_at, n.updated_at))
+                 n.font_pt, n.created_at, n.updated_at, n.ink))
         self._bump(n.page_key)
 
     def delete_note(self, n: Note) -> None:

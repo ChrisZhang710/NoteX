@@ -119,6 +119,29 @@ def test_bookmarks(lib, sample_pdf):
     assert lib.bookmarks(book.id) == [("p2", "第 ii 頁")]
 
 
+def test_upgrade_v7_keeps_notes_and_adds_ink(tmp_path, sample_pdf):
+    """v7 → v8：便利貼多一欄手寫（ink），舊的便利貼還在、手寫是空的。"""
+    import sqlite3
+
+    from notex.core.annotations import AnnotationStore, Note
+
+    lib = Library(tmp_path / "lib")
+    book = lib.add_file(sample_pdf)
+    AnnotationStore(lib, book.id).save_note(Note.new("p0", "sticky", 10, 20, "舊的"))
+    lib.close()
+    db = sqlite3.connect(tmp_path / "lib" / "library.db")
+    db.executescript("ALTER TABLE notes DROP COLUMN ink; PRAGMA user_version=7;")
+    db.close()
+    lib = Library(tmp_path / "lib")
+    store = AnnotationStore(lib, book.id)
+    old, = store.notes("p0")
+    assert old.body == "舊的" and old.ink == ""
+    old.ink = '{"s":[{"c":"#000","w":1.8,"p":[[1,2],[3,4]]}]}'
+    store.save_note(old)
+    assert store.notes("p0")[0].ink == old.ink
+    lib.close()
+
+
 def test_upgrade_from_schema_v1(tmp_path, sample_pdf):
     """模擬 M1 建立的書庫（v1，沒有 bookmarks）：打開後自動升級，舊資料還在。"""
     import sqlite3

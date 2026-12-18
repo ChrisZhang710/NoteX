@@ -227,7 +227,7 @@ def test_double_click_tab_edits_without_pinning(reader, monkeypatch):
     opened = []
 
     class FakeEditor:
-        def __init__(self, note, parent=None, is_new=False):
+        def __init__(self, note, parent=None, is_new=False, **kw):
             opened.append(note.id)
             self.result_action = None
 
@@ -402,10 +402,11 @@ def test_lasso_stays_on_page_and_clears(reader):
 
 def test_pencil_case_fits_small_window(reader):
     """最小視窗高度：圓點與選項都要點得到。"""
-    reader.pencil.set_tool("shape")
-    for h in (900, 620, 590, 450):  # 450 = 最小視窗 540 扣掉上下工具列
-        reader.pencil.resize(reader.pencil.width(), h)
-        assert reader.pencil._option_rects()[-1][2].bottom() <= h
+    for tool in ("shape", "pen"):  # 鋼筆的形狀校正開關最多（5 個）
+        reader.pencil.set_tool(tool)
+        for h in (900, 620, 590, 450):  # 450 = 最小視窗 540 扣掉上下工具列
+            reader.pencil.resize(reader.pencil.width(), h)
+            assert reader.pencil._option_rects()[-1][2].bottom() <= h
 
 
 # ---- 截圖標註、錯題本、圖表貼頁面 ---------------------------------------------------
@@ -589,3 +590,113 @@ def test_pin_reference_window(reader):
     assert wait_until(lambda: any(r is not ref for r in reader.refs))
     reader.close_book()
     assert reader.refs == []
+
+
+# ---- 形狀校正、便利貼手寫、上下頁按鈕 ------------------------------------------------
+def draw(r, pts, tool="pen"):
+    annot = r.annot
+    o, z = r.canvas.page_rect().topLeft(), r.zoom
+    annot.press(tool, QPointF(canvas_point(r, pts[0])), o, z)
+    for pt in pts[1:]:
+        annot.move(tool, QPointF(canvas_point(r, pt)), o, z)
+    annot.release(tool, QPointF(canvas_point(r, pts[-1])), o, z)
+
+
+def wobbly_circle(cx, cy, rad, n=60):
+    import math
+
+    return [(cx + rad * math.cos(t) + 2 * math.sin(5 * t), cy + rad * math.sin(t) + 1.5 * math.cos(3 * t))
+            for t in (2 * math.pi * i / n * 1.04 for i in range(n + 1))]
+
+
+def test_pen_shape_correction_and_undo(reader):
+    import math
+
+    reader.pencil.set_tool("pen")
+    reader.pencil.set_snap(set())
+    key = f"p{reader.page}"
+    draw(reader, wobbly_circle(200, 200, 60))
+    raw, = reader.annot.store.strokes(key)            # 開關都關：保持手繪
+    reader.undo()
+    reader.pencil.toggle_snap("all")                  # 一鍵全開
+    assert reader.pencil.snap == {"line", "circle", "ellipse", "rect"}
+    assert reader.library.setting("pen_snap") == ["circle", "ellipse", "line", "rect"]
+    draw(reader, wobbly_circle(200, 200, 60))
+    s, = reader.annot.store.strokes(key)
+    cx = sum(p[0] for p in s.points[:-1]) / (len(s.points) - 1)
+    cy = sum(p[1] for p in s.points[:-1]) / (len(s.points) - 1)
+    radii = [math.dist(p, (cx, cy)) for p in s.points]
+    assert max(radii) - min(radii) < 0.5                     # 變成正圓
+    reader.undo()                                            # 第一次復原：回到手繪的樣子
+    back, = reader.annot.store.strokes(key)
+    assert len(back.points) == len(raw.points)
+    reader.undo()
+    assert reader.annot.store.strokes(key) == []
+    # 直線：歪歪的橫線拉直
+    draw(reader, [(100 + i * 10, 300 + (i % 3) * 0.8) for i in range(21)])
+    s, = reader.annot.store.strokes(key)
+    assert len(s.points) == 2 and s.points[0][1] == s.points[1][1]
+    reader.undo()
+    reader.undo()
+    # 太小的（寫字的 o）不校正
+    draw(reader, wobbly_circle(300, 400, 4))
+    s, = reader.annot.store.strokes(key)
+    assert len(s.points) > 10
+    reader.undo()
+    reader.pencil.toggle_snap("all")                         # 再按一次：全關
+    assert reader.pencil.snap == set()
+
+
+def test_snap_switch_click_in_pencil_case(reader):
+    reader.pencil.set_tool("pen")
+    reader.pencil.set_snap(set())
+    rects = {v: r for v, _, r in reader.pencil._option_rects()}
+    QTest.mouseClick(reader.pencil, Qt.MouseButton.LeftButton, pos=rects["circle"].center().toPoint())
+    assert reader.pencil.snap == {"circle"}
+    QTest.mouseClick(reader.pencil, Qt.MouseButton.LeftButton, pos=rects["all"].center().toPoint())
+    assert reader.pencil.snap == {"line", "circle", "ellipse", "rect"}
+    reader.pencil.set_tool("highlighter")                     # 螢光筆共用同一組開關
+    assert [v for v, _, _ in reader.pencil._option_rects()][-1] == "all"
+    reader.pencil.set_snap(set())
+
+
+def test_sticky_handwriting_saved_and_shown(reader, monkeypatch):
+    from notex.ui import notes as notes_mod
+
+    note = Note.new(f"p{reader.page}", "sticky", 100, 120, "")
+    dlg = notes_mod.NoteEditor(note, reader, is_new=True, snap={"line"})
+    pad = dlg.pad
+    pad.show()
+    a, b = QPoint(20, 40), QPoint(200, 44)
+    QTest.mousePress(pad, Qt.MouseButton.LeftButton, pos=a)
+    for x in range(30, 200, 10):
+        QTest.mouseMove(pad, QPoint(x, 40 + (x // 10) % 3))
+    QTest.mouseRelease(pad, Qt.MouseButton.LeftButton, pos=b)
+    assert len(pad.strokes) == 1 and len(pad.strokes[0]["p"]) == 2   # 手寫板也套用直線校正
+    vals = dlg.values()
+    assert vals["ink"] and not vals["body"]
+    dlg.deleteLater()
+    for k, v in vals.items():
+        setattr(note, k, v)
+    reader.annot.undo.push(SaveNote(note))
+    saved, = [n for n in reader.annot.store.notes(f"p{reader.page}") if n.id == note.id]
+    assert saved.ink == note.ink and saved.title == "（手寫）" and not saved.is_blank()
+    card = notes_mod.NoteCard(reader.views)
+    card.set_note(saved)
+    plain = notes_mod.NoteCard(reader.views)
+    plain.set_note(Note.new("p0", "sticky", 0, 0, "一行字"))
+    assert card.height() >= 40 and card._layout is None and card._ink
+    card.deleteLater()
+    plain.deleteLater()
+
+
+def test_page_buttons(reader):
+    reader.go_to(0)
+    assert not reader.bottom.btn_prev.isEnabled() and reader.bottom.btn_next.isEnabled()
+    reader.bottom.btn_next.click()
+    assert wait_until(lambda: reader.page == 1 and not reader.curl.isAnimating(), 10)
+    assert reader.bottom.btn_prev.isEnabled()
+    reader.bottom.btn_prev.click()
+    assert wait_until(lambda: reader.page == 0 and not reader.curl.isAnimating(), 10)
+    reader.go_to(reader.page_count() - 1)
+    assert not reader.bottom.btn_next.isEnabled()
