@@ -76,5 +76,14 @@ RTX 50 系列一定要 cu128（以上）的版本。
 | run4\last | 從 run3、label smoothing 0.1、1.5 萬步 | 57.3% | | | |
 | **soup34** | run3、run4 權重平均（現在的 notex-mfr） | **58.8%** | 53.2%／71.2% | 71 | 19 |
 | soup234 | run2、3、4 平均 | 58.2% | 53.5%／70.9% | | |
+| run5\last | 從 soup34、lr 1e-5、1.5 萬步 | 58.2% | | | |
+| soup34＋run5 | 平均 | 58.6% | | | |
+| run6\last | 從原本的 1.5 重練、整套做法一次到位（4.5 萬步、lr 5e-5、短式子 15%、smoothing 0.1，約 2 小時） | 58.8% | | | |
+| soup34＋run6 | 平均（兩條不同路線，同一個起點） | 58.9% | | | |
+
+**結論：這份資料大約到頂了（貪婪 58–59%）**：接著練、重練、平均都在誤差內。剩下的錯多半是本來就分不清的字
+（v／V、ρ／p、ν／v、ω／w、\hat 與 \overline）和 MathWriting 本身的標註習慣；只差大小寫的只有 3／146。
+要再進步得換資料：最有效的是使用者自己的字（書庫 ocr_memory，`prepare.py --user-only` → `train.py --init … --short 0.15`，
+user 會佔一成），其次是更多短式子的真人資料。
 
 權重平均：`training\soup.py devdata\train\soup34 devdata\train\run3\last devdata\train\run4\last`，再 `export_onnx.py devdata\train\soup34`。

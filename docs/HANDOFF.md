@@ -113,6 +113,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
   （原本的 1.0 是 22、1.5 是 29），模擬的 5、⊂、{3} 都對，印刷 19/20 沒變差；剩下 x 常被認成大寫 X（數字見 D36）。
   之後通宵又練了幾輪，現在的 notex-mfr 是第三、四輪的權重平均（3000 題貪婪 58.8%，比第二階段多 2.4 點）。
   比很多版本用 `.venv-train\Scripts\python training\eval_test.py <PyTorch 模型資料夾…> --n 3000`（GPU，加 `--app` 照實際流程）。
+  再練（第五輪、從頭重練 2 小時、各種平均）都在 58–59% 打轉，這份資料到頂了；下一步要靠使用者自己的字（見 training\README.md 最後）。
   models\notex-mfr 只在這台開發機（不進 git、不在網路上）；別台要照 training\README.md 重新訓練，沒有的話會用 fetch_models 下載的 1.5。
 
 ## 下一步
