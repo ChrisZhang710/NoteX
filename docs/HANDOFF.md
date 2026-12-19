@@ -54,7 +54,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 383 項（382 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 403 項（402 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -147,5 +147,6 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - 手寫辨識（D36 之後）：直線畫的 x 常被認成大寫 X、大寫中間的 ⊂ 有時還是 C（⊂ 會在前三名候選裡）。
   models\notex-mfr 用了 MathWriting（CC BY-NC-SA，非商業），要商用時刪掉它改用 pix2text-mfr-1.5。
 - AI 面板的回答不支援 Markdown 表格與程式碼上色（原樣顯示）；一次只能問一題，要等回答完或按「停止」。
-- hw_compute 用 sympy 的 parse_latex：矩陣（\begin{bmatrix}）解析不了，會顯示「看不懂這個式子」請使用者改用計算紙。
+- hw_compute 用 sympy 的 parse_latex，它不認識矩陣：有矩陣的式子走 _matrix_compute（D37），只會求值，
+  矩陣方程（AX=B）還不會解。i 當虛數單位（被量詞綁住時例外）；沒有反斜線的 lim、sin、log 會先補回反斜線。
   等號只認大括號外的（\sum_{k=1} 裡的不算），見 hw_compute._top_level_eq。

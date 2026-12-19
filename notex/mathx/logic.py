@@ -787,8 +787,29 @@ def _counter_note(vlatex, v) -> str:
 
 def evaluate(src: str) -> dict:
     """命題 → hw_compute 的結果格式（kind = "truth"）。src 要先經過 hw_compute.normalize。"""
+    from . import hw_compute
+
     src = from_unicode(src)
     node = parse(src)
+    if "i" in _bound(node):  # \forall i\in\mathbb{Z}：這裡的 i 是變數，不是虛數單位
+        hw_compute._imaginary_i[0] = False
+        try:
+            return _evaluate(parse(src), src)
+        finally:
+            hw_compute._imaginary_i[0] = True
+    return _evaluate(node, src)
+
+
+def _bound(node: Node) -> set[str]:
+    """被量詞綁住的變數名。"""
+    out = {node.var} if node.kind == "quant" else set()
+    for a in node.args:
+        if isinstance(a, Node):
+            out |= _bound(a)
+    return out
+
+
+def _evaluate(node: Node, src: str) -> dict:
     free = sorted(_names(node))
     for n in reversed(free):
         node = Node("quant", [node], op="forall", var=n, domain=None)

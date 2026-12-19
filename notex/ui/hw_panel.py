@@ -88,7 +88,7 @@ def full_text(res: dict) -> str:
 
 
 def _button(text: str, tip: str, style: str, fn) -> QPushButton:
-    b = QPushButton(text)
+    b = QPushButton(text.replace("&", "&&"))  # 候選 LaTeX 裡的 & 不能被 Qt 當成快捷鍵記號
     b.setToolTip(tip)
     themed.sheet(b, style)
     b.setCursor(Qt.CursorShape.PointingHandCursor)

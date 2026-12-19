@@ -64,6 +64,62 @@ def test_compute(tex, paste):
     assert len(r["full"]) > len(r["paste"])
 
 
+_M = r"[\begin{matrix}2 & 4\\1 & 3\end{matrix}][\begin{matrix}1 & 4\\2 & 8\end{matrix}]"  # 手寫 [ ] 的辨識結果
+
+
+@pytest.mark.parametrize("tex, paste", [
+    (r"e^{i\pi}+1", "$= 0$"),                                     # i 是虛數單位
+    (r"l i m_{x \rightarrow \infty} \frac{2 x}{x}", "$= 2$"),       # 沒有反斜線的 lim 不能變成 l·i·m
+    (r"s i n ( \pi / 2 )+l n e^{2}", "$= 3$"),
+    (r"l o g_{2} 8", "$= 3$"),
+    (r"e^{i \pi}+1=0", "T"),
+    (r"i^{2}=", "$-1$"),
+    (r"\sum_{i=1}^{3}i", "$= 6$"),                                # 被 \sum 綁住的 i 照樣是變數
+    (_M, r"$= \left[\begin{matrix}10 & 40\\7 & 28\end{matrix}\right]$"),
+    (r"\left[ \begin{matrix} 2 \\ 1 \end{matrix} \right] \cdot \left[ \begin{matrix} 4 \\ 2 \end{matrix} \right]",
+     "$= 10$"),                                                   # 向量內積
+    (r"[\begin{matrix}2 \\ 1 \end{matrix}].[\begin{matrix}4 \\ 2 \end{matrix}]", "$= 10$"),  # · 被認成句點
+    (r"\begin{bmatrix}1\\0\\0\end{bmatrix}\times\begin{bmatrix}0\\1\\0\end{bmatrix}",
+     r"$= \left[\begin{matrix}0\\0\\1\end{matrix}\right]$"),       # 外積
+    (r"\begin{bmatrix}1&2\\3&4\end{bmatrix}^{-1}=",
+     r"$\left[\begin{matrix}-2 & 1\\\frac{3}{2} & - \frac{1}{2}\end{matrix}\right]$"),
+    (r"\begin{vmatrix}1&2\\3&4\end{vmatrix}", "$= -2$"),
+    (r"\left|\begin{array}{cc}a&b\\c&d\end{array}\right|", "$= a d - b c$"),
+    (r"\det\begin{pmatrix}1&2\\3&4\end{pmatrix}", "$= -2$"),
+    (r"\begin{bmatrix}1&2\\3&4\end{bmatrix}^{T}\begin{bmatrix}1\\1\end{bmatrix}",
+     r"$= \left[\begin{matrix}4\\6\end{matrix}\right]$"),
+    (r"2\begin{bmatrix}1&2\\3&4\end{bmatrix}-\begin{bmatrix}1&0\\0&1\end{bmatrix}",
+     r"$= \left[\begin{matrix}1 & 4\\6 & 7\end{matrix}\right]$"),
+])
+def test_compute_complex_and_matrices(tex, paste):
+    r = hw_compute.compute(tex)
+    assert r["ok"], r
+    assert r["paste"] == paste
+
+
+def test_matrix_product_keeps_order():
+    a, b = r"\begin{bmatrix}0&1\\1&0\end{bmatrix}", r"\begin{bmatrix}1&2\\3&4\end{bmatrix}"
+    assert hw_compute.compute(a + b)["paste"] == r"$= \left[\begin{matrix}3 & 4\\1 & 2\end{matrix}\right]$"
+    assert hw_compute.compute(b + a)["paste"] == r"$= \left[\begin{matrix}2 & 1\\4 & 3\end{matrix}\right]$"
+    both = hw_compute.compute(a + r"\left(" + b + "+" + a + r"\right)")
+    assert both["paste"] == r"$= \left[\begin{matrix}4 & 4\\1 & 3\end{matrix}\right]$"
+
+
+def test_matrix_errors_are_readable():
+    col = r"\begin{bmatrix}2\\1\end{bmatrix}"
+    assert "內積" in hw_compute.compute(col + col)["error"]
+    assert "行列式是 0" in hw_compute.compute(r"\begin{bmatrix}1&2\\2&4\end{bmatrix}^{-1}")["error"]
+    assert "相加" in hw_compute.compute(col + "+1")["error"]
+    assert "不一樣" in hw_compute.compute(r"\begin{bmatrix}1&2\\3\end{bmatrix}")["error"]
+
+
+def test_quantified_i_is_a_variable():
+    from notex.mathx import logic
+
+    assert logic.evaluate(r"\forall i\in\mathbb{Z}, i^{2}\geq 0")["paste"] == "T"
+    assert hw_compute._imaginary_i[0]  # 判斷完要恢復
+
+
 def test_compute_errors_are_readable():
     assert not hw_compute.compute("3x+")["ok"]
     assert "沒寫完" in hw_compute.compute("5\\times")["error"]

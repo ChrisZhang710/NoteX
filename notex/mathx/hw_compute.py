@@ -10,7 +10,13 @@
 - mode = "truth"：判斷命題真假，回傳 T／F（見 logic.py）；沒被量詞綁住的變數當作任意實數。
   auto 遇到 ∀ ∃ ∈ ∧ ∨ ¬ ⇒ ⇔，或不含變數的等式、不等式，也會走這條。
 
-已知限制：SymPy 的 parse_latex 不認識矩陣；dx 前面要有乘號以外的東西時偶爾解析錯，請在確認小窗裡改。
+矩陣：SymPy 的 parse_latex 不認識矩陣，所以矩陣另外處理（_matrix_compute）：每個矩陣先算出來，
+外面的運算（相乘、加減、純量倍、^{T}、^{-1}、\\det、|A|、向量的 \\cdot 內積與 \\times 外積）自己解析，
+才能保住相乘的先後順序（parse_latex 會把相乘的順序重排）。
+
+i 當作虛數單位（e^{i\\pi}+1 = 0）；被量詞綁住的 i（\\forall i\\in\\mathbb{Z}）例外，見 logic.evaluate。
+
+已知限制：dx 前面要有乘號以外的東西時偶爾解析錯，請在確認小窗裡改。
 """
 
 from __future__ import annotations
@@ -22,10 +28,22 @@ MARKER = "\x00NOTEX_HW\x00"
 _PREFERRED = "xyztsuvwabcnkmpqr"  # 解方程時，未知數優先順序（x 先）
 
 
+def _spaced(*names: str) -> str:
+    return "|".join(r"\s*".join(n) for n in names)
+
+
+# 辨識結果有時把函數名寫成一個個字母（l i m_{x\to 0}、s i n x），沒有反斜線就會被當成變數相乘
+_FUNC_RE = re.compile(r"(?<![\\a-zA-Z])(" + _spaced("sinh", "cosh", "tanh", "sin", "cos", "tan", "cot", "sec", "csc",
+                                                     "log", "ln") + r")(?![a-zA-Z])\s*")
+_LIM_RE = re.compile(r"(?<![\\a-zA-Z])" + _spaced("lim") + r"(?=\s*_)")
+
+
 def normalize(tex: str) -> str:
     """把辨識結果整理成 parse_latex 讀得懂的樣子。"""
     s = tex.strip().strip("$").strip()
     s = re.sub(r"\\operatorname\*?\{([a-zA-Z ]+)\}", lambda m: "\\" + m.group(1).replace(" ", "") + " ", s)
+    s = _FUNC_RE.sub(lambda m: "\\" + re.sub(r"\s+", "", m.group(1)) + " ", s)
+    s = _LIM_RE.sub(r"\\lim", s)
     s = re.sub(r"\\(begin|end)\{(cases|aligned|align\*?|array|gathered)\}(\{[a-z]*\})?", "", s)
     s = re.sub(r"\\mathrm\{([a-zA-Z ]*)\}", lambda m: m.group(1).replace(" ", ""), s)
     s = re.sub(r"\\[,!;:]|~|\\quad|\\qquad", " ", s)
@@ -36,12 +54,17 @@ def normalize(tex: str) -> str:
     return s
 
 
+_imaginary_i = [True]  # logic.evaluate 遇到被量詞綁住的 i 時暫時關掉
+
+
 def _parse(tex: str):
     import sympy as sp
     from sympy.parsing.latex import parse_latex
 
     expr = parse_latex(tex)
     consts = {sp.Symbol("e"): sp.E, sp.Symbol("pi"): sp.pi}  # 手寫的 e 幾乎都是自然常數；\pi 有時被解析成符號
+    if _imaginary_i[0]:
+        consts[sp.Symbol("i")] = sp.I  # 沒被 \sum 之類綁住的 i 當虛數單位
     hit = {k: v for k, v in consts.items() if k in expr.free_symbols}
     return expr.subs(hit) if hit else expr
 
@@ -100,7 +123,10 @@ def compute(tex: str, mode: str = "auto") -> dict:
 
     from . import logic
 
-    src = normalize(logic.from_unicode(tex))
+    raw = logic.from_unicode(tex).strip().strip("$").strip()
+    if _MATRIX_RE.search(raw):
+        return _matrix_compute(raw)
+    src = normalize(raw)
     if not src:
         return {"ok": False, "error": "沒有內容"}
     if re.search(r"[+\-*/^_]$|\\(times|cdot|div)$", src.rstrip("=")):
@@ -222,3 +248,269 @@ def parse_output(outputs: list[dict]) -> dict | None:
                 return {"ok": False, "error": "已中斷"}
             return {"ok": False, "error": f"{o.get('ename')}: {o.get('evalue')}"}
     return None
+
+
+# ── 矩陣 ──────────────────────────────────────────────────────────────
+
+_ENV = r"\\begin\{(?P<env>[bpvBV]?matrix|array)\}(?:\{[^{}]*\})?(?P<body>.*?)\\end\{(?P=env)\}"
+_MATRIX_RE = re.compile(r"\\begin\{(?:[bpvBV]?matrix)\}|\\left\s*[\[(|]\s*\\begin\{array\}|\[\s*\\begin\{array\}")
+# 外面包著括號的 matrix／array（手寫的 [ ] 常被認成 [\begin{matrix}…\end{matrix}]）：左右括號都有才一起吃掉
+_WRAPPED = re.compile(r"(?P<l>\\left\s*[\[(|]|[\[(|])\s*" + _ENV + r"\s*(?P<r>\\right\s*[\])|]|[\])|])", re.S)
+_BARE = re.compile(_ENV, re.S)
+
+
+class MatrixError(ValueError):
+    pass
+
+
+def _shape(m) -> str:
+    return f"{m.rows}×{m.cols}"
+
+
+def _is_matrix(v) -> bool:
+    import sympy as sp
+
+    return isinstance(v, sp.MatrixBase)
+
+
+def _cells(body: str):
+    import sympy as sp
+
+    body = body.replace("\\hline", "")
+    rows = [r for r in re.split(r"\\\\", body) if r.strip()]
+    grid = [[c for c in row.split("&")] for row in rows]
+    if not grid:
+        raise MatrixError("矩陣是空的")
+    width = max(len(r) for r in grid)
+    if any(len(r) != width for r in grid):
+        raise MatrixError("矩陣每一列的個數不一樣")
+    out = []
+    for row in grid:
+        vals = []
+        for c in row:
+            c = normalize(c)
+            if not c:
+                raise MatrixError("矩陣裡有空格沒填")
+            vals.append(_parse(c))
+        out.append(vals)
+    return sp.Matrix(out)
+
+
+def _det(m):
+    if not _is_matrix(m):
+        raise MatrixError("\\det 後面要接矩陣")
+    if m.rows != m.cols:
+        raise MatrixError(f"{_shape(m)} 不是方陣，沒有行列式")
+    return m.det()
+
+
+def _extract(raw: str):
+    """把每個矩陣換成 @0@、@1@…，回傳（換好的字串, 每個矩陣的值）。| | 或 vmatrix 直接算成行列式。"""
+    table: list = []
+
+    def put(m, det: bool) -> str:
+        table.append(_det(m) if det else m)
+        return f"@{len(table) - 1}@"
+
+    def wrapped(m):
+        det = m.group("env") == "vmatrix" or m.group("l")[-1] == "|"
+        return put(_cells(m.group("body")), det)
+
+    def bare(m):
+        return put(_cells(m.group("body")), m.group("env") == "vmatrix")
+
+    s = _WRAPPED.sub(lambda m: wrapped(m) if m.group("env") in ("matrix", "array")
+                     or m.group("l")[-1] == "|" else m.group(0), raw)
+    s = _BARE.sub(bare, s)
+    return s, table
+
+
+class _Reader:
+    """矩陣外面那層運算的小剖析器。純量的部分（2、\\frac{1}{2}、x）交給 _parse。"""
+
+    _STOP = ("+", "-", "(", ")", "@", "^", "*")
+
+    def __init__(self, s: str, table: list):
+        self.s, self.i, self.table = s, 0, table
+
+    def peek(self, word: str) -> bool:
+        return self.s.startswith(word, self.i)
+
+    def take(self, word: str) -> bool:
+        if self.peek(word):
+            self.i += len(word)
+            return True
+        return False
+
+    def done(self) -> bool:
+        return self.i >= len(self.s)
+
+    def expr(self):
+        negative = self.take("-")
+        if not negative:
+            self.take("+")
+        value = self.term()
+        value = -value if negative else value
+        while not self.done():
+            if self.take("+"):
+                value = _add(value, self.term())
+            elif self.take("-"):
+                value = _add(value, -self.term())
+            else:
+                break
+        return value
+
+    def term(self):
+        value = self.factor()
+        while not self.done() and not self.peek(")") and not self.peek("\\right") \
+                and not self.peek("+") and not self.peek("-"):
+            if self.take("\\cdot") or self.take("*"):
+                value = _dot(value, self.factor())
+            elif self.take("\\times"):
+                value = _cross(value, self.factor())
+            else:
+                value = _mul(value, self.factor())
+        return value
+
+    def factor(self):
+        if self.take("-"):
+            return -self.factor()
+        value = self.atom()
+        while self.take("^"):
+            value = _power(value, self.group())
+        return value
+
+    def group(self) -> str:
+        """^ 後面的東西：{…} 或一個字元（或一個指令）。"""
+        if self.take("{"):
+            depth, start = 1, self.i
+            while not self.done() and depth:
+                depth += {"{": 1, "}": -1}.get(self.s[self.i], 0)
+                self.i += 1
+            if depth:
+                raise MatrixError("大括號沒有配對")
+            return self.s[start:self.i - 1]
+        m = re.match(r"\\[a-zA-Z]+|.", self.s[self.i:])
+        if not m:
+            raise MatrixError("^ 後面是空的")
+        self.i += len(m.group(0))
+        return m.group(0)
+
+    def atom(self):
+        if self.done():
+            raise MatrixError("式子好像沒寫完")
+        m = re.match(r"@(\d+)@", self.s[self.i:])
+        if m:
+            self.i += len(m.group(0))
+            return self.table[int(m.group(1))]
+        if self.take("\\det"):
+            return _det(self.atom())
+        if self.take("\\left(") or self.take("("):
+            value = self.expr()
+            if not (self.take("\\right)") or self.take(")")):
+                raise MatrixError("括號沒有配對")
+            return value
+        return self.scalar()
+
+    def scalar(self):
+        """一段純量：讀到最外層的 + - ( ) @ ^ \\cdot \\times 為止。"""
+        start, depth = self.i, 0
+        while not self.done():
+            ch = self.s[self.i]
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            elif depth == 0 and (ch in self._STOP or self.peek("\\cdot") or self.peek("\\times")
+                                 or self.peek("\\left") or self.peek("\\right") or self.peek("\\det")):
+                break
+            self.i += 1
+        text = self.s[start:self.i]
+        if not text.strip():
+            raise MatrixError(f"看不懂「{self.s[start:start + 8]}」")
+        return _parse(text)
+
+
+def _add(a, b):
+    if _is_matrix(a) != _is_matrix(b):
+        raise MatrixError("矩陣不能和數字直接相加")
+    if _is_matrix(a) and a.shape != b.shape:
+        raise MatrixError(f"大小不同的矩陣不能相加（{_shape(a)} 和 {_shape(b)}）")
+    return a + b
+
+
+def _mul(a, b):
+    if _is_matrix(a) and _is_matrix(b) and a.cols != b.rows:
+        hint = "；要內積請在中間寫「·」" if 1 in a.shape and a.shape == b.shape else ""
+        raise MatrixError(f"矩陣大小對不上，不能相乘（{_shape(a)} 乘 {_shape(b)}）{hint}")
+    return a * b
+
+
+def _vector(m) -> bool:
+    return _is_matrix(m) and 1 in m.shape
+
+
+def _dot(a, b):
+    """「·」：兩個一樣長的向量 → 內積；其他照一般相乘。"""
+    if _vector(a) and _vector(b) and len(a) == len(b):
+        return sum(x * y for x, y in zip(a, b, strict=True))
+    return _mul(a, b)
+
+
+def _cross(a, b):
+    """「×」：兩個三維向量 → 外積（形狀跟著第一個）；其他照一般相乘。"""
+    if _vector(a) and _vector(b) and len(a) == len(b):
+        if len(a) != 3:
+            raise MatrixError("外積只有三維向量才有")
+        return a.cross(b)
+    return _mul(a, b)
+
+
+def _power(base, exp_tex: str):
+    import sympy as sp
+
+    exp_tex = exp_tex.strip()
+    if _is_matrix(base):
+        if exp_tex in ("T", "\\top", "\\intercal", "t", "\\mathsf{T}", "\\mathrm{T}"):
+            return base.T
+        n = _parse(normalize(exp_tex))
+        if not n.is_integer:
+            raise MatrixError("矩陣的次方要是整數（或 T 表示轉置）")
+        if base.rows != base.cols:
+            raise MatrixError(f"{_shape(base)} 不是方陣，不能算次方")
+        if n < 0 and base.det() == 0:
+            raise MatrixError("這個矩陣的行列式是 0，沒有反矩陣")
+        return base ** int(n)
+    return sp.Pow(base, _parse(normalize(exp_tex)))
+
+
+def _matrix_compute(raw: str) -> dict:
+    """有矩陣的式子：只會「求值」。"""
+    import sympy as sp
+
+    body = raw.rstrip().rstrip("=").rstrip()
+    trailing_eq = raw.rstrip().endswith("=")
+    try:
+        s, table = _extract(body)
+        s = re.sub(r"(@\d+@)\s*\.\s*(?=@)", r"\1\\cdot", normalize(s))  # 手寫的「·」常被認成句點
+        if _top_level_eq(s):
+            raise MatrixError("有矩陣的方程式還不會解：請只寫要算的那一邊，或按「改」")
+        reader = _Reader(s, table)
+        value = reader.expr()
+        if not reader.done():
+            raise MatrixError(f"看不懂「{reader.s[reader.i:reader.i + 12]}」")
+        if _is_matrix(value):
+            value = value.applyfunc(sp.simplify)
+            if value.shape == (1, 1):
+                value = value[0, 0]
+        else:
+            value = sp.simplify(value)
+        out = sp.latex(value)
+    except MatrixError as exc:
+        return {"ok": False, "error": str(exc), "normalized": body}
+    except Exception as exc:
+        msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+        return {"ok": False, "error": f"看不懂這個式子（{msg[:160]}）", "normalized": body}
+    paste = f"${out}$" if trailing_eq else f"$= {out}$"
+    return {"ok": True, "kind": "value", "display": f"${body} = {out}$", "paste": paste,
+            "full": f"${body} = {out}$"}
