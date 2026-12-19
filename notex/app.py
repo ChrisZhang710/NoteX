@@ -12,7 +12,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRect, Qt
+from PySide6.QtCore import QEasingCurve, QProcess, QPropertyAnimation, QRect, Qt
 from PySide6.QtGui import QIcon, QPixmap, QSurfaceFormat
 from PySide6.QtWidgets import QApplication, QGraphicsOpacityEffect, QLabel, QMainWindow, QStackedWidget, QWidget
 
@@ -24,6 +24,8 @@ from .render.client import RenderClient
 from .ui.page_curl import default_surface_format
 from .ui.reader import ReaderWindow
 from .ui.shelf import ShelfWindow
+from .paths import self_command
+from .ui.settings import load_fonts
 from .ui.theme import apply_theme
 
 OPEN_ANIM_MS = 420
@@ -119,6 +121,13 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(self.shelf)
         self.setWindowTitle(APP_NAME)
 
+    def restart(self) -> None:
+        """設定視窗的「立即重新啟動」（換語言）：照常關閉（存檔、結束子行程），再開一個新的 NoteX。"""
+        if self.close():
+            cmd = self_command()
+            QProcess.startDetached(cmd[0], cmd[1:])
+            QApplication.quit()
+
     def closeEvent(self, ev) -> None:
         self.reader.shutdown()  # 存檔、結束計算核心；要在關書庫之前
         self.shelf.exporter.shutdown()
@@ -150,6 +159,7 @@ def run(argv: list[str]) -> int:
     if icon.exists():
         app.setWindowIcon(QIcon(str(icon)))
     apply_theme(app)
+    load_fonts()  # 設定視窗匯入的字型
     win = MainWindow()
     win.show()
     files = [a for a in argv[1:] if Path(a).suffix.lower() in (".pdf", ".epub") and Path(a).is_file()]

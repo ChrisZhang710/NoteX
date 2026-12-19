@@ -24,6 +24,7 @@ from multiprocessing import shared_memory
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QImage
 
+from ..i18n import tr
 from .worker import worker_main
 
 
@@ -87,6 +88,10 @@ class RenderClient(QObject):
         """一頁上的連結：[{"rect", "page"（書內目標頁序，外部連結為 None）, "y", "uri"}]。"""
         return self._send({"op": "links", "doc": doc_id, "page": page})
 
+    def words(self, doc_id: int, page: int) -> Future:
+        """一頁上的字（選取文字、翻譯用）：[[x0,y0,x1,y1, 字, block, line, word], …]，閱讀順序。"""
+        return self._send({"op": "words", "doc": doc_id, "page": page})
+
     def cancel(self, req_ids) -> None:
         ids = list(req_ids)
         self._req_q.put({"op": "cancel", "ids": ids})
@@ -125,7 +130,7 @@ class RenderClient(QObject):
         with self._lock:
             fut = self._futures.pop(req_id, None)
         if not msg.get("ok"):
-            err = msg.get("error", "渲染失敗")
+            err = msg.get("error") or tr("渲染失敗")
             if fut is not None and not fut.cancelled():
                 fut.set_exception(RuntimeError(err))
             self.failed.emit(req_id or 0, err)

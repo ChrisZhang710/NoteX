@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from ..core.cells import Cell, result_latex
+from ..i18n import tr
 from ..mathx.latex import LatexError, latex_to_svg, render_latex
 from . import ink, style
 from .code_edit import CodeEdit, code_font
@@ -22,10 +23,10 @@ MAX_OUTPUT_CHARS = 12_000    # 顯示時的上限（例如不小心印出一百�
 MAX_OUTPUT_LINES = 300
 
 _ERROR_TEXT = {
-    "KeyboardInterrupt": "已中斷（變數都還在）",
-    "KernelRestarted": "核心已重新啟動，這格沒有算完",
-    "KernelDied": "計算核心意外結束（可能是記憶體不足），再執行一次會自動重開",
-    "StdinNotImplementedError": "計算紙不支援 input()，請直接把數值寫進程式裡",
+    "KeyboardInterrupt": tr("已中斷（變數都還在）"),
+    "KernelRestarted": tr("核心已重新啟動，這格沒有算完"),
+    "KernelDied": tr("計算核心意外結束（可能是記憶體不足），再執行一次會自動重開"),
+    "StdinNotImplementedError": tr("計算紙不支援 input()，請直接把數值寫進程式裡"),
 }
 
 _CELL_STYLE = """
@@ -51,7 +52,7 @@ def clip_text(text: str) -> str:
     lines = text.splitlines()
     cut = "\n".join(lines[:MAX_OUTPUT_LINES])[:MAX_OUTPUT_CHARS]
     if len(lines) > MAX_OUTPUT_LINES or len(text) > MAX_OUTPUT_CHARS:
-        cut += f"\n…（太長，只顯示前面一部分；共 {len(lines)} 行）"
+        cut += tr("\n…（太長，只顯示前面一部分；共 {n} 行）", n=len(lines))
     return cut
 
 
@@ -90,7 +91,7 @@ class OutputView(QWidget):
                 ename, evalue = o.get("ename", ""), o.get("evalue", "")
                 blocks.append(_Block("error", _ERROR_TEXT.get(ename) or clip_text(f"{ename}: {evalue}".strip(": "))))
         if status == "timeout":
-            blocks.append(_Block("error", "逾時"))
+            blocks.append(_Block("error", tr("逾時")))
         self._rich_body = None
         self.blocks = blocks
         self._relayout()
@@ -184,16 +185,16 @@ class CellWidget(QFrame):
         self.state_ = ""  # "" / queued / running
         python = cell.kind == "python"
         style.sheet(self, _CELL_STYLE)   # 欄位底色跟著紙（深色模式是米黃紙）
-        self.tag = self._button(page_label, "在這一頁算的；點一下跳回那頁", "tag")
+        self.tag = self._button(page_label, tr("在這一頁算的；點一下跳回那頁"), "tag")
         self.tag.clicked.connect(lambda: self.pageRequested.emit(self.cell.page_key))
         self.state = QLabel("")
-        self.btn_run = self._button("▶ 執行", "執行（Ctrl+Enter；Shift+Enter 執行並到下一格）", "run")
+        self.btn_run = self._button(tr("▶ 執行"), tr("執行（Ctrl+Enter；Shift+Enter 執行並到下一格）"), "run")
         self.btn_run.clicked.connect(lambda: self.runRequested.emit(self, False))
         if not python:
             self.btn_run.hide()  # 不能寫 setVisible(True)：還沒有父元件時會變成獨立視窗閃一下並搶走焦點
-        self.btn_paste = self._button("貼到書頁", "把結果（算式、文字、圖表）貼到目前頁")
+        self.btn_paste = self._button(tr("貼到書頁"), tr("把結果（算式、文字、圖表）貼到目前頁"))
         self.btn_paste.clicked.connect(lambda: self.pasteRequested.emit(self))
-        self.btn_del = self._button("✕", "刪除這格（可以馬上復原）")
+        self.btn_del = self._button("✕", tr("刪除這格（可以馬上復原）"))
         self.btn_del.clicked.connect(lambda: self.deleteRequested.emit(self))
         top = QHBoxLayout()
         top.setSpacing(6)
@@ -202,8 +203,8 @@ class CellWidget(QFrame):
         for b in (self.btn_paste, self.btn_del, self.btn_run):
             top.addWidget(b)
         self.editor = CodeEdit(cell.source, python)
-        self.editor.setPlaceholderText("例如：laplace_transform(t*exp(-2*t), t, s)" if python
-                                       else "筆記：可用 $…$ 與 $$…$$ 寫公式，下面會即時排版")
+        self.editor.setPlaceholderText(tr("例如：laplace_transform(t*exp(-2*t), t, s)") if python
+                                       else tr("筆記：可用 $…$ 與 $$…$$ 寫公式，下面會即時排版"))
         self.editor.runRequested.connect(lambda nxt: self.runRequested.emit(self, nxt))
         self.output = OutputView()
         self._preview = QTimer(self, singleShot=True, interval=200)
@@ -242,9 +243,9 @@ class CellWidget(QFrame):
 
     def _state_text(self) -> str:
         if self.state_:
-            return {"queued": "排隊中…", "running": "執行中…"}[self.state_]
+            return {"queued": tr("排隊中…"), "running": tr("執行中…")}[self.state_]
         if self.cell.kind == "latex":
-            return "筆記"
+            return tr("筆記")
         n = next((o.get("count") for o in self.cell.outputs if o.get("type") == "count"), None)
         return f"[{n}]" if n else ""
 

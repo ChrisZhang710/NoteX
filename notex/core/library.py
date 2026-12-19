@@ -27,11 +27,18 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..i18n import tr
 from ..paths import default_library_dir
 
 SCHEMA_VERSION = 9
 SUPPORTED_SUFFIXES = (".pdf", ".epub")
-DEFAULT_SHELF = "我的書櫃"
+DEFAULT_SHELF = "我的書櫃"   # 存在資料庫裡的名稱，永遠是中文；顯示時用 display_shelf()
+
+
+def display_shelf(name: str) -> str:
+    """書架名稱的顯示文字：預設書架跟著介面語言，使用者自己取的名字照原樣。"""
+    return tr("我的書櫃") if name == DEFAULT_SHELF else name
+
 
 _SCHEMA_V1 = """
 CREATE TABLE books(
@@ -181,7 +188,7 @@ class DuplicateBookError(LibraryError):
     """同一個檔案（內容相同）已經在書庫裡。book 是已存在的那本。"""
 
     def __init__(self, book: "Book"):
-        super().__init__(f"「{book.title}」已經在書櫃裡")
+        super().__init__(tr("「{title}」已經在書櫃裡", title=book.title))
         self.book = book
 
 
@@ -259,7 +266,7 @@ class Library:
         with self._lock:
             version = self._db.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
-                raise LibraryError(f"書庫是較新版本的 NoteX 建立的（版本 {version}），請更新程式")
+                raise LibraryError(tr("書庫是較新版本的 NoteX 建立的（版本 {version}），請更新程式", version=version))
             if version < 1:
                 self._db.executescript("BEGIN;" + _SCHEMA_V1 + "PRAGMA user_version=1; COMMIT;")
             if version < 2:
@@ -363,7 +370,7 @@ class Library:
             row = self._db.execute("SELECT ord FROM pages WHERE book_id=? AND page_key=?",
                                    (book_id, after_key)).fetchone()
             if row is None:
-                raise LibraryError(f"找不到頁面 {after_key}")
+                raise LibraryError(tr("找不到頁面 {key}", key=after_key))
             nxt = self._db.execute("SELECT MIN(ord) FROM pages WHERE book_id=? AND ord>?",
                                    (book_id, row[0])).fetchone()[0]
             ord_ = (row[0] + nxt) / 2 if nxt is not None else row[0] + 1
@@ -380,7 +387,7 @@ class Library:
             if row is None:
                 return
             if row[0] == "pdf":
-                raise LibraryError("原書的頁面不能刪除")
+                raise LibraryError(tr("原書的頁面不能刪除"))
             for table in ("pages", "strokes", "notes", "bookmarks"):
                 self._db.execute(f"DELETE FROM {table} WHERE book_id=? AND page_key=?", (book_id, page_key))
 
@@ -393,9 +400,9 @@ class Library:
         src = Path(src)
         suffix = src.suffix.lower()
         if suffix not in SUPPORTED_SUFFIXES:
-            raise LibraryError(f"不支援的檔案類型：{src.suffix}（目前支援 PDF、EPUB）")
+            raise LibraryError(tr("不支援的檔案類型：{suffix}（目前支援 PDF、EPUB）", suffix=src.suffix))
         if not src.is_file():
-            raise LibraryError(f"找不到檔案：{src}")
+            raise LibraryError(tr("找不到檔案：{path}", path=src))
         book_id = uuid.uuid4().hex
         folder = self.root / "books" / book_id
         folder.mkdir(parents=True)
@@ -462,7 +469,7 @@ class Library:
     def rename(self, book_id: str, title: str) -> None:
         title = title.strip()
         if not title:
-            raise LibraryError("書名不能是空的")
+            raise LibraryError(tr("書名不能是空的"))
         self._update(book_id, title=title)
 
     def set_author(self, book_id: str, author: str) -> None:
@@ -477,7 +484,7 @@ class Library:
     def cover_changed(self, book_id: str, kind: str, meta: dict | None = None) -> None:
         """封面圖（cover.png）已經寫好之後呼叫：記錄封面種類並讓介面快取失效。"""
         if kind not in ("auto", "page", "image", "cloth"):
-            raise LibraryError(f"未知的封面種類 {kind}")
+            raise LibraryError(tr("未知的封面種類 {kind}", kind=kind))
         with self._lock:
             self._db.execute(
                 "UPDATE books SET cover_kind=?, cover_meta=?, cover_rev=cover_rev+1 WHERE id=?",
@@ -565,13 +572,13 @@ class Library:
         if not all(re.fullmatch(r"[0-9a-f]{32}", str(i)) for i in ids) \
                 or book["file_name"] not in {f"original{s}" for s in SUPPORTED_SUFFIXES} \
                 or (sha1 is not None and sha1 != book["sha1"]):
-            raise LibraryError("書本資料不正確，無法還原")
+            raise LibraryError(tr("書本資料不正確，無法還原"))
         existing = self.find_by_sha1(book["sha1"])
         if existing is not None:
             raise DuplicateBookError(existing)
         home = self.root / "books" / book["id"]
         if home.exists():
-            raise LibraryError("書庫裡已經有同一個編號的書")
+            raise LibraryError(tr("書庫裡已經有同一個編號的書"))
         shutil.move(str(folder), home)
         with self._lock:
             self._db.execute("BEGIN")

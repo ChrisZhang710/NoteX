@@ -30,10 +30,12 @@ from PySide6.QtWidgets import (QFileDialog, QFrame, QInputDialog, QLineEdit, QMe
 
 from ..core import bundle
 from ..core.importer import BookImporter
-from ..core.library import DEFAULT_SHELF, Book, DuplicateBookError, Library, LibraryError
+from ..core.library import DEFAULT_SHELF, Book, DuplicateBookError, Library, LibraryError, display_shelf
+from ..i18n import tr
 from . import style
 from .chrome import MetalBar, MetalButton, show_toast
 from .export import PdfExporter, build_job
+from .settings import open_settings
 from .shelf_list import ShelfList
 
 # 版面（邏輯像素）
@@ -46,8 +48,11 @@ ROW_H = ROW_TOP_GAP + BOOK_H + CAPTION_H
 TOP_PAD = 8
 COVER_RADIUS = 6
 BADGE_R = 13          # 編輯模式刪除徽章半徑
-EMPTY_HINT = "把 PDF 或 EPUB 拖到這裡，或按右上角「＋ 匯入」"
-SORT_LABELS = {"recent": "最近閱讀", "title": "書名", "added": "加入時間"}
+SORT_LABELS = {"recent": tr("最近閱讀"), "title": tr("書名"), "added": tr("加入時間")}  # 鍵存在書庫設定裡，不翻
+
+
+def empty_hint() -> str:
+    return tr("把 PDF 或 EPUB 拖到這裡，或按右上角「＋ 匯入」")
 
 
 @dataclass
@@ -68,7 +73,7 @@ class ShelfView(QWidget):
         self.books: list[Book] = []
         self.slots: list[_Slot] = []
         self.editing = False
-        self.empty_hint = EMPTY_HINT
+        self.empty_hint = empty_hint()
         self._hover: str | None = None
         self._flash: dict[str, float] = {}       # book_id → 開始閃爍的時間（重複匯入時提示是哪本）
         self._covers: dict[tuple, QPixmap] = {}  # (id, rev, w, h, dpr) → 縮好的封面
@@ -281,9 +286,9 @@ class ShelfView(QWidget):
                    book.title)
         if book.status == "importing":
             dots = "." * (1 + int(time.monotonic() * 3) % 3)
-            text, color = f"匯入中{dots}", style.c("text2")
+            text, color = tr("匯入中") + dots, style.c("text2")
         else:
-            text, color = "無法開啟", style.c("danger")
+            text, color = tr("無法開啟"), style.c("danger")
         p.setPen(color)
         p.setFont(style.font(9, "medium"))
         p.drawText(r.adjusted(6, 0, -6, -18), int(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom),
@@ -297,7 +302,7 @@ class ShelfView(QWidget):
         p.drawRoundedRect(pill, 9, 9)
         p.setPen(style.c("on_accent"))
         p.setFont(style.font(8, "bold"))
-        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, "新")
+        p.drawText(pill, Qt.AlignmentFlag.AlignCenter, tr("新"))
 
     def _badge_center(self, r: QRectF) -> QPointF:
         return QPointF(r.left() + 3, r.top() + 3)
@@ -402,12 +407,12 @@ def _tooltip(book: Book) -> str:
     if book.author:
         lines.append(html.escape(book.author))
     if book.status == "ready":
-        extra = f"{book.page_count} 頁"
+        extra = tr("{n} 頁", n=book.page_count)
         if book.progress > 0:
-            extra += f"・讀到 {round(book.progress * 100)}%"
+            extra += tr("・讀到 {pct}%", pct=round(book.progress * 100))
         lines.append(extra)
     elif book.status == "error":
-        lines.append(f"<span style='color:#b33'>無法開啟：{html.escape(book.error)}</span>")
+        lines.append("<span style='color:#b33'>" + tr("無法開啟：{error}", error=html.escape(book.error)) + "</span>")
     return "<br>".join(lines)
 
 
@@ -426,14 +431,14 @@ class ShelfWindow(QWidget):
         self.order = "recent"
         self.setAcceptDrops(True)
 
-        self.bar = MetalBar(self.shelf, self)
-        self.btn_edit = MetalButton("編輯")
+        self.bar = MetalBar(display_shelf(self.shelf), self)
+        self.btn_edit = MetalButton(tr("編輯"))
         self.btn_edit.clicked.connect(lambda: self.set_editing(not self.view.editing))
         self.bar.add_left(self.btn_edit)
-        self.btn_shelf = MetalButton("書架 ▾")
+        self.btn_shelf = MetalButton(tr("書架") + " ▾")
         self.btn_shelf.clicked.connect(self._shelf_menu)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("搜尋書名或作者")
+        self.search.setPlaceholderText(tr("搜尋書名或作者"))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(180)
         style.sheet(self.search, "QLineEdit { background: @hover; color: @text; border-radius: 9px;"
@@ -442,9 +447,13 @@ class ShelfWindow(QWidget):
         self.search.textChanged.connect(lambda _t: self.reload())
         self.bar.add_right(self.search)
         self.bar.add_right(self.btn_shelf)
-        self.btn_import = MetalButton("＋ 匯入", kind="primary")
+        self.btn_import = MetalButton(tr("＋ 匯入"), kind="primary")
         self.btn_import.clicked.connect(self.choose_files)
         self.bar.add_right(self.btn_import)
+        self.btn_settings = MetalButton("⚙ " + tr("設定"))
+        self.btn_settings.setToolTip(tr("外觀、語言、字型、Python 套件"))
+        self.btn_settings.clicked.connect(lambda: open_settings(self))
+        self.bar.add_right(self.btn_settings)
 
         self.view = ShelfView()
         self.scroll = QScrollArea(self)
@@ -475,8 +484,8 @@ class ShelfWindow(QWidget):
         importer.failed.connect(lambda _p, msg: show_toast(self, msg, 4000))
         importer.duplicate.connect(self._duplicate)
         self.exporter = PdfExporter(self)
-        self.exporter.finished.connect(lambda dest: show_toast(self.window(), f"已匯出到 {dest}", 5000))
-        self.exporter.failed.connect(lambda msg: show_toast(self.window(), f"匯出失敗：{msg}", 5000))
+        self.exporter.finished.connect(lambda dest: show_toast(self.window(), tr("已匯出到 {dest}", dest=dest), 5000))
+        self.exporter.failed.connect(lambda msg: show_toast(self.window(), tr("匯出失敗：{msg}", msg=msg), 5000))
         self.reload()
 
     def set_list_view(self, on: bool) -> None:
@@ -497,11 +506,11 @@ class ShelfWindow(QWidget):
         books = self.library.books(shelf=None if query else self.shelf, order=self.order)
         if query:
             books = [b for b in books if query in b.title.lower() or query in b.author.lower()]
-        self.view.empty_hint = f"找不到「{self.search.text().strip()}」" if query else EMPTY_HINT
+        self.view.empty_hint = tr("找不到「{query}」", query=self.search.text().strip()) if query else empty_hint()
         self.view.set_books(books)
         self.list.empty_hint = self.view.empty_hint
         self.list.set_books(books)
-        self.bar.set_title("搜尋全部書架" if query else self.shelf)
+        self.bar.set_title(tr("搜尋全部書架") if query else display_shelf(self.shelf))
 
     def _duplicate(self, _path: str, book_id: str) -> None:
         """重複匯入：切到那本書所在的書架再閃，不然看不到是哪一本。"""
@@ -512,7 +521,7 @@ class ShelfWindow(QWidget):
     def _import_finished(self, book_id: str) -> None:
         self.reload()
         book = self.library.get(book_id)
-        show_toast(self, f"已加入「{book.title}」（{book.page_count} 頁）")
+        show_toast(self, tr("已加入「{title}」（{n} 頁）", title=book.title, n=book.page_count))
 
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
@@ -520,8 +529,8 @@ class ShelfWindow(QWidget):
 
     # ---- 匯入 -----------------------------------------------------------
     def choose_files(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(self, "匯入電子書", str(Path.home() / "Downloads"),
-                                                "電子書 (*.pdf *.epub *.notex);;PDF (*.pdf);;EPUB (*.epub);;NoteX 打包檔 (*.notex)")
+        paths, _ = QFileDialog.getOpenFileNames(self, tr("匯入電子書"), str(Path.home() / "Downloads"),
+                                                tr("電子書 (*.pdf *.epub *.notex);;PDF (*.pdf);;EPUB (*.epub);;NoteX 打包檔 (*.notex)"))
         if paths:
             self.import_paths(paths)
 
@@ -529,9 +538,9 @@ class ShelfWindow(QWidget):
         n = self.importer.import_files(paths, shelf=self.shelf)
         skipped = len(paths) - n
         if n:
-            show_toast(self, f"正在匯入 {n} 本書…" + (f"（略過 {skipped} 個不支援的檔案）" if skipped else ""))
+            show_toast(self, tr("正在匯入 {n} 本書…", n=n) + (tr("（略過 {skipped} 個不支援的檔案）", skipped=skipped) if skipped else ""))
         elif skipped:
-            show_toast(self, "只支援 PDF、EPUB 與 NoteX 打包檔")
+            show_toast(self, tr("只支援 PDF、EPUB 與 NoteX 打包檔"))
 
     def dragEnterEvent(self, ev) -> None:
         if ev.mimeData().hasUrls():
@@ -552,7 +561,7 @@ class ShelfWindow(QWidget):
     # ---- 編輯 -----------------------------------------------------------
     def set_editing(self, on: bool) -> None:
         self.view.set_editing(on)
-        self.btn_edit.setText("完成" if on else "編輯")
+        self.btn_edit.setText(tr("完成") if on else tr("編輯"))
         self.btn_edit.set_kind("done" if on else "normal")
         self.btn_edit.updateGeometry()
         if on:
@@ -567,60 +576,60 @@ class ShelfWindow(QWidget):
     def confirm_delete(self, book_id: str) -> None:
         book = self.library.get(book_id)
         if book.status == "importing":
-            show_toast(self, "這本書還在匯入中，完成後才能移除")
+            show_toast(self, tr("這本書還在匯入中，完成後才能移除"))
             return
-        box = QMessageBox(QMessageBox.Icon.Question, "刪除書本",
-                          f"要從書櫃移除「{book.title}」嗎？\n\n"
-                          f"之後可以從「書架」選單的「還原移除的書」整本救回，劃記與計算紙也會一起回來。",
+        box = QMessageBox(QMessageBox.Icon.Question, tr("刪除書本"),
+                          tr("要從書櫃移除「{title}」嗎？\n\n"
+                             "之後可以從「書架」選單的「還原移除的書」整本救回，劃記與計算紙也會一起回來。", title=book.title),
                           QMessageBox.StandardButton.Cancel, self)
-        delete_btn = box.addButton("移除", QMessageBox.ButtonRole.DestructiveRole)
+        delete_btn = box.addButton(tr("移除"), QMessageBox.ButtonRole.DestructiveRole)
         box.exec()
         if box.clickedButton() is delete_btn:
             self.library.delete(book_id)
             self.reload()
-            show_toast(self, f"已移除「{book.title}」")
+            show_toast(self, tr("已移除「{title}」", title=book.title))
 
     def _open(self, book_id: str) -> None:
         book = self.library.get(book_id)
         if book.status == "ready":
             self.openBook.emit(book_id)
         elif book.status == "importing":
-            show_toast(self, "這本書還在匯入中")
+            show_toast(self, tr("這本書還在匯入中"))
         else:
-            show_toast(self, f"無法開啟：{book.error}", 4000)
+            show_toast(self, tr("無法開啟：{error}", error=book.error), 4000)
 
     # ---- 選單 -----------------------------------------------------------
     def _context_menu(self, book_id: str, global_pos: QPointF) -> None:
         book = self.library.get(book_id)
         menu = QMenu(self)
         ready = book.status == "ready"
-        act = menu.addAction("打開")
+        act = menu.addAction(tr("打開"))
         act.setEnabled(ready)
         act.triggered.connect(lambda: self._open(book_id))
         menu.addSeparator()
-        act = menu.addAction("更換封面…")
+        act = menu.addAction(tr("更換封面…"))
         act.setEnabled(ready)
         act.triggered.connect(lambda: self.edit_cover(book_id))
-        menu.addAction("重新命名…").triggered.connect(lambda: self._rename(book_id))
-        move = menu.addMenu("移到書架")
+        menu.addAction(tr("重新命名…")).triggered.connect(lambda: self._rename(book_id))
+        move = menu.addMenu(tr("移到書架"))
         for name in self.library.shelves():
-            a = move.addAction(name)
+            a = move.addAction(display_shelf(name))
             a.setEnabled(name != book.shelf)
             a.triggered.connect(lambda _=False, n=name: self._move(book_id, n))
         move.addSeparator()
-        move.addAction("新書架…").triggered.connect(lambda: self._move_new(book_id))
-        act = menu.addAction("設定印刷頁碼…")
+        move.addAction(tr("新書架…")).triggered.connect(lambda: self._move_new(book_id))
+        act = menu.addAction(tr("設定印刷頁碼…"))
         act.setEnabled(ready)
         act.triggered.connect(lambda: self._page_offset(book_id))
-        act = menu.addAction("匯出含劃記的 PDF…")
+        act = menu.addAction(tr("匯出含劃記的 PDF…"))
         act.setEnabled(ready)
         act.triggered.connect(lambda: self.export_pdf(book_id))
-        act = menu.addAction("打包成一個檔（含筆記）…")
+        act = menu.addAction(tr("打包成一個檔（含筆記）…"))
         act.setEnabled(ready)
         act.triggered.connect(lambda: self.export_bundle(book_id))
-        menu.addAction("在檔案總管中顯示").triggered.connect(lambda: _reveal(book.file_path))
+        menu.addAction(tr("在檔案總管中顯示")).triggered.connect(lambda: _reveal(book.file_path))
         menu.addSeparator()
-        menu.addAction("移除…").triggered.connect(lambda: self.confirm_delete(book_id))
+        menu.addAction(tr("移除…")).triggered.connect(lambda: self.confirm_delete(book_id))
         menu.exec(global_pos.toPoint())
 
     def edit_cover(self, book_id: str) -> None:
@@ -632,34 +641,34 @@ class ShelfWindow(QWidget):
 
     def _ask_save(self, book: Book, caption: str, suffix: str, kind: str) -> Path | None:
         """問存檔位置；取消或選在書庫裡（會蓋掉原檔）回傳 None。"""
-        name = re.sub(r'[\\/:*?"<>|\r\n\t]', "_", book.title).strip(" .") or "未命名"
+        name = re.sub(r'[\\/:*?"<>|\r\n\t]', "_", book.title).strip(" .") or tr("未命名")
         dest, _ = QFileDialog.getSaveFileName(self.window(), caption, str(Path.home() / "Documents" / f"{name}{suffix}"), kind)
         if not dest:
             return None
         if self.library.root.resolve() in Path(dest).resolve().parents:
-            show_toast(self.window(), "不能存在書庫的資料夾裡，請換個位置", 3500)
+            show_toast(self.window(), tr("不能存在書庫的資料夾裡，請換個位置"), 3500)
             return None
         return Path(dest)
 
     def export_bundle(self, book_id: str) -> None:
         """打包成 .notex（原檔＋劃記＋計算紙＋錯題本）；拖回書櫃就能匯入。大檔要幾秒，在背景做。"""
         book = self.library.get(book_id)
-        dest = self._ask_save(book, "打包成一個檔", bundle.SUFFIX, "NoteX 打包檔 (*.notex)")
+        dest = self._ask_save(book, tr("打包成一個檔"), bundle.SUFFIX, tr("NoteX 打包檔 (*.notex)"))
         if dest is None:
             return
 
         def work() -> None:
             try:
                 bundle.export_bundle(self.library, book_id, dest)
-                msg = f"已打包到 {dest}"
+                msg = tr("已打包到 {dest}", dest=dest)
             except Exception as exc:  # noqa: BLE001 - 執行緒裡的例外要讓使用者看到
-                msg = f"打包失敗：{exc}"
+                msg = tr("打包失敗：{error}", error=exc)
             try:
                 self._bundled.emit(msg)
             except RuntimeError:
                 pass  # 視窗已經關掉
 
-        show_toast(self.window(), f"正在打包「{book.title}」…", 2500)
+        show_toast(self.window(), tr("正在打包「{title}」…", title=book.title), 2500)
         self._bundle_thread = threading.Thread(target=work, name="notex-bundle")  # 不是 daemon：關程式時等它寫完
         self._bundle_thread.start()
 
@@ -667,10 +676,10 @@ class ShelfWindow(QWidget):
         """選位置後在背景匯出（閱讀器的右鍵選單也會叫這個，所以提示與對話框掛在主視窗上）。"""
         win = self.window()
         if self.exporter.is_busy():
-            show_toast(win, "上一次匯出還在進行")
+            show_toast(win, tr("上一次匯出還在進行"))
             return
         book = self.library.get(book_id)
-        dest = self._ask_save(book, "匯出含劃記的 PDF", "（劃記）.pdf", "PDF (*.pdf)")
+        dest = self._ask_save(book, tr("匯出含劃記的 PDF"), tr("（劃記）.pdf"), "PDF (*.pdf)")
         if dest is None:
             return
         try:
@@ -678,13 +687,13 @@ class ShelfWindow(QWidget):
             self.render_client.close_doc(info["doc"])
             self.exporter.start(build_job(self.library, book, info, dest))
         except Exception as exc:  # noqa: BLE001 - 檔案損毀、磁碟拔掉等，都要讓使用者看到
-            show_toast(win, f"匯出失敗：{str(exc).splitlines()[0] if str(exc) else type(exc).__name__}", 5000)
+            show_toast(win, tr("匯出失敗：{msg}", msg=str(exc).splitlines()[0] if str(exc) else type(exc).__name__), 5000)
             return
-        show_toast(win, f"正在匯出「{book.title}」…", 2500)
+        show_toast(win, tr("正在匯出「{title}」…", title=book.title), 2500)
 
     def _rename(self, book_id: str) -> None:
         book = self.library.get(book_id)
-        title, ok = QInputDialog.getText(self, "重新命名", "書名：", text=book.title)
+        title, ok = QInputDialog.getText(self, tr("重新命名"), tr("書名："), text=book.title)
         if ok and title.strip():
             self.library.rename(book_id, title)
             self.reload()
@@ -692,43 +701,43 @@ class ShelfWindow(QWidget):
     def _move(self, book_id: str, shelf: str) -> None:
         self.library.move_to_shelf(book_id, shelf)
         self.reload()
-        show_toast(self, f"已移到「{shelf}」")
+        show_toast(self, tr("已移到「{shelf}」", shelf=display_shelf(shelf)))
 
     def _move_new(self, book_id: str) -> None:
-        name, ok = QInputDialog.getText(self, "新書架", "書架名稱（例如：大二上）：")
+        name, ok = QInputDialog.getText(self, tr("新書架"), tr("書架名稱（例如：大二上）："))
         if ok and name.strip():
             self._move(book_id, name.strip())
 
     def _page_offset(self, book_id: str) -> None:
         book = self.library.get(book_id)
         value, ok = QInputDialog.getInt(
-            self, "設定印刷頁碼",
-            "如果 PDF 本身沒有頁碼資訊，課本第 1 頁是檔案的第幾頁？\n"
-            "（例如前面有 12 頁封面與目錄，就填 13；PDF 有內建頁碼時會優先用內建的）",
+            self, tr("設定印刷頁碼"),
+            tr("如果 PDF 本身沒有頁碼資訊，課本第 1 頁是檔案的第幾頁？\n"
+               "（例如前面有 12 頁封面與目錄，就填 13；PDF 有內建頁碼時會優先用內建的）"),
             book.page_offset + 1, 1, max(1, book.page_count))
         if ok:
             self.library.set_page_offset(book_id, value - 1)
-            show_toast(self, f"已設定：檔案第 {value} 頁是課本第 1 頁")
+            show_toast(self, tr("已設定：檔案第 {value} 頁是課本第 1 頁", value=value))
 
     def _shelf_menu(self) -> None:
         menu = QMenu(self)
         for name in self.library.shelves():
-            a = menu.addAction(name)
+            a = menu.addAction(display_shelf(name))
             a.setCheckable(True)
             a.setChecked(name == self.shelf)
             a.triggered.connect(lambda _=False, n=name: self._switch_shelf(n))
         menu.addSeparator()
-        sort = menu.addMenu("排序")
+        sort = menu.addMenu(tr("排序"))
         for key, label in SORT_LABELS.items():
             a = sort.addAction(label)
             a.setCheckable(True)
             a.setChecked(key == self.order)
             a.triggered.connect(lambda _=False, k=key: self._set_order(k))
-        a = menu.addAction("清單檢視")
+        a = menu.addAction(tr("清單檢視"))
         a.setCheckable(True)
         a.setChecked(self.pages.currentWidget() is self.list)
         a.triggered.connect(self._toggle_list)
-        trash = menu.addMenu("還原移除的書")
+        trash = menu.addMenu(tr("還原移除的書"))
         items = self.library.trashed()[:20]
         trash.setEnabled(bool(items))
         for folder, title in items:
@@ -739,13 +748,13 @@ class ShelfWindow(QWidget):
         try:
             book = self.library.restore(folder)
         except DuplicateBookError as exc:
-            show_toast(self, f"{exc}，不用還原", 3000)
+            show_toast(self, tr("{error}，不用還原", error=exc), 3000)
             return
         except (LibraryError, OSError, ValueError, KeyError) as exc:
-            show_toast(self, f"還原失敗：{exc}", 4000)
+            show_toast(self, tr("還原失敗：{error}", error=exc), 4000)
             return
         self._switch_shelf(book.shelf)
-        show_toast(self, f"已還原「{book.title}」")
+        show_toast(self, tr("已還原「{title}」", title=book.title))
 
     def _switch_shelf(self, name: str) -> None:
         self.shelf = name

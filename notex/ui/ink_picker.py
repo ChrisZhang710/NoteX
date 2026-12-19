@@ -16,6 +16,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QLineEdit, QSlider, QVBoxLayout, QWidget
 
+from ..i18n import tr
 from . import ink, style
 
 FIELD_W, FIELD_H = 236, 140
@@ -172,7 +173,7 @@ class WidthPreview(QWidget):
         if self.highlighter:            # 螢光筆底下放一行字，看得出會不會把字蓋掉
             p.setPen(QColor("#202020"))
             p.setFont(style.font(10))
-            p.drawText(r, Qt.AlignmentFlag.AlignCenter, "螢光筆 highlight 示範")
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, tr("螢光筆 highlight 示範"))
         path = QPainterPath()
         y = r.center().y()
         path.moveTo(r.left() + 16, y)
@@ -217,7 +218,7 @@ class InkPicker(QFrame):
         lay.addWidget(self.field)
 
         row = QHBoxLayout()
-        row.addWidget(QLabel("色碼"))
+        row.addWidget(QLabel(tr("色碼")))
         self.hex = QLineEdit(QColor(color).name().upper())
         self.hex.setMaxLength(7)
         self.hex.setFixedWidth(86)
@@ -233,7 +234,7 @@ class InkPicker(QFrame):
         self.recent_row.setSpacing(6)
         self._recent_buttons: list[QWidget] = []
         if recent:
-            label = QLabel("最近用過")
+            label = QLabel(tr("最近用過"))
             lay.addWidget(label)
             for c in recent[:MAX_RECENT]:
                 b = _RecentDot(c)
@@ -249,7 +250,7 @@ class InkPicker(QFrame):
         self.preview.color = QColor(color).name()
         if width is not None:
             wrow = QHBoxLayout()
-            wrow.addWidget(QLabel("粗細"))
+            wrow.addWidget(QLabel(tr("粗細")))
             self.slider = QSlider(Qt.Orientation.Horizontal)
             self.slider.setRange(0, SLIDER_STEPS)
             self.slider.setValue(width_to_slider(width, kind))
@@ -271,7 +272,7 @@ class InkPicker(QFrame):
     def _apply(self, color: str, from_field: bool = False) -> None:
         if self.kind == "highlighter":
             safe = ink.highlighter_safe(color)
-            self.note.setText("" if safe == color.lower() else "已調淺，不會蓋住字")
+            self.note.setText("" if safe == color.lower() else tr("已調淺，不會蓋住字"))
             color = safe
         if not from_field:
             self.field.set_color(color)

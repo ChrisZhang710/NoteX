@@ -21,6 +21,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from ..i18n import tr
+
 _CMD_END = r"(?![a-zA-Z])"
 QUANT_RE = re.compile(r"\\(forall|exists)" + _CMD_END + r"(!?)")
 IFF_RE = re.compile(r"\\(iff|Leftrightarrow|leftrightarrow|Longleftrightarrow|longleftrightarrow)" + _CMD_END)
@@ -146,7 +148,7 @@ VAR_RE = re.compile(r"[a-zA-Z](?:_\{?[a-zA-Z0-9]+\}?)?")
 def parse(src: str) -> Node:
     s = _strip_wrap(src)
     if not s:
-        raise LogicError("空的命題")
+        raise LogicError(tr("空的命題"))
     if QUANT_RE.match(s):
         return _parse_quant(s)
     for pattern, kind in ((IFF_RE, "iff"), (IMP_RE, "imp"), (OR_RE, "or"), (AND_RE, "and"), (COMMA_RE, "and")):
@@ -154,7 +156,7 @@ def parse(src: str) -> Node:
         if m:
             left, right = s[:m.start()], s[m.end():]
             if not left.strip() or not right.strip():
-                raise LogicError(f"「{m.group(0)}」兩邊要有東西")
+                raise LogicError(tr("「{op}」兩邊要有東西", op=m.group(0)))
             return Node(kind, [parse(left), parse(right)])
     m = NOT_RE.match(s)
     if m:
@@ -169,7 +171,7 @@ def _parse_quant(s: str) -> Node:
     names = []
     vm = VAR_RE.match(rest)
     if not vm:
-        raise LogicError("量詞後面要接變數，例如 \\forall x")
+        raise LogicError(tr("量詞後面要接變數，例如 \\forall x"))
     names.append(_var_name(vm.group(0)))
     rest = rest[vm.end():]
     # 「x,y\in R」：逗號後面還是變數，而且接著是逗號或 \in 才算多個變數
@@ -188,12 +190,12 @@ def _parse_quant(s: str) -> Node:
         # 「\forall x>0, …」：範圍寫成不等式，當作前提
         cut = _find_top(rest, re.compile(r",|:|\\colon" + _CMD_END))
         if cut is None:
-            raise LogicError("量詞的範圍後面要有逗號或冒號，再接命題")
+            raise LogicError(tr("量詞的範圍後面要有逗號或冒號，再接命題"))
         hyps.append(parse(vm.group(0) + rest[:cut.start()]))
         rest = rest[cut.start():]
     rest = re.sub(r"^\s*(,|:|\.|\\colon|\\mid|\\text\{s\.t\.\})", "", rest).strip()
     if not rest:
-        raise LogicError("量詞後面沒有命題")
+        raise LogicError(tr("量詞後面沒有命題"))
     body_src = _strip_wrap(rest)
     pieces = _split_top(body_src, COMMA_RE)
     domains = {n: domain for n in names}
@@ -229,7 +231,7 @@ def _parse_relation(s: str) -> Node:
             return Node("const", [True])
         if raw in (r"\bot", "F", r"\text{F}"):
             return Node("const", [False])
-        raise LogicError(f"「{raw[:40]}」不是命題（沒有 =、<、\\in 之類的關係）")
+        raise LogicError(tr("「{raw}」不是命題（沒有 =、<、\\in 之類的關係）", raw=raw[:40]))
     parts, ops, last = [], [], 0
     for m in cuts:
         parts.append(s[last:m.start()])
@@ -237,7 +239,7 @@ def _parse_relation(s: str) -> Node:
         last = m.end()
     parts.append(s[last:])
     if any(not p.strip() for p in parts):
-        raise LogicError("關係符號兩邊要有東西")
+        raise LogicError(tr("關係符號兩邊要有東西"))
     nodes = [Node("rel", [parts[i], parts[i + 1]], op=ops[i]) for i in range(len(ops))]
     node = nodes[0]
     for extra in nodes[1:]:
@@ -283,7 +285,7 @@ def _take_set(s: str):
     if m:
         end = s.find("\\}", m.end())
         if end < 0:
-            raise LogicError("集合的 \\{ 沒有關上")
+            raise LogicError(tr("集合的 \\{ 沒有關上"))
         items = [p for p in _split_top(s[m.end():end], COMMA_RE) if p.strip()]
         return sp.FiniteSet(*[_expr(p) for p in items]), s[end + 2:]
     m = re.match(r"\s*(\\left)?([\[(])", s)
@@ -298,7 +300,7 @@ def _take_set(s: str):
             if len(ends) == 2:
                 a, b = (_expr(e) for e in ends)
                 return sp.Interval(a, b, left_open=s[start] == "(", right_open=s[close] == ")"), s[close + 1:]
-    raise LogicError(f"看不懂這個集合：{s.strip()[:30]}")
+    raise LogicError(tr("看不懂這個集合：{text}", text=s.strip()[:30]))
 
 
 def _expr(tex: str):
@@ -326,7 +328,7 @@ def _to_sympy(node: Node, env: dict):
             item = _subst(_expr(left), env)
             the_set, extra = _take_set(right)
             if extra.strip():
-                raise LogicError(f"集合後面多了：{extra.strip()[:20]}")
+                raise LogicError(tr("集合後面多了：{text}", text=extra.strip()[:20]))
             the_set = _subst(the_set, env)
             c = _contains(item, the_set)
             return sp.Not(c) if node.op == "notin" else c
@@ -337,7 +339,7 @@ def _to_sympy(node: Node, env: dict):
                 a, b = b, a
             r = a.is_subset(b)
             if r is None:
-                raise LogicError("無法判斷這兩個集合的包含關係")
+                raise LogicError(tr("無法判斷這兩個集合的包含關係"))
             return sp.true if r else sp.false
         lhs, rhs = _subst(_expr(left), env), _subst(_expr(right), env)
         rel = {"eq": sp.Eq, "ne": sp.Ne, "lt": sp.Lt, "le": sp.Le, "gt": sp.Gt, "ge": sp.Ge}[node.op]
@@ -598,7 +600,7 @@ def decide(node: Node, env: dict | None = None) -> Verdict:
     if not _quantifiers(node):
         b = _to_sympy(node, env)
         if b.free_symbols:
-            return Verdict(None, note="還有沒指定的變數")
+            return Verdict(None, note=tr("還有沒指定的變數"))
         return Verdict(_bool_value(b))
     if node.kind == "quant":
         return _decide_quant(node, env)
@@ -629,7 +631,7 @@ def _decide_quant(node: Node, env: dict) -> Verdict:
     domain = _subst(node.domain, env) if node.domain is not None else sp.S.Reals
     vlatex = sp.latex(sp.Symbol(name))
     if domain is sp.S.EmptySet:
-        return Verdict(kind == "forall", note="定義域是空集合")
+        return Verdict(kind == "forall", note=tr("定義域是空集合"))
 
     if _quantifiers(body):
         return _decide_nested(node, env, domain, vlatex)
@@ -648,7 +650,7 @@ def _decide_quant(node: Node, env: dict) -> Verdict:
     if direct is sp.false:
         if kind == "forall":
             return Verdict(False, note=_counter_note(vlatex, _pick(domain, domain)))
-        return Verdict(False, note="沒有任何值成立")
+        return Verdict(False, note=tr("沒有任何值成立"))
     # 2. 求出「使它成立的值」構成的集合
     plain = sp.Symbol(name)
     sat = _solution_set(_plain(b, {name: sym}), plain, domain)
@@ -666,16 +668,16 @@ def _decide_quant(node: Node, env: dict) -> Verdict:
                 bad = next((v for v in _samples(domain, 8) if v not in sat.args), None)
                 return Verdict(False, note=_counter_note(vlatex, bad))
         elif sat.is_empty is True:
-            return Verdict(False, note="沒有任何值成立")
+            return Verdict(False, note=tr("沒有任何值成立"))
         elif sat.is_empty is False:
             if kind == "exists":
                 return Verdict(True, note=_example_note(vlatex, _pick(sat, domain)))
             if isinstance(sat, sp.FiniteSet):
                 if len(sat) == 1:
-                    return Verdict(True, note=_example_note(vlatex, sat.args[0], "唯一的值"))
-                return Verdict(False, note=f"不只一個：${vlatex} \\in {sp.latex(sat)}$")
+                    return Verdict(True, note=_example_note(vlatex, sat.args[0], tr("唯一的值：")))
+                return Verdict(False, note=tr("不只一個：{math}", math=f"${vlatex} \\in {sp.latex(sat)}$"))
             if isinstance(sat, sp.Interval):
-                return Verdict(False, note=f"不只一個：${vlatex} \\in {sp.latex(sat)}$")
+                return Verdict(False, note=tr("不只一個：{math}", math=f"${vlatex} \\in {sp.latex(sat)}$"))
 
     # 3. 代值抽樣
     def one(v):
@@ -728,7 +730,7 @@ def _sample_decide(kind, vlatex, domain, fn, count) -> Verdict:
 
     pts = _samples(domain, count)
     if not pts:
-        return Verdict(None, note="定義域裡挑不出值來檢查")
+        return Verdict(None, note=tr("定義域裡挑不出值來檢查"))
     rows = []
     for v in pts:
         try:
@@ -736,13 +738,13 @@ def _sample_decide(kind, vlatex, domain, fn, count) -> Verdict:
         except Exception:
             val, sure, inner = None, False, ""
         if kind == "forall" and val is False and sure:
-            return Verdict(False, note=_join(_counter_note(vlatex, v), inner, "反例："))
+            return Verdict(False, note=_join(_counter_note(vlatex, v), inner, tr("反例：")))
         if kind == "exists" and val is True and sure:
-            return Verdict(True, note=_join(_example_note(vlatex, v), inner, "例如："))
+            return Verdict(True, note=_join(_example_note(vlatex, v), inner, tr("例如：")))
         rows.append((v, val, sure))
     known = [r for r in rows if r[1] is not None]
     if not known:
-        return Verdict(None, note="代值也判斷不出來")
+        return Verdict(None, note=tr("代值也判斷不出來"))
     exhaustive = isinstance(domain, sp.FiniteSet) and len(known) == len(rows) and all(r[2] for r in rows)
     trues = [r[0] for r in known if r[1]]
     falses = [r[0] for r in known if not r[1]]
@@ -751,38 +753,39 @@ def _sample_decide(kind, vlatex, domain, fn, count) -> Verdict:
             return Verdict(False, sure=False, note=_counter_note(vlatex, falses[0]))
         if exhaustive:
             return Verdict(True)
-        return Verdict(True, sure=False, note=f"代了 {len(known)} 個值都成立，沒有嚴格證明")
+        return Verdict(True, sure=False, note=tr("代了 {n} 個值都成立，沒有嚴格證明", n=len(known)))
     if kind == "exists":
         if trues:
             return Verdict(True, sure=False, note=_example_note(vlatex, trues[0]))
         if exhaustive:
-            return Verdict(False, note="沒有任何值成立")
-        return Verdict(False, sure=False, note=f"代了 {len(known)} 個值都找不到成立的例子")
+            return Verdict(False, note=tr("沒有任何值成立"))
+        return Verdict(False, sure=False, note=tr("代了 {n} 個值都找不到成立的例子", n=len(known)))
     sure_trues = [r[0] for r in known if r[1] and r[2]]
     if len(sure_trues) >= 2:
-        return Verdict(False, note=f"不只一個：${vlatex} = {sp.latex(sure_trues[0])}$、${sp.latex(sure_trues[1])}$")
+        pair = f"${vlatex} = {sp.latex(sure_trues[0])}$" + tr("、") + f"${sp.latex(sure_trues[1])}$"
+        return Verdict(False, note=tr("不只一個：{math}", math=pair))
     if exhaustive:
         if len(trues) == 1:
-            return Verdict(True, note=_example_note(vlatex, trues[0], "唯一的值"))
-        return Verdict(False, note="沒有任何值成立" if not trues else "")
-    return Verdict(None, sure=False, note="代值無法確定是否唯一")
+            return Verdict(True, note=_example_note(vlatex, trues[0], tr("唯一的值：")))
+        return Verdict(False, note=tr("沒有任何值成立") if not trues else "")
+    return Verdict(None, sure=False, note=tr("代值無法確定是否唯一"))
 
 
 def _join(note: str, inner: str, label: str) -> str:
     """外層的反例／例子接上裡層的（x = -1、y = 0）。"""
-    return note + "、" + inner[len(label):] if note and inner.startswith(label) else note
+    return note + tr("、") + inner[len(label):] if note and inner.startswith(label) else note
 
 
-def _example_note(vlatex, v, label="例如") -> str:
+def _example_note(vlatex, v, label: str | None = None) -> str:
     import sympy as sp
 
-    return "" if v is None else f"{label}：${vlatex} = {sp.latex(v)}$"
+    return "" if v is None else (label or tr("例如：")) + f"${vlatex} = {sp.latex(v)}$"
 
 
 def _counter_note(vlatex, v) -> str:
     import sympy as sp
 
-    return "" if v is None else f"反例：${vlatex} = {sp.latex(v)}$"
+    return "" if v is None else tr("反例：") + f"${vlatex} = {sp.latex(v)}$"
 
 
 def evaluate(src: str) -> dict:
@@ -815,14 +818,14 @@ def _evaluate(node: Node, src: str) -> dict:
         node = Node("quant", [node], op="forall", var=n, domain=None)
     v = decide(node)
     if v.value is None:
-        verdict, paste = "無法判定", "?"
+        verdict, paste = tr("無法判定"), "?"
     elif v.value:
-        verdict, paste = ("T（真）", "T") if v.sure else ("大概是 T（真）", "T?")
+        verdict, paste = (tr("T（真）"), "T") if v.sure else (tr("大概是 T（真）"), "T?")
     else:
-        verdict, paste = ("F（假）", "F") if v.sure else ("大概是 F（假）", "F?")
+        verdict, paste = (tr("F（假）"), "F") if v.sure else (tr("大概是 F（假）"), "F?")
     notes = [n for n in (v.note,) if n]
     if free:
-        notes.append("（" + "、".join(f"${n}$" for n in free) + " 視為任意實數）")
+        notes.append(tr("（{names} 視為任意實數）", names=tr("、").join(f"${n}$" for n in free)))
     return {"ok": True, "kind": "truth", "value": v.value, "sure": v.sure, "verdict": verdict,
             "display": f"${src}$　⇒　{verdict}" + ("\n" + "　".join(notes) if notes else ""),
             "paste": paste, "full": f"${src}$ ⇒ {paste}"}

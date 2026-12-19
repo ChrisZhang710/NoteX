@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QLineEdit, QPushBut
 
 from ..ai import providers
 from ..ai.providers import PROVIDERS, AiConfig
+from ..i18n import tr
 from ..mathx import formula_ocr, hw_compute, ocr_memory
 from . import ink, style
 from .math_panel import FOREIGN_PREFIX
@@ -69,7 +70,7 @@ class RichView(QWidget):
 class FormulaDialog(QDialog):
     def __init__(self, png: bytes, image: QImage, handwritten: bool, kernel, library, place, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("辨識手寫算式" if handwritten else "公式轉 LaTeX")
+        self.setWindowTitle(tr("辨識手寫算式") if handwritten else tr("公式轉 LaTeX"))
         self.setMinimumWidth(560)
         self.png, self.handwritten = png, handwritten
         self.kernel, self.library, self.place = kernel, library, place
@@ -87,17 +88,17 @@ class FormulaDialog(QDialog):
         style.sheet(preview, "background: #FFFFFF; border: 1px solid @line2; border-radius: 8px; padding: 6px;")
         lay.addWidget(preview)
 
-        self.status = QLabel("辨識中…（離線模型，約 1 秒）")
+        self.status = QLabel(tr("辨識中…（離線模型，約 1 秒）"))
         self.status.setWordWrap(True)
         lay.addWidget(self.status)
-        lay.addWidget(QLabel("候選（點一下選用）："))
+        lay.addWidget(QLabel(tr("候選（點一下選用）：")))
         self.cand_row = QHBoxLayout()
         self.cand_row.setSpacing(6)
         cand_box = QWidget()
         cand_box.setLayout(self.cand_row)
         lay.addWidget(cand_box)
 
-        lay.addWidget(QLabel("LaTeX（可以直接修改）："))
+        lay.addWidget(QLabel(tr("LaTeX（可以直接修改）：")))
         self.edit = QLineEdit()
         self.edit.setStyleSheet("font-family: Consolas; font-size: 12pt;")
         self.edit.textChanged.connect(self._edited)
@@ -108,18 +109,19 @@ class FormulaDialog(QDialog):
         self._preview_timer.timeout.connect(self._update_preview)
 
         row = QHBoxLayout()
-        self.btn_eval = QPushButton("＝ 算出來")
-        self.btn_eval.setToolTip("求值：算出等號右邊（例如 5×4= → 20、∫…dx → 結果）")
+        self.btn_eval = QPushButton(tr("＝ 算出來"))
+        self.btn_eval.setToolTip(tr("求值：算出等號右邊（例如 5×4= → 20、∫…dx → 結果）"))
         self.btn_eval.clicked.connect(lambda: self.compute("eval"))
-        self.btn_solve = QPushButton("解方程")
-        self.btn_solve.setToolTip("解出未知數（x 優先）；多條方程式用 \\\\ 分行")
+        self.btn_solve = QPushButton(tr("解方程"))
+        self.btn_solve.setToolTip(tr("解出未知數（x 優先）；多條方程式用 \\\\ 分行"))
         self.btn_solve.clicked.connect(lambda: self.compute("solve"))
-        self.btn_truth = QPushButton("判斷真假")
-        self.btn_truth.setToolTip("命題真假：∀x∈ℝ, x²≥0 → T；∃x∈ℤ, x²=2 → F（附反例或例子）")
+        self.btn_truth = QPushButton(tr("判斷真假"))
+        self.btn_truth.setToolTip(tr("命題真假：∀x∈ℝ, x²≥0 → T；∃x∈ℤ, x²=2 → F（附反例或例子）"))
         self.btn_truth.clicked.connect(lambda: self.compute("truth"))
-        self.btn_ai = QPushButton("用 AI 再認一次")
+        self.btn_ai = QPushButton(tr("用 AI 再認一次"))
         cfg = AiConfig.load(library)
-        self.btn_ai.setToolTip(f"用 {PROVIDERS[cfg.provider].name}（{cfg.model()}）辨識同一張圖；要先在「AI 設定」設定好")
+        self.btn_ai.setToolTip(tr("用 {provider}（{model}）辨識同一張圖；要先在「AI 設定」設定好",
+                                    provider=PROVIDERS[cfg.provider].name, model=cfg.model()))
         self.btn_ai.clicked.connect(self.ask_ai)
         for b in (self.btn_eval, self.btn_solve, self.btn_truth, self.btn_ai):
             row.addWidget(b)
@@ -130,14 +132,14 @@ class FormulaDialog(QDialog):
         lay.addWidget(self.result_view)
 
         bottom = QHBoxLayout()
-        self.btn_latex = QPushButton("只貼 LaTeX")
-        self.btn_latex.setToolTip("不計算，把這個式子以排版好的公式貼到書頁")
+        self.btn_latex = QPushButton(tr("只貼 LaTeX"))
+        self.btn_latex.setToolTip(tr("不計算，把這個式子以排版好的公式貼到書頁"))
         self.btn_latex.clicked.connect(self.paste_latex)
-        self.btn_paste = QPushButton("貼到書頁")
+        self.btn_paste = QPushButton(tr("貼到書頁"))
         self.btn_paste.setDefault(True)
         self.btn_paste.setEnabled(False)
         self.btn_paste.clicked.connect(self.paste_result)
-        self.btn_close = QPushButton("關閉")
+        self.btn_close = QPushButton(tr("關閉"))
         self.btn_close.clicked.connect(self.reject)
         bottom.addWidget(self.btn_latex)
         bottom.addStretch(1)
@@ -157,10 +159,10 @@ class FormulaDialog(QDialog):
     def _got_candidates(self, cands: list[str]) -> None:
         self._set_busy(False)
         if not cands:
-            self.status.setText("認不出來：請直接在下面輸入 LaTeX，或按「用 AI 再認一次」。")
+            self.status.setText(tr("認不出來：請直接在下面輸入 LaTeX，或按「用 AI 再認一次」。"))
             return
-        self.status.setText("選一個正確的候選（或直接修改），再按「＝ 算出來」或「解方程」。"
-                            if self.handwritten else "確認 LaTeX 後可以計算或直接貼上。")
+        self.status.setText(tr("選一個正確的候選（或直接修改），再按「＝ 算出來」或「解方程」。")
+                            if self.handwritten else tr("確認 LaTeX 後可以計算或直接貼上。"))
         self._show_candidates(cands[:3])
         self.edit.setText(cands[0])
         self.edit.setFocus()
@@ -182,14 +184,14 @@ class FormulaDialog(QDialog):
 
     def _ocr_failed(self, msg: str) -> None:
         self._set_busy(False)
-        self.status.setText(f"離線辨識失敗：{msg}\n可以直接輸入 LaTeX，或按「用 AI 再認一次」。")
+        self.status.setText(tr("離線辨識失敗：{msg}\n可以直接輸入 LaTeX，或按「用 AI 再認一次」。", msg=msg))
         style.sheet(self.status, "color: @danger;")
 
     def ask_ai(self) -> None:
         cfg = AiConfig.load(self.library)
         self.btn_ai.setEnabled(False)
         style.sheet(self.status, "")
-        self.status.setText(f"請 {PROVIDERS[cfg.provider].name} 辨識中…")
+        self.status.setText(tr("請 {provider} 辨識中…", provider=PROVIDERS[cfg.provider].name))
         msgs = [{"role": "user", "text": AI_PROMPT, "images": [self.png]}]
 
         def job(cancelled):
@@ -207,9 +209,9 @@ class FormulaDialog(QDialog):
     def _got_ai(self, tex: str) -> None:
         self.btn_ai.setEnabled(True)
         if not tex:
-            self._ai_failed("AI 沒有回覆內容")
+            self._ai_failed(tr("AI 沒有回覆內容"))
             return
-        self.status.setText("AI 的辨識結果放在候選第 1 個。")
+        self.status.setText(tr("AI 的辨識結果放在候選第 1 個。"))
         rest = [c for c in getattr(self, "_cands", []) if c != tex]
         self._show_candidates([tex] + rest[:2])
         self.edit.setText(tex)
@@ -224,7 +226,7 @@ class FormulaDialog(QDialog):
         self.result = None
         self.result_view.set_body("")
         self.btn_paste.setEnabled(False)
-        self.btn_paste.setText("貼到書頁")
+        self.btn_paste.setText(tr("貼到書頁"))
         self._preview_timer.start()
 
     def _update_preview(self) -> None:
@@ -245,7 +247,7 @@ class FormulaDialog(QDialog):
         self.job_id = f"{FOREIGN_PREFIX}{uuid.uuid4().hex[:8]}"
         started = self.kernel.is_started()
         style.sheet(self.status, "")
-        self.status.setText("計算中…" + ("" if started else "（第一次要先啟動計算核心，約 3 秒）"))
+        self.status.setText(tr("計算中…") + ("" if started else tr("（第一次要先啟動計算核心，約 3 秒）")))
         self.result_view.set_body("")
         self.kernel.execute(self.job_id, hw_compute.kernel_code(tex, mode))
 
@@ -259,13 +261,13 @@ class FormulaDialog(QDialog):
         if cell_id != self.job_id:
             return
         self.job_id = None
-        data = hw_compute.parse_output(result.outputs) or {"ok": False, "error": "計算核心沒有回傳結果"}
+        data = hw_compute.parse_output(result.outputs) or {"ok": False, "error": tr("計算核心沒有回傳結果")}
         if not data.get("ok"):
-            self.status.setText(data.get("error", "計算失敗") + "　可以修改上面的 LaTeX 再試一次。")
+            self.status.setText(tr("{error}　可以修改上面的 LaTeX 再試一次。", error=data.get("error", tr("計算失敗"))))
             style.sheet(self.status, "color: @danger;")
             return
         self.result = data
-        self.status.setText("算好了：按「貼到書頁」（Enter）放到手寫旁邊。")
+        self.status.setText(tr("算好了：按「貼到書頁」（Enter）放到手寫旁邊。"))
         self.result_view.set_body(data["display"], "#1B4F9C")
         self.btn_paste.setEnabled(True)
         self.btn_paste.setFocus()

@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,9 @@ import pytest
 # 測試不開視窗；需要真的畫面的量測放在 spikes/。
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+# 偏好設定（主題、語言、字型、Python 套件）寫到暫存資料夾，不要動到使用者真正的 %LOCALAPPDATA%\NoteX\prefs.json
+os.environ["NOTEX_PREFS"] = str(Path(tempfile.mkdtemp(prefix="notex-prefs-")) / "prefs.json")
+os.environ.pop("NOTEX_LANG", None)
 
 
 def pytest_configure(config):

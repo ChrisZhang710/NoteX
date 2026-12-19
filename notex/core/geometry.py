@@ -5,10 +5,11 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
+from ..i18n import tr
 from .annotations import Note, Stroke
 
 Point = tuple[float, float]
-SHAPES = {"line": "直線", "arrow": "箭頭", "box": "方框", "ellipse": "橢圓"}
+SHAPES = {"line": tr("直線"), "arrow": tr("箭頭"), "box": tr("方框"), "ellipse": tr("橢圓")}
 
 
 def shape_points(kind: str, a: Point, b: Point, regular: bool = False) -> list[Point]:

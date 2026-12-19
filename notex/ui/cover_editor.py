@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QButtonGroup, QDialog, QDialogButtonBox, QFileDia
 
 from ..core.importer import render_page_image, save_cover
 from ..core.library import Book, Library
+from ..i18n import tr
 from . import skin, style
 
 CROP_ASPECT = 3 / 4  # 寬 / 高
@@ -48,7 +49,7 @@ class CoverPreview(QWidget):
         area = QRectF(self.rect()).adjusted(24, 20, -24, -24)
         if self.image is None or self.image.isNull():
             p.setPen(style.c("text2"))
-            p.drawText(area, int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap), self.message or "預覽")
+            p.drawText(area, int(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap), self.message or tr("預覽"))
             return
         aspect = max(0.6, min(0.85, self.image.width() / self.image.height()))
         h = min(area.height(), area.width() / aspect)
@@ -115,7 +116,7 @@ class CropView(QWidget):
         p.fillRect(self.rect(), QColor("#2B2D31"))
         if self.image is None:
             p.setPen(QColor(200, 200, 200))
-            p.drawText(self.rect(), int(Qt.AlignmentFlag.AlignCenter), "按「選擇圖片…」")
+            p.drawText(self.rect(), int(Qt.AlignmentFlag.AlignCenter), tr("按「選擇圖片…」"))
             return
         v = self._view_rect()
         p.drawImage(v, self.image)
@@ -190,7 +191,7 @@ class CoverEditor(QDialog):
 
     def __init__(self, library: Library, book: Book, render_client, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"更換封面：{book.title}")
+        self.setWindowTitle(tr("更換封面：{title}", title=book.title))
         self.library = library
         self.book = book
         self.client = render_client
@@ -206,13 +207,13 @@ class CoverEditor(QDialog):
 
         modes = QHBoxLayout()
         self.group = QButtonGroup(self)
-        for i, label in enumerate(["第一頁", "書中某頁", "圖片", "布面書皮"]):
+        for i, label in enumerate([tr("第一頁"), tr("書中某頁"), tr("圖片"), tr("布面書皮")]):
             rb = QRadioButton(label)
             self.group.addButton(rb, i)
             modes.addWidget(rb)
         modes.addStretch(1)
         self.stack = QStackedWidget()
-        self.stack.addWidget(QLabel("用 PDF 的第一頁當封面（匯入時的預設）。"))
+        self.stack.addWidget(QLabel(tr("用 PDF 的第一頁當封面（匯入時的預設）。")))
         self.stack.addWidget(self._build_page_tab())
         self.stack.addWidget(self._build_image_tab())
         self.stack.addWidget(self._build_cloth_tab())
@@ -225,8 +226,8 @@ class CoverEditor(QDialog):
         body.addLayout(left, 3)
         body.addWidget(self.preview, 2)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("套用")
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("套用"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("取消"))
         buttons.accepted.connect(self._apply)
         buttons.rejected.connect(self.reject)
         root = QVBoxLayout(self)
@@ -248,20 +249,20 @@ class CoverEditor(QDialog):
         self.page_spin.setRange(1, max(1, self.book.page_count))
         self.page_spin.setValue(int(self.book.cover_meta.get("page", 0)) + 1)
         self.page_spin.valueChanged.connect(lambda _v: self._debounce.start())
-        form.addRow("檔案第幾頁：", self.page_spin)
-        form.addRow(QLabel("提示：掃描版課本的真正封面常在第 1–3 頁。"))
+        form.addRow(tr("檔案第幾頁："), self.page_spin)
+        form.addRow(QLabel(tr("提示：掃描版課本的真正封面常在第 1–3 頁。")))
         return w
 
     def _build_image_tab(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
-        pick = QPushButton("選擇圖片…")
+        pick = QPushButton(tr("選擇圖片…"))
         pick.clicked.connect(self._pick_image)
         self.crop = CropView()
         self.crop.changed.connect(self._debounce.start)
         lay.addWidget(pick, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(self.crop, 1)
-        lay.addWidget(QLabel("拖曳框框移動，滾輪或拖右下角圓點縮放。"))
+        lay.addWidget(QLabel(tr("拖曳框框移動，滾輪或拖右下角圓點縮放。")))
         return w
 
     def _build_cloth_tab(self) -> QWidget:
@@ -284,9 +285,9 @@ class CoverEditor(QDialog):
             swatches.addWidget(b)
         swatches.addStretch(1)
         self._style_swatches()
-        form.addRow("書名：", self.cloth_title)
-        form.addRow("作者：", self.cloth_author)
-        form.addRow("顏色：", swatches)
+        form.addRow(tr("書名："), self.cloth_title)
+        form.addRow(tr("作者："), self.cloth_author)
+        form.addRow(tr("顏色："), swatches)
         return w
 
     def _style_swatches(self) -> None:
@@ -300,12 +301,12 @@ class CoverEditor(QDialog):
         self._refresh()
 
     def _pick_image(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "選擇封面圖片", str(Path.home() / "Pictures"),
-                                              "圖片 (*.png *.jpg *.jpeg *.webp *.bmp)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("選擇封面圖片"), str(Path.home() / "Pictures"),
+                                              tr("圖片 (*.png *.jpg *.jpeg *.webp *.bmp)"))
         if path:
             img = QImage(path)
             if img.isNull():
-                self.preview.set_image(None, "無法讀取這張圖片")
+                self.preview.set_image(None, tr("無法讀取這張圖片"))
                 return
             self.crop.set_image(img)
 
@@ -321,11 +322,11 @@ class CoverEditor(QDialog):
             if page in self._page_images:
                 self._set_result(self._page_images[page])
             else:
-                self._set_result(None, "渲染中…")
+                self._set_result(None, tr("渲染中…"))
                 self._render_async(page)
         elif mode == 2:
             img = self.crop.result()
-            self._set_result(img, "" if img else "還沒選圖片")
+            self._set_result(img, "" if img else tr("還沒選圖片"))
         else:
             self._set_result(skin.cloth_cover(self.cloth_title.text().strip(), self.cloth_author.text().strip(),
                                               self.cloth_color))
@@ -357,7 +358,7 @@ class CoverEditor(QDialog):
         mode = self.group.checkedId()
         wanted = 0 if mode == 0 else (self.page_spin.value() - 1 if mode == 1 else None)
         if req == self._req and page == wanted:
-            self._set_result(img if not img.isNull() else None, "" if not img.isNull() else "這頁渲染失敗")
+            self._set_result(img if not img.isNull() else None, "" if not img.isNull() else tr("這頁渲染失敗"))
 
     # ---- 套用 -----------------------------------------------------------
     def _current_image(self, mode: int) -> QImage | None:
@@ -374,7 +375,7 @@ class CoverEditor(QDialog):
         mode = self.group.checkedId()
         image = self._current_image(mode)
         if image is None or image.isNull():
-            self.preview.set_image(None, "頁面還在渲染，請稍候再按套用")
+            self.preview.set_image(None, tr("頁面還在渲染，請稍候再按套用"))
             return
         self._result = image
         kind, meta = {

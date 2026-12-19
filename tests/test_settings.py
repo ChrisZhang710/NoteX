@@ -1,0 +1,171 @@
+"""設定視窗：主題、語言、打字字型、Python 套件（prefs 寫在暫存資料夾，見 conftest）。"""
+
+import sys
+from pathlib import Path
+
+import matplotlib
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from notex import prefs
+from notex.ui import settings, style
+from notex.ui.settings import SettingsDialog
+
+FONT = Path(matplotlib.__file__).parent / "mpl-data" / "fonts" / "ttf" / "DejaVuSerif.ttf"
+
+
+@pytest.fixture
+def dlg():
+    d = SettingsDialog()
+    yield d
+    if d.proc is not None:
+        d.proc.waitForFinished(30_000)
+    d.deleteLater()
+    QApplication.processEvents()
+
+
+@pytest.fixture(autouse=True)
+def _restore_prefs():
+    saved = dict(prefs._load())
+    mode = style.mode()
+    yield
+    prefs._cache = saved
+    prefs.set("theme", saved.get("theme", "system"))
+    style.set_mode(mode)
+
+
+def test_theme_choice_overrides_windows(dlg):
+    dlg.set_theme("dark")
+    assert style.is_dark() and prefs.get("theme") == "dark"
+    dlg.set_theme("light")
+    assert not style.is_dark()
+    prefs.reload()
+    assert prefs.get("theme") == "light"   # 真的寫進檔案
+
+
+def test_language_needs_restart(dlg):
+    dlg.lang_box.setCurrentIndex(dlg.lang_box.findData("en"))
+    assert prefs.get("language") == "en"
+    assert not dlg.btn_restart.isHidden() and "Restart" in dlg.lang_note.text()
+    fired = []
+    dlg.restartRequested.connect(lambda: fired.append(1))
+    dlg.btn_restart.click()
+    assert fired == [1]
+    dlg2 = SettingsDialog()
+    dlg2.lang_box.setCurrentIndex(dlg2.lang_box.findData("zh_TW"))
+    assert dlg2.btn_restart.isHidden()     # 改回現在的語言：不用重新啟動
+    dlg2.deleteLater()
+
+
+def test_import_font_and_typing_font(dlg, tmp_path):
+    assert FONT.is_file()
+    dlg.import_font_files([FONT])
+    assert FONT.name in prefs.get("fonts") and (prefs.fonts_dir() / FONT.name).is_file()
+    assert prefs.get("typing_font") == "DejaVu Serif"            # 匯入後自動選它
+    assert style.typing_font(20).family() == "DejaVu Serif"
+    gen = style.typing_generation[0]
+    dlg.font_default.click()
+    assert prefs.get("typing_font") == "" and style.typing_generation[0] == gen + 1
+    assert "DejaVu Serif" in settings.load_fonts()               # 下次啟動也會載入
+    dlg.font_list.setCurrentRow(0)
+    dlg.btn_font_remove.click()
+    assert FONT.name not in prefs.get("fonts")
+
+
+def test_bad_font_file_is_refused(tmp_path):
+    bad = tmp_path / "fake.ttf"
+    bad.write_bytes(b"not a font")
+    assert settings.import_font(bad) == []
+    assert not (prefs.fonts_dir() / "fake.ttf").exists()
+
+
+def test_textbox_uses_typing_font(tmp_path):
+    from notex.ui import ink
+
+    style.set_typing_font("Arial")
+    try:
+        assert ink.layout_rich("abc", 20, 500, typing=True).font.family() == "Arial"
+        assert ink.layout_rich("abc", 20, 500).font.family() != "Arial"   # 介面文字不受影響
+    finally:
+        style.set_typing_font("")
+
+
+def _fake_package(name: str, version: str) -> Path:
+    root = prefs.packages_dir()
+    (root / name).mkdir(exist_ok=True)
+    (root / name / "__init__.py").write_text("VALUE = 42\n", encoding="utf-8")
+    dist = root / f"{name}-{version}.dist-info"
+    dist.mkdir(exist_ok=True)
+    (dist / "METADATA").write_text("Name: x\n", encoding="utf-8")
+    (dist / "RECORD").write_text(f"{name}/__init__.py,,\n{dist.name}/METADATA,,\n{dist.name}/RECORD,,\n",
+                                 encoding="utf-8")
+    return dist
+
+
+def test_packages_list_and_uninstall(dlg):
+    dist = _fake_package("notexdemo", "1.2")
+    (prefs.packages_dir() / "mytool.py").write_text("X = 1\n", encoding="utf-8")
+    dlg._fill_packages()
+    texts = [dlg.pkg_list.item(i).text() for i in range(dlg.pkg_list.count())]
+    assert "notexdemo  1.2" in texts and any("mytool.py" in t for t in texts)
+    assert "notexdemo" not in settings.loose_items()
+    dlg.pkg_list.setCurrentRow(texts.index("notexdemo  1.2"))
+    dlg.btn_pkg_remove.click()
+    assert not dist.exists() and not (prefs.packages_dir() / "notexdemo").exists()
+    assert (prefs.packages_dir() / "mytool.py").exists()        # 自己放的不動
+    (prefs.packages_dir() / "mytool.py").unlink()
+
+
+def test_pip_install_runs_in_background(dlg, monkeypatch):
+    """不真的下載：把 Python 換成只印出參數的指令，確認命令列與結束後的處理。"""
+    monkeypatch.setattr(settings, "find_python",
+                        lambda: [sys.executable, "-c", "import sys; print(' '.join(sys.argv[1:]))"])
+    assert dlg.install(["sympy-extra"])
+    assert not dlg.install(["again"])      # 一次只裝一個
+    assert dlg.proc.waitForFinished(30_000)
+    QApplication.processEvents()
+    log = dlg.pkg_log.toPlainText()
+    assert "--target" in log and str(prefs.packages_dir()) in log and "sympy-extra" in log
+    assert dlg.proc is None and dlg.btn_install.isEnabled()
+
+
+def test_kernel_loads_user_packages_and_startup_code():
+    from notex.mathx.kernel import KernelSession
+
+    dist = _fake_package("notexdemo", "1.0")
+    prefs.set("startup_code", "import notexdemo\nanswer = notexdemo.VALUE + 1")
+    k = KernelSession(bootstrap="x = 1")
+    try:
+        k.start()
+        assert k.execute("print(answer)").text().strip() == "43"
+        assert k.startup_error == ""
+        prefs.set("startup_code", "import no_such_module_here")
+        k.restart()
+        assert "no_such_module_here" in k.startup_error           # 出錯也照樣能用
+        assert k.execute("print(x)").text().strip() == "1"
+    finally:
+        k.shutdown()
+        prefs.set("startup_code", "")
+        settings.uninstall(dist)
+
+
+def test_shelf_has_settings_button(tmp_path):
+    from notex.core.importer import BookImporter
+    from notex.core.library import Library
+    from notex.render.client import RenderClient
+    from notex.ui.shelf import ShelfWindow
+
+    lib = Library(tmp_path / "lib")
+    client = RenderClient()
+    shelf = ShelfWindow(lib, BookImporter(lib, client), client)
+    try:
+        shelf.btn_settings.click()
+        QApplication.processEvents()
+        opened = [w for w in QApplication.topLevelWidgets() if isinstance(w, SettingsDialog) and w.isVisible()]
+        assert opened
+        for w in opened:
+            w.close()
+    finally:
+        shelf.deleteLater()
+        client.shutdown()
+        lib.close()

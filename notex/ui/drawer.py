@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEd
                                QPushButton, QStackedWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..core.pagenum import PageNumbers
+from ..i18n import tr
 from . import style
 
 TOC, MARKS, NOTES, SNIPS, SEARCH = range(5)
@@ -59,7 +60,7 @@ class Drawer(QFrame):
         tabs.setSpacing(2)
         self.segments = segments
         self.tabs: list[QPushButton] = []
-        for i, name in enumerate(("目錄", "書籤", "筆記", "錯題", "搜尋")):
+        for i, name in enumerate((tr("目錄"), tr("書籤"), tr("筆記"), tr("錯題"), tr("搜尋"))):
             b = QPushButton(name)
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -84,15 +85,15 @@ class Drawer(QFrame):
         self.snips.setSpacing(4)
         self.snips.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.snips.customContextMenuRequested.connect(self._snip_menu)
-        self.empty_snips = self._hint("錯題本是空的。用 Ctrl+Shift+S 截圖題目，會自動收進這裡，點一下就回到那一頁。")
+        self.empty_snips = self._hint(tr("錯題本是空的。用 Ctrl+Shift+S 截圖題目，會自動收進這裡，點一下就回到那一頁。"))
         self.hits = self._list()
         self.hits.setWordWrap(True)
-        self.empty_toc = self._hint("這本書沒有內建目錄。")
-        self.empty_marks = self._hint("還沒有書籤。按工具列的 ☆ 或 Ctrl+D 把目前頁加入書籤。")
-        self.empty_notes = self._hint("還沒有便利貼或文字方塊。按 N 在滑鼠的位置新增便利貼。")
+        self.empty_toc = self._hint(tr("這本書沒有內建目錄。"))
+        self.empty_marks = self._hint(tr("還沒有書籤。按工具列的 ☆ 或 Ctrl+D 把目前頁加入書籤。"))
+        self.empty_notes = self._hint(tr("還沒有便利貼或文字方塊。按 N 在滑鼠的位置新增便利貼。"))
 
         self.query = QLineEdit()
-        self.query.setPlaceholderText("搜尋內文與自己的筆記")
+        self.query.setPlaceholderText(tr("搜尋內文與自己的筆記"))
         self.query.setClearButtonEnabled(True)
         self.status = self._hint("")
         self.status.setStyleSheet("padding: 4px 2px;")
@@ -210,7 +211,7 @@ class Drawer(QFrame):
         if item is None:
             return
         menu, snip_id = QMenu(self), item.data(_SNIP)
-        for action, name in (("copy", "複製圖片"), ("done", "標記／取消「已複習」"), ("delete", "從錯題本刪除")):
+        for action, name in (("copy", tr("複製圖片")), ("done", tr("標記／取消「已複習」")), ("delete", tr("從錯題本刪除"))):
             menu.addAction(name).triggered.connect(
                 lambda _=False, a=action: self.snipAction.emit(a, snip_id))
         menu.exec(self.snips.viewport().mapToGlobal(pos))

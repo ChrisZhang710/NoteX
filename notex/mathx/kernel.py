@@ -24,6 +24,7 @@ from pathlib import Path
 from jupyter_client.kernelspec import KernelSpecManager
 from jupyter_client.manager import KernelManager
 
+from ..i18n import tr
 from ..paths import is_frozen, local_app_dir, self_command
 
 KERNEL_NAME = "notex-python"
@@ -91,6 +92,7 @@ class KernelSession:
         self.bootstrap = bootstrap
         self.km: KernelManager | None = None
         self.kc = None
+        self.startup_error = ""
 
     # ---- 生命週期 -------------------------------------------------------
     def start(self, timeout: float = 60.0) -> float:
@@ -112,7 +114,26 @@ class KernelSession:
         if self.bootstrap:
             res = self.execute(self.bootstrap, timeout=timeout)
             if res.status != "ok":
-                raise RuntimeError(f"核心初始化失敗：{res.text()}")
+                raise RuntimeError(tr("核心初始化失敗：{text}", text=res.text()))
+            self._user_setup(timeout)
+
+    def _user_setup(self, timeout: float) -> None:
+        """使用者自己的套件資料夾加進 sys.path，再跑設定視窗裡的「啟動時執行的程式碼」。
+
+        放在最後面（append）：內建的 numpy、sympy 優先，使用者的套件不會把它們換掉而弄壞計算紙。
+        啟動程式碼出錯不讓核心起不來，錯誤留在 startup_error 給介面顯示。
+        """
+        from .. import prefs
+
+        self.startup_error = ""
+        folder = str(prefs.packages_dir())
+        self.execute(f"import sys as _s\nif {folder!r} not in _s.path: _s.path.append({folder!r})\ndel _s",
+                     timeout=timeout)
+        code = (prefs.get("startup_code", "") or "").strip()
+        if code:
+            res = self.execute(code, timeout=timeout)
+            if res.status != "ok":
+                self.startup_error = res.text().strip()[-400:]
 
     def interrupt(self) -> None:
         """中斷目前執行（變數保留），等同 Jupyter 的 ■。"""
@@ -168,7 +189,7 @@ class KernelSession:
                     break
                 if not self.is_alive():
                     result.status = "error"
-                    result.outputs.append({"type": "error", "ename": "KernelDied", "evalue": "計算核心意外結束", "traceback": []})
+                    result.outputs.append({"type": "error", "ename": "KernelDied", "evalue": tr("計算核心意外結束"), "traceback": []})
                     break
                 continue
             if msg["parent_header"].get("msg_id") != msg_id:
@@ -180,7 +201,7 @@ class KernelSession:
                     room = MAX_STREAM_CHARS - stream_chars
                     stream_chars += len(text)
                     if len(text) >= room:
-                        text = text[:room] + "\n…（輸出太多，後面省略）"
+                        text = text[:room] + "\n" + tr("…（輸出太多，後面省略）")
                     last = result.outputs[-1] if result.outputs else None
                     if last and last["type"] == "stream" and last["name"] == content["name"]:
                         last["text"] += text

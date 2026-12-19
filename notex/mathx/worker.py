@@ -18,6 +18,7 @@ import threading
 
 from PySide6.QtCore import QObject, Signal
 
+from ..i18n import tr
 from .kernel import ExecResult, KernelSession
 
 
@@ -135,7 +136,7 @@ class KernelWorker(QObject):
             seconds = session.start()
         except Exception as exc:  # noqa: BLE001 - 任何啟動失敗都要回報給介面
             self._close_session()
-            return f"計算核心無法啟動：{exc}"
+            return tr("計算核心無法啟動：{exc}", exc=exc)
         self._emit(self.ready, seconds)
         return None
 

@@ -16,6 +16,7 @@ from PySide6.QtGui import QImage, QPainter
 from ..core.annotations import AnnotationStore, Note
 from ..core.library import Book, Library, PageEntry
 from ..core.pagenum import PageNumbers
+from ..i18n import tr
 from ..render.export import export_main
 from . import ink
 
@@ -58,7 +59,7 @@ def build_job(library: Library, book: Book, info: dict, dest: Path) -> dict:
             "label": label if e.kind == "pdf" or not label else f"{label}+",
             "strokes": [{"tool": s.tool, "color": s.color, "width": s.width, "points": s.points}
                         for s in store.strokes(e.key)],
-            "notes": [{"x": n.x, "y": n.y, "body": n.body or ("（手寫便利貼）" if n.ink else ""), "color": n.color}
+            "notes": [{"x": n.x, "y": n.y, "body": n.body or (tr("（手寫便利貼）") if n.ink else ""), "color": n.color}
                       for n in notes if n.kind == "sticky"],
             "images": [_textbox_image(n) for n in notes if n.on_page and n.body.strip()]})
     return {"src": str(book.file_path), "dest": str(dest), "pages": pages,
@@ -105,7 +106,7 @@ class PdfExporter(QObject):
                 self._end("" if kind == "done" else rest[0])
                 return
         if not alive:
-            self._end("匯出行程意外結束")
+            self._end(tr("匯出行程意外結束"))
 
     def _end(self, error: str) -> None:
         self._timer.stop()

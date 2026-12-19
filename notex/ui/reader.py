@@ -29,11 +29,12 @@ import math
 
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QGuiApplication, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut)
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QScrollArea, QSlider,
+from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QScrollArea, QSlider,
                                QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
 from .. import APP_NAME
+from ..i18n import tr
 from ..core.library import Book, Library, LibraryError, PageEntry
 from ..core.pagenum import PageNumbers
 from ..core.snips import SnipStore
@@ -53,6 +54,9 @@ from .math_panel import MathPanel
 from .page_curl import PageCurlWidget
 from .pencil_case import PencilCase
 from .ref_window import RENDER_SCALE, RefWindow
+from .settings import open_settings
+from .text_select import TextSelection
+from .translate_popup import TranslatePopup
 from .snip import SnipOverlay, add_caption
 
 PREFETCH = 2
@@ -66,7 +70,8 @@ TURN_SPEEDS = {"慢": 0.8, "標準": 0.45, "快": 0.25, "不要動畫": 0.0}  # 
 TOOL_CURSORS = {"hand": Qt.CursorShape.OpenHandCursor, "pen": Qt.CursorShape.CrossCursor,
                 "highlighter": Qt.CursorShape.CrossCursor, "eraser": Qt.CursorShape.BlankCursor,
                 "shape": Qt.CursorShape.CrossCursor, "lasso": Qt.CursorShape.CrossCursor,
-                "text": Qt.CursorShape.IBeamCursor, "sticky": Qt.CursorShape.PointingHandCursor}
+                "text": Qt.CursorShape.IBeamCursor, "sticky": Qt.CursorShape.PointingHandCursor,
+                "select": Qt.CursorShape.IBeamCursor}
 
 
 LAYER_MARGIN = (0.15, 0.6)      # 快取圖層比看得到的範圍左右各多 15%、上下各多 60%（捲動多半是上下）
@@ -162,6 +167,7 @@ class PageCanvas(QWidget):
         hi = reader.hires
         annot = reader.annot
         content = (reader.page_key() if reader.pages else None, reader.zoom, dpr, reader.page_tint == "night",
+                   style.typing_generation[0],
                    r.getRect(), reader.is_grid(),
                    (base[0].cacheKey(), base[1]) if base is not None else None,
                    (hi["image"].cacheKey(), hi["clip"]) if hi and hi["page"] == reader.page and hi.get("image")
@@ -303,6 +309,10 @@ class PageCanvas(QWidget):
             if tab is not None:
                 annot.click_tab(tab)
                 return
+            if self._tool() == "select":
+                reader.translator.dismiss()
+                reader.textsel.press(ev.position(), self.page_rect().topLeft(), reader.zoom)
+                return
             if self._tool() != "hand" and annot.press(self._tool(), ev.position(), self.page_rect().topLeft(),
                                                       reader.zoom):
                 return
@@ -324,6 +334,10 @@ class PageCanvas(QWidget):
         if annot is None:
             return
         origin = self.page_rect().topLeft()
+        if self._tool() == "select":
+            if ev.buttons() & Qt.MouseButton.LeftButton:
+                reader.textsel.move(ev.position(), origin, reader.zoom)
+            return
         annot.move(self._tool(), ev.position(), origin, reader.zoom,
                    straight=bool(ev.modifiers() & Qt.KeyboardModifier.ShiftModifier))
         tab = annot.tab_at(ev.position(), origin, reader.zoom) if not ev.buttons() else None
@@ -344,6 +358,11 @@ class PageCanvas(QWidget):
             if link is not None and moved <= 4 and ev.button() == Qt.MouseButton.LeftButton:
                 self.reader.links.activate(link)  # 點一下＝跳過去；按住拖曳仍然是平移
             return
+        if self._tool() == "select":
+            if ev.button() == Qt.MouseButton.LeftButton and self.reader.textsel.anchor is not None:
+                if self.reader.textsel.release():
+                    self.reader.translate_selection()
+            return
         if self.reader.annot is not None:
             self.reader.annot.release(self._tool(), ev.position(), self.page_rect().topLeft(), self.reader.zoom)
 
@@ -356,6 +375,10 @@ class PageCanvas(QWidget):
     def mouseDoubleClickEvent(self, ev) -> None:
         reader = self.reader
         annot = reader.annot
+        if self._tool() == "select":
+            if reader.textsel.select_word(ev.position(), self.page_rect().topLeft(), reader.zoom):
+                reader.translate_selection()
+            return
         if annot is not None:
             origin = self.page_rect().topLeft()
             tab = annot.tab_at(ev.position(), origin, reader.zoom)
@@ -426,14 +449,14 @@ class BottomBar(QWidget):
         self.label.setFont(style.font(9.5, "medium"))
         self.label.setMinimumWidth(150)
         self.label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.btn_prev = MetalButton("‹  上一頁")
-        self.btn_prev.setToolTip("翻到上一頁（← 或 PageUp）")
-        self.btn_next = MetalButton("下一頁  ›")
-        self.btn_next.setToolTip("翻到下一頁（→、PageDown 或空白鍵）")
-        self.btn_grid = MetalButton("＋ 方格紙")
-        self.btn_grid.setToolTip("在這頁後面插入一張方格紙頁（Ctrl+Shift+G）")
+        self.btn_prev = MetalButton(tr("‹  上一頁"))
+        self.btn_prev.setToolTip(tr("翻到上一頁（← 或 PageUp）"))
+        self.btn_next = MetalButton(tr("下一頁  ›"))
+        self.btn_next.setToolTip(tr("翻到下一頁（→、PageDown 或空白鍵）"))
+        self.btn_grid = MetalButton(tr("＋ 方格紙"))
+        self.btn_grid.setToolTip(tr("在這頁後面插入一張方格紙頁（Ctrl+Shift+G）"))
         self.btn_out = MetalButton("－")
-        self.btn_fit = MetalButton("適合頁面")
+        self.btn_fit = MetalButton(tr("適合頁面"))
         self.btn_in = MetalButton("＋")
         self.zoom_label = QLabel()
         style.sheet(self.zoom_label, "color: @text2;")
@@ -490,39 +513,43 @@ class ReaderWindow(QWidget):
 
         # ---- 工具列 ----
         self.bar = MetalBar("", self)
-        back = MetalButton("書櫃", kind="back")
-        back.setToolTip("回書櫃（Esc）")
+        back = MetalButton(tr("書櫃"), kind="back")
+        back.setToolTip(tr("回書櫃（Esc）"))
         back.clicked.connect(self.close_book)
         self.bar.add_left(back)
-        self.btn_drawer = MetalButton("目錄")
-        self.btn_drawer.setToolTip("目錄、書籤、筆記（Ctrl+T）、搜尋（Ctrl+F）")
+        self.btn_drawer = MetalButton(tr("目錄"))
+        self.btn_drawer.setToolTip(tr("目錄、書籤、筆記（Ctrl+T）、搜尋（Ctrl+F）"))
         self.btn_drawer.clicked.connect(self.toggle_drawer)
         self.bar.add_left(self.btn_drawer)
-        self.btn_back = MetalButton("↩ 返回")
-        self.btn_back.setToolTip("回到跳頁之前的位置（Alt+←）")
+        self.btn_back = MetalButton(tr("↩ 返回"))
+        self.btn_back.setToolTip(tr("回到跳頁之前的位置（Alt+←）"))
         self.btn_back.clicked.connect(self.go_back)
         self.btn_back.hide()
         self.bar.add_left(self.btn_back)
         self.jumps: list[str] = []       # 跳頁之前的 page_key，最近的在最後
         self._link_press: dict | None = None  # 捲頁檢視上按下的連結
         self.links = LinkLayer(self)
+        self.textsel = TextSelection(self)          # 選字翻譯工具
+        self.translator = TranslatePopup(self)
+        self.translator.stickyRequested.connect(self.add_sticky_to_page)
+        self.textsel.selectionChanged.connect(lambda: self.canvas.update())
         self.btn_mark = MetalButton("☆")
-        self.btn_mark.setToolTip("把這頁加入／移出書籤（Ctrl+D）")
+        self.btn_mark.setToolTip(tr("把這頁加入／移出書籤（Ctrl+D）"))
         self.btn_mark.clicked.connect(self.toggle_bookmark)
         self.btn_page = MetalButton("")
-        self.btn_page.setToolTip("跳到課本第幾頁（Ctrl+G）")
+        self.btn_page.setToolTip(tr("跳到課本第幾頁（Ctrl+G）"))
         self.btn_page.clicked.connect(self.ask_go_to)
-        self.btn_math = MetalButton("計算紙")
-        self.btn_math.setToolTip("Python／SymPy 計算紙（Ctrl+M）")
+        self.btn_math = MetalButton(tr("計算紙"))
+        self.btn_math.setToolTip(tr("Python／SymPy 計算紙（Ctrl+M）"))
         self.btn_math.clicked.connect(self.toggle_math)
-        self.btn_view = MetalButton("顯示 ▾")
-        self.btn_view.setToolTip("紙張顏色、翻頁動畫、截圖標註")
+        self.btn_view = MetalButton(tr("顯示 ▾"))
+        self.btn_view.setToolTip(tr("紙張顏色、翻頁動畫、截圖標註"))
         self.btn_view.clicked.connect(self._view_menu)
-        self.btn_ai = MetalButton("問 AI")
-        self.btn_ai.setToolTip("內建 AI 問答（Ctrl+J）；截圖並問 Ctrl+Shift+A")
+        self.btn_ai = MetalButton(tr("問 AI"))
+        self.btn_ai.setToolTip(tr("內建 AI 問答（Ctrl+J）；截圖並問 Ctrl+Shift+A"))
         self.btn_ai.clicked.connect(self.toggle_ai)
-        self.btn_hw = MetalButton("手寫計算")
-        self.btn_hw.setToolTip("右側方格紙手寫算式，按「解」或「＝」直接算（Ctrl+K）")
+        self.btn_hw = MetalButton(tr("手寫計算"))
+        self.btn_hw.setToolTip(tr("右側方格紙手寫算式，按「解」或「＝」直接算（Ctrl+K）"))
         self.btn_hw.clicked.connect(self.toggle_hw)
         for b in (self.btn_mark, self.btn_page, self.btn_view, self.btn_math, self.btn_hw, self.btn_ai):
             self.bar.add_right(b)
@@ -572,7 +599,7 @@ class ReaderWindow(QWidget):
         self.found: dict[str, list] = {}  # 搜尋結果：page_key → [[x0,y0,x1,y1], …]，畫在頁面上
         self.searcher = BookSearch(client, self)
         self.searcher.hit.connect(self._search_hit)
-        self.searcher.progress.connect(lambda i, n: self.drawer.status.setText(f"搜尋中… {i} / {n} 頁"))
+        self.searcher.progress.connect(lambda i, n: self.drawer.status.setText(tr("搜尋中… {i} / {n} 頁", i=i, n=n)))
         self.searcher.finished.connect(self._search_finished)
         middle = QHBoxLayout()
         middle.setContentsMargins(0, 0, 0, 0)
@@ -673,6 +700,7 @@ class ReaderWindow(QWidget):
             ("H", lambda: self.pencil.set_tool("highlighter")), ("E", lambda: self.pencil.set_tool("eraser")),
             ("S", lambda: self.pencil.set_tool("shape")), ("L", lambda: self.pencil.set_tool("lasso")),
             ("T", lambda: self.pencil.set_tool("text")), ("N", self.new_sticky_at_cursor),
+            ("R", lambda: self.pencil.set_tool("select")), ("Ctrl+C", self.copy_selected_text),
             ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+Shift+S", self.start_snip), ("Ctrl+Shift+N", self.toggle_all_notes),
             ("Ctrl+Shift+G", self.insert_grid_page), ("Ctrl+M", self.toggle_math), ("Ctrl+.", self.math.interrupt),
@@ -695,10 +723,10 @@ class ReaderWindow(QWidget):
             doc = self.client.open(book.file_path).result(timeout=120)
         except Exception as exc:
             if isinstance(exc, TimeoutError):
-                reason = "讀檔逾時（檔案太大或渲染行程沒有回應），請再試一次"
+                reason = tr("讀檔逾時（檔案太大或渲染行程沒有回應），請再試一次")
             else:  # 有的例外沒有訊息（str 是空字串）
                 reason = (str(exc).strip().splitlines() or [type(exc).__name__])[0]
-            QMessageBox.critical(self, APP_NAME, f"無法開啟「{book.title}」：\n{reason}")
+            QMessageBox.critical(self, APP_NAME, tr("無法開啟「{title}」：\n{reason}", title=book.title, reason=reason))
             return False
         self.book, self.doc = book, doc
         self._dispose_annotator()
@@ -707,6 +735,8 @@ class ReaderWindow(QWidget):
         self.nums = PageNumbers(doc["labels"], book.page_offset)
         self.fit_images, self.hires, self.pending = {}, None, {}
         self.links.reset()
+        self.textsel.reset()
+        self.translator.dismiss()
         self._close_references()
         self.trim = False
         self.jumps = []
@@ -761,6 +791,8 @@ class ReaderWindow(QWidget):
         self.canvas.drop_layer()
         self._clear_search()
         self.links.reset()
+        self.textsel.reset()
+        self.translator.dismiss()
         self._close_references()
         self._dispose_annotator()
         self.math.set_book(None)
@@ -865,16 +897,16 @@ class ReaderWindow(QWidget):
             return ""
         src = self._pdf_before(i)
         label = self.nums.label(src) if src is not None else "?"
-        return f"方格紙（第 {label} 頁後）" if self.is_grid(i) else f"第 {label} 頁"
+        return tr("方格紙（第 {label} 頁後）", label=label) if self.is_grid(i) else tr("第 {label} 頁", label=label)
 
     def page_tag(self, key: str) -> str:
         """計算紙格子上的頁碼籤：「p.237」「p.237 方格紙」。"""
         i = self.index_of(key)
         if i is None or not self.nums:
-            return "（頁已刪除）"
+            return tr("（頁已刪除）")
         src = self._pdf_before(i)
         label = f"p.{self.nums.label(src)}" if src is not None else "p.?"
-        return f"{label} 方格紙" if self.is_grid(i) else label
+        return tr("{label} 方格紙", label=label) if self.is_grid(i) else label
 
     def go_to_key(self, key: str) -> None:
         """跳頁（連結、目錄、書籤、搜尋、輸入頁碼都走這裡），並記住原本的位置給「返回」用。"""
@@ -1062,7 +1094,7 @@ class ReaderWindow(QWidget):
 
     def _next_unavailable(self) -> None:
         if self.doc and self.page + 1 >= self.page_count():
-            show_toast(self, "已經是最後一頁", 1500)
+            show_toast(self, tr("已經是最後一頁"), 1500)
         elif self.doc and not self.curl.isAnimating():
             self.go_to(self.page + 1)
 
@@ -1085,6 +1117,11 @@ class ReaderWindow(QWidget):
         self._update_ribbon()
         self._relayout_cards()
         self.links.page_changed()
+        self.translator.dismiss()
+        if self.pencil.tool == "select":
+            self.textsel.page_changed()
+        else:
+            self.textsel.clear()
         if self.trim:
             self._apply_trim()
 
@@ -1183,7 +1220,10 @@ class ReaderWindow(QWidget):
     def _on_failed(self, req_id: int, message: str) -> None:
         info = self.pending.pop(req_id, None)
         if info is not None:
-            show_toast(self, f"第 {info[1] + 1} 頁{'截圖' if info[0] == 'snip' else '渲染'}失敗：{(message.splitlines() or ['未知錯誤'])[0]}", 4000)
+            reason = (message.splitlines() or [tr("未知錯誤")])[0]
+            text = (tr("第 {n} 頁截圖失敗：{reason}", n=info[1] + 1, reason=reason) if info[0] == "snip"
+                    else tr("第 {n} 頁渲染失敗：{reason}", n=info[1] + 1, reason=reason))
+            show_toast(self, text, 4000)
 
     def _show_curl(self) -> None:
         front = self.fit_images.get(self.page)
@@ -1233,7 +1273,7 @@ class ReaderWindow(QWidget):
         if self.doc:
             self.zoom = self._fit_page_zoom()
             self._resize_canvas()
-        show_toast(self, "顯示卡不支援捲頁動畫，改用一般翻頁。", 4000)
+        show_toast(self, tr("顯示卡不支援捲頁動畫，改用一般翻頁。"), 4000)
 
     # ---- 頁碼、書籤、抽屜 ---------------------------------------------------
     def _update_labels(self) -> None:
@@ -1268,15 +1308,15 @@ class ReaderWindow(QWidget):
         if not self.nums:
             return
         text, ok = QInputDialog.getText(
-            self, "跳到第幾頁",
-            "輸入課本上印的頁碼（例如 237、xii），或 #37 表示檔案的第 37 頁：",
+            self, tr("跳到第幾頁"),
+            tr("輸入課本上印的頁碼（例如 237、xii），或 #37 表示檔案的第 37 頁："),
             text=self.nums.label(self._pdf_before(self.page) or 0))
         if not ok:
             return
         index = self.nums.resolve(text)
         if index is None:
-            show_toast(self, f"找不到第「{text.strip()}」頁" + ("" if self.nums.real else
-                                                           "（可在書櫃右鍵「設定印刷頁碼」校正）"), 3500)
+            show_toast(self, tr("找不到第「{page}」頁", page=text.strip()) + ("" if self.nums.real else
+                                                                tr("（可在書櫃右鍵「設定印刷頁碼」校正）")), 3500)
             return
         self.go_to_key(f"p{index}")
 
@@ -1291,7 +1331,7 @@ class ReaderWindow(QWidget):
         self._update_labels()
         self._update_ribbon()
         self.canvas.update()
-        show_toast(self, "已加入書籤" if on else "已移除書籤", 1200)
+        show_toast(self, tr("已加入書籤") if on else tr("已移除書籤"), 1200)
 
     def _reload_bookmarks(self) -> None:
         marks = self.library.bookmarks(self.book.id) if self.book else []
@@ -1368,7 +1408,7 @@ class ReaderWindow(QWidget):
             return
         if action == "copy":
             QGuiApplication.clipboard().setImage(QImage(str(snip.path)))
-            show_toast(self, "已複製圖片", 1200)
+            show_toast(self, tr("已複製圖片"), 1200)
         elif action == "done":
             self.snips.set_done(snip.id, not snip.done)
         elif action == "delete":
@@ -1417,11 +1457,11 @@ class ReaderWindow(QWidget):
 
     def _search_finished(self, pages: int, stopped: bool) -> None:
         if stopped:
-            text = f"符合的地方太多，只列前 {pages} 頁。多打幾個字縮小範圍。"
+            text = tr("符合的地方太多，只列前 {pages} 頁。多打幾個字縮小範圍。", pages=pages)
         elif self.drawer.hits.count():
-            text = f"找到 {self.drawer.hits.count()} 筆"
+            text = tr("找到 {n} 筆", n=self.drawer.hits.count())
         else:
-            text = "找不到。掃描版的書沒有文字可以搜尋。"
+            text = tr("找不到。掃描版的書沒有文字可以搜尋。")
         self.drawer.status.setText(text)
 
     def _clear_search(self) -> None:
@@ -1437,30 +1477,31 @@ class ReaderWindow(QWidget):
     # ---- 顯示設定 -------------------------------------------------------------
     def _view_menu(self) -> None:
         menu = QMenu(self)
-        menu.addSection("紙張顏色")
+        menu.addSection(tr("紙張顏色"))
         for mode, name in tint.MODES.items():
             a = menu.addAction(name)
             a.setCheckable(True)
             a.setChecked(mode == self.page_tint)
             a.triggered.connect(lambda _=False, m=mode: self.set_page_tint(m))
-        menu.addSection("翻頁動畫")
+        menu.addSection(tr("翻頁動畫"))
         for name, seconds in TURN_SPEEDS.items():
-            a = menu.addAction(name)
+            a = menu.addAction(tr(name))
             a.setCheckable(True)
             a.setChecked(abs(self.curl.turn_duration - seconds) < 0.01)
             a.triggered.connect(lambda _=False, s=seconds: self.set_turn_duration(s))
         menu.addSeparator()
-        a = menu.addAction("裁掉白邊（Ctrl+3）")
+        a = menu.addAction(tr("裁掉白邊（Ctrl+3）"))
         a.setCheckable(True)
         a.setChecked(self.trim)
         a.triggered.connect(lambda _=False: self.toggle_trim())
-        a = menu.addAction("截圖附上書名與頁碼")
+        a = menu.addAction(tr("截圖附上書名與頁碼"))
         a.setCheckable(True)
         a.setChecked(self.library.setting("snip_caption", True))
         a.triggered.connect(lambda on: self.library.set_setting("snip_caption", bool(on)))
         menu.addSeparator()
-        menu.addAction("手寫計算板（Ctrl+K）", self.toggle_hw)
-        menu.addAction("AI 設定（Claude／Gemini／Llama）…", self.open_ai_settings)
+        menu.addAction(tr("手寫計算板（Ctrl+K）"), self.toggle_hw)
+        menu.addAction(tr("AI 設定（Claude／Gemini／Llama）…"), self.open_ai_settings)
+        menu.addAction(tr("⚙ 設定…"), lambda: open_settings(self))
         menu.exec(self.btn_view.mapToGlobal(self.btn_view.rect().bottomLeft()))
 
     def set_page_tint(self, mode: str) -> None:
@@ -1536,7 +1577,7 @@ class ReaderWindow(QWidget):
     def _ai_context(self) -> str:
         if self.book is None or not self.pages:
             return ""
-        return f"《{self.book.title}》的{self.page_title(self.page)}"
+        return tr("《{title}》的{page}", title=self.book.title, page=self.page_title(self.page))
 
     def _page_image_for_ai(self) -> QImage | None:
         """目前頁（含劃記）給 AI 看。"""
@@ -1549,12 +1590,34 @@ class ReaderWindow(QWidget):
             img = self.annot.paint_snip(img.copy(), self.page, scale, (0.0, 0.0, w, h))
         return img
 
+    # ---- 選字翻譯 ---------------------------------------------------------
+    def translate_selection(self) -> None:
+        """把選到的字交給翻譯小窗，放在選取範圍下面。"""
+        text = self.textsel.text()
+        r = self.textsel.rect()
+        if not text or r is None:
+            return
+        origin, z = self.canvas.page_rect().topLeft(), self.zoom
+        area = QRectF(origin.x() + r.x() * z, origin.y() + r.y() * z, r.width() * z, r.height() * z)
+        top_left = self.canvas.mapTo(self, area.topLeft().toPoint())
+        self.translator.run(text)
+        self.translator.show_near(QRect(top_left, area.size().toSize()))
+
+    def copy_selected_text(self) -> None:
+        """Ctrl+C：焦點在可選字的標籤（翻譯小窗的譯文）上而且有選字時，複製那段；否則複製選到的 PDF 文字。"""
+        focus = QApplication.focusWidget()
+        if isinstance(focus, QLabel) and focus.hasSelectedText():
+            QApplication.clipboard().setText(focus.selectedText())
+            return
+        if self.textsel.copy():
+            show_toast(self, tr("已複製選取的文字"), 1500)
+
     def add_sticky_to_page(self, text: str) -> None:
         if self.annot is None or not self.pages:
             return
         w, h = self.page_size_pt()
         self.annot.add_sticky(text, QPointF(w * 0.5, h * 0.3))
-        show_toast(self, "已存成這頁的便利貼", 1800)
+        show_toast(self, tr("已存成這頁的便利貼"), 1800)
 
     # ---- 手寫算式辨識（M6）----------------------------------------------------
     def recognize_handwriting(self) -> None:
@@ -1566,7 +1629,7 @@ class ReaderWindow(QWidget):
         if not strokes or lasso.box is None:
             if self.pencil.tool != "lasso":
                 self.pencil.set_tool("lasso")
-            show_toast(self, "用套索圈起手寫的算式，再按 Ctrl+Shift+R（或右鍵）", 2600)
+            show_toast(self, tr("用套索圈起手寫的算式，再按 Ctrl+Shift+R（或右鍵）"), 2600)
             return
         image = ink.strokes_image(strokes)
         box = lasso.box
@@ -1593,7 +1656,7 @@ class ReaderWindow(QWidget):
 
     def _math_page(self, key: str) -> None:
         if self.index_of(key) is None:
-            show_toast(self, "那一頁已經刪除了", 1500)
+            show_toast(self, tr("那一頁已經刪除了"), 1500)
         else:
             self.go_to_key(key)
 
@@ -1609,7 +1672,7 @@ class ReaderWindow(QWidget):
         y1 = min(h, (self.views.height() - origin.y()) / zoom)
         pt = QPointF(min(x0 + 40, w * 0.6), y0 + (y1 - y0) * 0.4)
         self.annot.add_image(text, pt) if image else self.annot.add_textbox(text, pt)
-        show_toast(self, "已貼到書頁；按 T 後可以拖到想要的位置", 2600)
+        show_toast(self, tr("已貼到書頁；按 T 後可以拖到想要的位置"), 2600)
 
     def toggle_chrome(self) -> None:
         """點頁面中間：隱藏／顯示上下工具列（專心閱讀）。"""
@@ -1719,7 +1782,7 @@ class ReaderWindow(QWidget):
         entry = self.library.insert_page(self.book.id, self.page_key(), "grid")
         self._pages_changed()
         self.go_to(self._index[entry.key])
-        show_toast(self, "已插入方格紙頁（右鍵頁面可刪除）", 1800)
+        show_toast(self, tr("已插入方格紙頁（右鍵頁面可刪除）"), 1800)
 
     def delete_grid_page(self) -> None:
         if not self.book or not self.is_grid():
@@ -1728,7 +1791,9 @@ class ReaderWindow(QWidget):
         strokes, notes = self.annot.page_data(self.page) if self.annot else ([], [])
         if strokes or notes:
             answer = QMessageBox.question(
-                self, "刪除方格紙頁", f"這張方格紙上有 {len(strokes)} 筆筆跡、{len(notes)} 則文字，刪除後無法復原。確定刪除？")
+                self, tr("刪除方格紙頁"),
+                tr("這張方格紙上有 {strokes} 筆筆跡、{notes} 則文字，刪除後無法復原。確定刪除？",
+                   strokes=len(strokes), notes=len(notes)))
             if answer != QMessageBox.StandardButton.Yes:
                 return
         try:
@@ -1739,7 +1804,7 @@ class ReaderWindow(QWidget):
         target = max(0, self.page - 1)
         self._pages_changed()
         self.go_to(min(target, self.page_count() - 1))
-        show_toast(self, "已刪除方格紙頁", 1500)
+        show_toast(self, tr("已刪除方格紙頁"), 1500)
 
     def toggle_extension(self, side: str) -> None:
         """side："right" 或 "bottom"。在原書頁旁加出空白計算區，再按一次收掉。"""
@@ -1752,7 +1817,7 @@ class ReaderWindow(QWidget):
         else:
             bottom = 0.0 if bottom else h * 0.5
         if self.annot is not None and self.annot.reaches_beyond(w + right, h + bottom):
-            show_toast(self, "計算區裡還有筆跡或文字，先移走或刪除才能收掉", 3000)
+            show_toast(self, tr("計算區裡還有筆跡或文字，先移走或刪除才能收掉"), 3000)
             return
         self.library.extend_page(self.book.id, self.page_key(), right, bottom)
         self._pages_changed()
@@ -1784,29 +1849,35 @@ class ReaderWindow(QWidget):
         if not self.doc:
             return
         menu = QMenu(self)
-        if self.annot is not None and any(s.tool in ("pen", "shape") for s in self.annot.lasso.strokes):
-            menu.addAction("辨識圈起來的手寫算式（＝／解）　Ctrl+Shift+R", self.recognize_handwriting)
+        if self.textsel.text():
+            menu.addAction(tr("翻譯選取的文字"), self.translate_selection)
+            menu.addAction(tr("複製文字（Ctrl+C）"), self.copy_selected_text)
             menu.addSeparator()
-        menu.addAction("在這頁後插入方格紙", self.insert_grid_page)
+        if self.annot is not None and any(s.tool in ("pen", "shape") for s in self.annot.lasso.strokes):
+            menu.addAction(tr("辨識圈起來的手寫算式（＝／解）　Ctrl+Shift+R"), self.recognize_handwriting)
+            menu.addSeparator()
+        menu.addAction(tr("在這頁後插入方格紙"), self.insert_grid_page)
         if self.is_grid():
-            menu.addAction("刪除這張方格紙", self.delete_grid_page)
+            menu.addAction(tr("刪除這張方格紙"), self.delete_grid_page)
         else:
-            for side, name, on in zip(("right", "bottom"), ("右側加出計算區", "下方加出計算區"), self.extension(), strict=True):
+            for side, name, on in zip(("right", "bottom"), (tr("右側加出計算區"), tr("下方加出計算區")), self.extension(), strict=True):
                 a = menu.addAction(name)
                 a.setCheckable(True)
                 a.setChecked(bool(on))
                 a.triggered.connect(lambda _=False, s=side: self.toggle_extension(s))
         menu.addSeparator()
-        menu.addAction("移除書籤" if self.is_bookmarked() else "加入書籤", self.toggle_bookmark)
-        menu.addAction("截圖（Ctrl+Shift+S）", self.start_snip)
-        menu.addAction("截圖並問 AI（Ctrl+Shift+A）", lambda: self._start_snip("ask"))
-        menu.addAction("框選公式轉 LaTeX／計算（Ctrl+Shift+F）", lambda: self._start_snip("formula"))
-        menu.addAction("手寫算式辨識（套索圈起後 Ctrl+Shift+R）", self.recognize_handwriting)
-        menu.addAction("釘成參考小窗", self.pin_reference)
+        menu.addAction(tr("移除書籤") if self.is_bookmarked() else tr("加入書籤"), self.toggle_bookmark)
+        menu.addAction(tr("截圖（Ctrl+Shift+S）"), self.start_snip)
+        menu.addAction(tr("截圖並問 AI（Ctrl+Shift+A）"), lambda: self._start_snip("ask"))
+        menu.addAction(tr("框選公式轉 LaTeX／計算（Ctrl+Shift+F）"), lambda: self._start_snip("formula"))
+        menu.addAction(tr("手寫算式辨識（套索圈起後 Ctrl+Shift+R）"), self.recognize_handwriting)
+        menu.addAction(tr("釘成參考小窗"), self.pin_reference)
         if self.annot is not None:
-            menu.addAction("展開／收起這頁的便利貼", self.toggle_all_notes)
+            menu.addAction(tr("展開／收起這頁的便利貼"), self.toggle_all_notes)
         menu.addSeparator()
-        menu.addAction("匯出含劃記的 PDF…", lambda: self.exportRequested.emit(self.book.id))
+        menu.addAction(tr("匯出含劃記的 PDF…"), lambda: self.exportRequested.emit(self.book.id))
+        menu.addSeparator()
+        menu.addAction(tr("⚙ 設定…"), lambda: open_settings(self))
         menu.exec(global_pos)
 
     # ---- 劃記（M3）--------------------------------------------------------------
@@ -1825,6 +1896,11 @@ class ReaderWindow(QWidget):
         return QPointF(top_left), self.zoom
 
     def _tool_changed(self, tool: str) -> None:
+        if tool == "select":
+            self.textsel.page_changed()
+        else:
+            self.textsel.clear()
+            self.translator.dismiss()
         if self.annot is not None:
             self.annot.leave()  # 收掉橡皮擦游標
             self.annot.lasso.clear()
@@ -1834,9 +1910,9 @@ class ReaderWindow(QWidget):
         elif tool == "hand" and self.mode == "canvas" and self.doc and self.zoom <= self._fit_page_zoom() * 1.001:
             self.zoom_fit_page()  # 放下筆、又是適合頁面大小：回到捲頁檢視
         self.canvas.setCursor(TOOL_CURSORS.get(tool, Qt.CursorShape.ArrowCursor))
-        names = {"hand": "手形", "pen": "鋼筆", "highlighter": "螢光筆", "eraser": "橡皮擦", "shape": "圖形",
-                 "lasso": "套索", "text": "文字方塊",
-                 "sticky": "便利貼"}
+        names = {"hand": tr("手形"), "pen": tr("鋼筆"), "highlighter": tr("螢光筆"), "eraser": tr("橡皮擦"),
+                 "shape": tr("圖形"), "lasso": tr("套索"), "text": tr("文字方塊"), "select": tr("選字翻譯"),
+                 "sticky": tr("便利貼")}
         if self.doc:
             show_toast(self, names.get(tool, tool), 700)
 
@@ -1858,7 +1934,7 @@ class ReaderWindow(QWidget):
         self.annot.lasso.clear()  # 選取的東西可能正要被改掉
         cmd = self.annot.undo.undo()
         if cmd is None:
-            show_toast(self, "沒有可以復原的動作", 1000)
+            show_toast(self, tr("沒有可以復原的動作"), 1000)
         else:
             self._reveal_change(cmd.page_key)
 
@@ -1868,7 +1944,7 @@ class ReaderWindow(QWidget):
         self.annot.lasso.clear()
         cmd = self.annot.undo.redo()
         if cmd is None:
-            show_toast(self, "沒有可以重做的動作", 1000)
+            show_toast(self, tr("沒有可以重做的動作"), 1000)
         else:
             self._reveal_change(cmd.page_key)
 
@@ -1904,7 +1980,7 @@ class ReaderWindow(QWidget):
             return
         self._snip_purpose = purpose
         if purpose != "copy":
-            show_toast(self, "框選要問 AI 的地方" if purpose == "ask" else "框選一個公式", 1500)
+            show_toast(self, tr("框選要問 AI 的地方") if purpose == "ask" else tr("框選一個公式"), 1500)
         self._snip_overlay = SnipOverlay(self.views)
         self._snip_overlay.selected.connect(self._snip_selected)
         self._snip_overlay.cancelled.connect(self._snip_done)
@@ -1925,7 +2001,7 @@ class ReaderWindow(QWidget):
         x1 = min(w, (rect.right() + 1 - origin.x()) / zoom)
         y1 = min(h, (rect.bottom() + 1 - origin.y()) / zoom)
         if x1 - x0 < 2 or y1 - y0 < 2:
-            show_toast(self, "框選範圍不在頁面上", 1500)
+            show_toast(self, tr("框選範圍不在頁面上"), 1500)
             return
         clip = (x0, y0, x1, y1)
         # 從 PDF 重新渲染：螢幕看到的 2 倍、至少 3 倍（216 DPI），太大就降
@@ -1958,13 +2034,13 @@ class ReaderWindow(QWidget):
         buf = QBuffer()
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
         image.save(buf, "PNG")
-        saved = "，並收進錯題本"
+        saved = tr("，並收進錯題本")
         try:
             self.snips.add(self.page_key(page), self.page_title(page), bytes(buf.data()))
         except OSError as exc:  # 磁碟滿了之類：剪貼簿那份還是好的
-            saved = f"（沒有收進錯題本：{exc.strerror}）"
+            saved = tr("（沒有收進錯題本：{error}）", error=exc.strerror)
         self._reload_snips()
-        show_toast(self, f"已複製截圖（{image.width()}×{image.height()}）{saved}", 2200)
+        show_toast(self, tr("已複製截圖（{w}×{h}）", w=image.width(), h=image.height()) + saved, 2200)
 
 
 

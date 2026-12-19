@@ -9,6 +9,7 @@
     style.install(app)              → 程式啟動時呼叫一次：決定模式、套調色盤與全域樣式表、監聽 Windows 切換
 
 強制某個模式（截圖、測試）：環境變數 NOTEX_THEME=light 或 dark。
+使用者在設定視窗選的「淺色／深色／跟著 Windows」存在 prefs.json 的 theme（apply_preference）。
 舊的擬物化介面（木頭書櫃、亞麻、皮革）備份在 git 標籤 classic-skeuomorphic，見 docs/DECISIONS.md D32。
 """
 
@@ -154,10 +155,41 @@ def font(size: float, weight: str = "normal") -> QFont:
     return f
 
 
+typing_generation = [0]  # 打字字型換了就加一：快取圖層用它判斷文字方塊要不要重畫
+
+
+def typing_font(px: float) -> QFont:
+    """文字方塊、便利貼的字型：設定視窗選的「打字字型」，沒選就用介面字型。px = 像素大小。"""
+    from .. import prefs
+
+    family = prefs.get("typing_font", "")
+    f = QFont(family) if family else font(10)
+    if family:
+        f.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    f.setPixelSize(max(1, round(px)))
+    return f
+
+
+def set_typing_font(family: str) -> None:
+    from .. import prefs
+
+    prefs.set("typing_font", family)
+    typing_generation[0] += 1
+    app = QApplication.instance()
+    if app is not None:
+        for w in app.allWidgets():
+            w.update()
+
+
 def _system_mode() -> str:
     forced = os.environ.get("NOTEX_THEME", "").lower()
     if forced in ("light", "dark"):
         return forced
+    from .. import prefs
+
+    chosen = prefs.get("theme", "system")  # 設定視窗選了固定的淺色／深色就不跟 Windows
+    if chosen in ("light", "dark"):
+        return chosen
     app = QGuiApplication.instance()
     if app is None:
         return "light"
@@ -193,6 +225,13 @@ def set_mode(new: str) -> None:
     _callbacks[:] = alive
     for w in app.allWidgets():
         w.update()
+
+
+def apply_preference() -> None:
+    """設定視窗改了主題之後呼叫：照 prefs 的 theme（或 Windows）重新決定模式。"""
+    new = _system_mode()
+    if new != _mode:
+        set_mode(new)
 
 
 class _Watcher(QObject):

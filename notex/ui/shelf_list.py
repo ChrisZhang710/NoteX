@@ -8,12 +8,13 @@ from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QHeaderView, QTreeWidget, QTreeWidgetItem
 
-from ..core.library import Book
+from ..core.library import Book, display_shelf
+from ..i18n import tr
 from . import style
 
 _ID = Qt.ItemDataRole.UserRole
 _SORT = Qt.ItemDataRole.UserRole + 1
-COLUMNS = ("書名", "作者", "書架", "進度", "最近閱讀")
+COLUMNS = (tr("書名"), tr("作者"), tr("書架"), tr("進度"), tr("最近閱讀"))
 
 
 class _Row(QTreeWidgetItem):
@@ -55,10 +56,10 @@ class ShelfList(QTreeWidget):
         self.clear()
         for b in books:
             read = b.last_opened_at or 0.0
-            state = {"importing": "匯入中…", "error": "無法讀取"}.get(b.status) or f"{round(b.progress * 100)}%"
-            cells = [(b.title, b.title.lower()), (b.author, b.author.lower()), (b.shelf, b.shelf),
+            state = {"importing": tr("匯入中…"), "error": tr("無法讀取")}.get(b.status) or f"{round(b.progress * 100)}%"
+            cells = [(b.title, b.title.lower()), (b.author, b.author.lower()), (display_shelf(b.shelf), b.shelf),
                      (state, b.progress),
-                     (time.strftime("%Y-%m-%d", time.localtime(read)) if read else "還沒讀過", read)]
+                     (time.strftime("%Y-%m-%d", time.localtime(read)) if read else tr("還沒讀過"), read)]
             row = _Row([text for text, _ in cells])
             row.setData(0, _ID, b.id)
             for i, (_, key) in enumerate(cells):

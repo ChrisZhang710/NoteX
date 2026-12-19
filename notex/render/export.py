@@ -18,6 +18,8 @@ import os
 import traceback
 from contextlib import contextmanager
 
+from ..i18n import tr
+
 
 def _rgb(color: str) -> tuple[float, float, float]:
     return tuple(int(color[i:i + 2], 16) / 255 for i in (1, 3, 5))  # type: ignore[return-value]
@@ -126,7 +128,7 @@ def export_pdf(job: dict, progress=lambda done, total: None) -> None:
         doc = pymupdf.open("pdf", doc.convert_to_pdf())
         doc.set_toc(toc)
     if doc.needs_pass:
-        raise ValueError("這個 PDF 有密碼保護，無法匯出")
+        raise ValueError(tr("這個 PDF 有密碼保護，無法匯出"))
     pages = job["pages"]
     for i, data in enumerate(pages):
         if data["source"] is None:
@@ -161,7 +163,7 @@ def export_main(job: dict, out_q) -> None:
         export_pdf(job, lambda i, n: out_q.put(("progress", i, n)))
         out_q.put(("done", ""))
     except PermissionError:
-        out_q.put(("error", "目的檔案正被其他程式開啟，或沒有寫入權限"))
+        out_q.put(("error", tr("目的檔案正被其他程式開啟，或沒有寫入權限")))
     except Exception as exc:  # noqa: BLE001 - 訊息要送回主行程顯示
         traceback.print_exc()
         out_q.put(("error", str(exc).splitlines()[0] if str(exc) else type(exc).__name__))

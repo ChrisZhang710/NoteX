@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QHBoxLayout, QLabel, QPlai
 from ..core.annotations import Note, Stroke
 from ..core.shape_fit import KINDS as KIND_NAMES
 from ..core.shape_fit import correct as correct_shape
+from ..i18n import is_english, tr
 from . import ink, skin, style
 
 CARD_W = 280
@@ -83,7 +84,7 @@ class NoteCard(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setMouseTracking(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("點一下釘選／取消釘選，雙擊編輯")
+        self.setToolTip(tr("點一下釘選／取消釘選，雙擊編輯"))
         self._title = ""
         self._after_double = False
         self._click_timer = QTimer(self)
@@ -99,9 +100,9 @@ class NoteCard(QWidget):
         if len(lines) >= 2:
             self._title, body = lines[0].strip(), "\n".join(lines[1:]).strip()
         else:
-            self._title, body = "", (lines[0] if lines else ("" if self._ink else "（空白便利貼）"))
+            self._title, body = "", (lines[0] if lines else ("" if self._ink else tr("（空白便利貼）")))
         self._layout = ink.layout_rich(body, CARD_FONT_PX, CARD_W - 2 * CARD_PAD, "#2A2410",
-                                       self.devicePixelRatioF()) if body else None
+                                       self.devicePixelRatioF(), typing=True) if body else None
         title_h = 24 if self._title else 0
         text_h = self._layout.height + 6 if self._layout else 0
         ink_h = ink_height(self._ink)
@@ -183,7 +184,8 @@ class _Preview(QWidget):
 
     def set_content(self, body: str, color: str, px: float, width: float, strokes: list[dict] = ()) -> None:
         self.color = QColor(color)
-        self.layout_ = ink.layout_rich(body, px, width, "#202020", self.devicePixelRatioF()) if body.strip() else None
+        self.layout_ = (ink.layout_rich(body, px, width, "#202020", self.devicePixelRatioF(), typing=True)
+                        if body.strip() else None)
         self.ink = list(strokes)
         text_h = self.layout_.height + 6 if self.layout_ else 0
         self.setMinimumHeight(int(max(120, text_h + ink_height(self.ink) + 24)))
@@ -315,7 +317,7 @@ class InkPad(QWidget):
             p.setPen(QColor(0, 0, 0, 90))
             p.setFont(skin.ui_font(10))
             p.drawText(QRectF(self.rect()).adjusted(10, 8, -10, -8), Qt.AlignmentFlag.AlignCenter,
-                       "在這裡手寫（左鍵寫、右鍵拖過去擦掉一筆、Ctrl+Z 復原）")
+                       tr("在這裡手寫（左鍵寫、右鍵拖過去擦掉一筆、Ctrl+Z 復原）"))
         live = [{"c": self.pen_color, "w": INK_PEN, "p": self._current}] if self._current else []
         paint_ink(p, self.strokes + live, QPointF(0, 0), PAD_SCALE)
 
@@ -343,17 +345,19 @@ class NoteEditor(QDialog):
         self.note = note
         self.result_action: str | None = None
         sticky = note.kind == "sticky"
-        self.setWindowTitle(("新增" if is_new else "編輯") + ("便利貼" if sticky else "文字方塊"))
+        self.setWindowTitle({(True, True): tr("新增便利貼"), (True, False): tr("新增文字方塊"),
+                             (False, True): tr("編輯便利貼"), (False, False): tr("編輯文字方塊")}[(is_new, sticky)])
         self.resize(940 if sticky else 560, 640 if sticky else 520)
-        hint = QLabel("可用 $…$ 寫行內公式、$$…$$ 寫獨立公式。" + ("第一行是收合時顯示的標題；也可以只用手寫。" if sticky else "")
-                      + "　Ctrl+Enter 完成，Esc 取消。")
+        hint = QLabel(tr("可用 $…$ 寫行內公式、$$…$$ 寫獨立公式。")
+                      + (tr("第一行是收合時顯示的標題；也可以只用手寫。") if sticky else "")
+                      + tr("　Ctrl+Enter 完成，Esc 取消。"))
         hint.setWordWrap(True)
         style.sheet(hint, "color: @text2;")
         self.edit = QPlainTextEdit(note.body)
         mono = QFont("Consolas")
         mono.setPointSizeF(11)
         self.edit.setFont(mono)
-        self.edit.setPlaceholderText("例如：\n拉氏轉換表\n$\\mathcal{L}\\{t^n\\} = \\frac{n!}{s^{n+1}}$")
+        self.edit.setPlaceholderText(tr("例如：\n拉氏轉換表\n$\\mathcal{L}\\{t^n\\} = \\frac{n!}{s^{n+1}}$"))
         self.edit.textChanged.connect(lambda: self._debounce.start())
         self.preview = _Preview()
         self._debounce = QTimer(self)
@@ -366,12 +370,12 @@ class NoteEditor(QDialog):
         self._color = note.color
         self._swatches: list[QPushButton] = []
         colors = ink.NOTE_COLORS if sticky else ink.PEN_COLORS
-        labels = ["疑問", "重點", "考試", "其他"] if sticky else ink.PEN_COLOR_NAMES
+        labels = [tr("疑問"), tr("重點"), tr("考試"), tr("其他")] if sticky else ink.PEN_COLOR_NAMES
         if not sticky and not note.color.startswith("#"):
             self._color = ink.PEN_COLORS[0]
         if not sticky and self._color not in ink.PEN_COLORS:
             self._color = ink.PEN_COLORS[0]
-        options.addWidget(QLabel("顏色："))
+        options.addWidget(QLabel(tr("顏色：")))
         for c, name in zip(colors, labels, strict=True):
             if sticky:  # 便利貼的顏色有意義（疑問、重點…），留著文字
                 b = QPushButton(name)
@@ -388,7 +392,7 @@ class NoteEditor(QDialog):
         self.size_box = None
         if not sticky:
             options.addSpacing(16)
-            options.addWidget(QLabel("字級："))
+            options.addWidget(QLabel(tr("字級：")))
             self.size_box = QSpinBox()
             self.size_box.setRange(6, 48)
             self.size_box.setValue(int(round(note.font_pt)))
@@ -399,13 +403,13 @@ class NoteEditor(QDialog):
 
         buttons = QHBoxLayout()
         if not is_new:
-            delete = QPushButton("刪除")
+            delete = QPushButton(tr("刪除"))
             delete.clicked.connect(self._delete)
             buttons.addWidget(delete)
         buttons.addStretch(1)
-        cancel = QPushButton("取消")
+        cancel = QPushButton(tr("取消"))
         cancel.clicked.connect(self.reject)
-        done = QPushButton("完成")
+        done = QPushButton(tr("完成"))
         done.setDefault(True)
         done.clicked.connect(self._save)
         buttons.addWidget(cancel)
@@ -419,7 +423,7 @@ class NoteEditor(QDialog):
             self.pad = InkPad(ink_strokes(note), self._color, snap)
             self.pad.changed.connect(self._refresh)
             ink_bar = QHBoxLayout()
-            ink_bar.addWidget(QLabel("手寫："))
+            ink_bar.addWidget(QLabel(tr("手寫：")))
             self._ink_swatches: list[QPushButton] = []
             for c, name in zip(ink.PEN_COLORS, ink.PEN_COLOR_NAMES, strict=True):
                 b = color_swatch(c, name)
@@ -428,16 +432,17 @@ class NoteEditor(QDialog):
                 self._ink_swatches.append(b)
                 ink_bar.addWidget(b)
             ink_bar.addStretch(1)
-            for text, tip, fn in (("↶", "復原一筆（Ctrl+Z）", self.pad.undo), ("清除", "清掉全部手寫", self.pad.clear),
-                                  ("加長", "手寫板加長一段", self.pad.grow)):
+            for text, tip, fn in (("↶", tr("復原一筆（Ctrl+Z）"), self.pad.undo), (tr("清除"), tr("清掉全部手寫"), self.pad.clear),
+                                  (tr("加長"), tr("手寫板加長一段"), self.pad.grow)):
                 b = QPushButton(text)
                 b.setToolTip(tip)
                 b.clicked.connect(fn)
                 ink_bar.addWidget(b)
             if snap:
-                tip = QLabel("形狀校正：" + "、".join(KIND_NAMES[k] for k in KIND_NAMES if k in snap))
+                tip = QLabel(tr("形狀校正：") + (", " if is_english() else "、").join(
+                    KIND_NAMES[k] for k in KIND_NAMES if k in snap))
                 style.sheet(tip, "color: @success;")
-                tip.setToolTip("跟著鉛筆盒鋼筆下面的開關")
+                tip.setToolTip(tr("跟著鉛筆盒鋼筆下面的開關"))
                 ink_bar.addWidget(tip)
             pad_scroll = QScrollArea()
             pad_scroll.setWidget(self.pad)
@@ -450,7 +455,7 @@ class NoteEditor(QDialog):
             left.addWidget(pad_scroll, 3)
             left.addLayout(options)
             right = QVBoxLayout()
-            right.addWidget(QLabel("預覽："))
+            right.addWidget(QLabel(tr("預覽：")))
             preview_scroll = QScrollArea()
             preview_scroll.setWidget(self.preview)
             preview_scroll.setWidgetResizable(True)
@@ -462,7 +467,7 @@ class NoteEditor(QDialog):
         else:
             lay.addWidget(self.edit, 2)
             lay.addLayout(options)
-            lay.addWidget(QLabel("預覽："))
+            lay.addWidget(QLabel(tr("預覽：")))
             lay.addWidget(self.preview, 3)
         lay.addLayout(buttons)
         self._refresh()

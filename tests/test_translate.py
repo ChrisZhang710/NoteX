@@ -1,0 +1,237 @@
+"""選字翻譯：解析 Google 翻譯的回覆、選取 PDF 文字、翻譯小窗（不連網：translate 換成假的）。"""
+
+import io
+import time
+import urllib.error
+
+import pymupdf
+import pytest
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from notex import translate
+from notex.core.library import Library
+from notex.ui.text_select import join_words, nearest
+
+# 端點的真實回覆格式（2026-12 抓的樣本，單字含詞性與音標）
+WORD_REPLY = [[["卷積", "convolution", None, None, 11], [None, None, "Juàn jī", "ˌkänvəˈlo͞oSH(ə)n"]],
+              [["noun", ["回旋", "卷積", "卷旋"], [["回旋", ["convolution"]]], "convolution", 1]], "en"]
+SENTENCE_REPLY = [[["拉普拉斯變換將微分方程式", "The Laplace transform converts a differential equation ", None, None, 3],
+                   ["轉換為代數方程式。", "into an algebraic equation.", None, None, 3]], None, "en"]
+
+
+def wait_until(cond, timeout=20.0):
+    app = QApplication.instance()
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        app.processEvents()
+        if cond():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+# ---- translate.py ------------------------------------------------------------------
+def test_parse_word_and_sentence():
+    r = translate.parse(WORD_REPLY, "zh-TW")
+    assert r.text == "卷積" and r.phonetic == "ˌkänvəˈlo͞oSH(ə)n" and r.senses == [("noun", ["回旋", "卷積", "卷旋"])]
+    r = translate.parse(SENTENCE_REPLY, "zh-TW")
+    assert r.text == "拉普拉斯變換將微分方程式轉換為代數方程式。" and r.senses == [] and r.source == "en"
+    with pytest.raises(translate.TranslateError):
+        translate.parse({"unexpected": 1}, "en")
+    with pytest.raises(translate.TranslateError):
+        translate.parse([[]], "en")
+
+
+def test_clean_and_targets():
+    assert translate.clean("The Laplace trans-\nform of\nf(t)") == "The Laplace transform of f(t)"
+    assert translate.clean("拉普拉斯\n轉換") == "拉普拉斯轉換"
+    assert translate.default_target("convolution") == "zh-TW"
+    assert translate.default_target("卷積") == "en"
+    assert translate.is_single_word("convolution") and not translate.is_single_word("two words")
+    assert translate.cambridge_url("Convolution") == \
+        "https://dictionary.cambridge.org/dictionary/english-chinese-traditional/convolution"
+
+
+def test_request_and_errors(monkeypatch):
+    sent = {}
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_open(req, timeout):
+        sent["url"], sent["body"] = req.full_url, req.data.decode()
+        import json
+        return Reply(json.dumps(WORD_REPLY).encode())
+
+    monkeypatch.setattr(translate.urllib.request, "urlopen", fake_open)
+    r = translate.translate("convolution")
+    assert r.text == "卷積" and sent["url"] == translate.ENDPOINT
+    assert "tl=zh-TW" in sent["body"] and "dt=bd" in sent["body"]      # 單字才要字典
+
+    def limited(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, None)
+
+    monkeypatch.setattr(translate.urllib.request, "urlopen", limited)
+    with pytest.raises(translate.TranslateError, match="限制"):
+        translate.translate("hello world")
+
+    def offline(req, timeout):
+        raise urllib.error.URLError("no network")
+
+    monkeypatch.setattr(translate.urllib.request, "urlopen", offline)
+    with pytest.raises(translate.TranslateError, match="網路"):
+        translate.translate("hello")
+    with pytest.raises(translate.TranslateError):
+        translate.translate("   ")
+    with pytest.raises(translate.TranslateError, match="太長"):
+        translate.translate("a" * (translate.MAX_CHARS + 1))
+
+
+def test_join_words_and_nearest():
+    words = [[0, 0, 10, 10, "Laplace", 0, 0, 0], [12, 0, 30, 10, "transform", 0, 0, 1],
+             [0, 20, 10, 30, "of", 0, 1, 0], [0, 40, 5, 50, "拉普", 1, 0, 0], [5, 40, 10, 50, "拉斯", 1, 0, 1]]
+    assert join_words(words[:3]) == "Laplace transform\nof"
+    assert join_words(words[3:]) == "拉普拉斯"           # 中文字之間不加空白
+    assert nearest(words, 15, 5) == 1                    # 在字上
+    assert nearest(words, 40, 24) == 2                   # 不在字上：找最近的那一行
+    assert nearest([], 0, 0) is None
+
+
+# ---- 閱讀器裡選字 -------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def env(tmp_path_factory):
+    from notex.render.client import RenderClient
+
+    tmp = tmp_path_factory.mktemp("trans")
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((72, 100), "The Laplace transform converts", fontsize=14)
+    page.insert_text((72, 124), "differential equations.", fontsize=14)
+    doc.new_page(width=595, height=842)          # 第二頁沒有文字（像掃描版）
+    pdf = tmp / "text.pdf"
+    doc.save(pdf)
+    doc.close()
+    lib = Library(tmp / "lib")
+    book = lib.add_file(pdf)
+    lib.finish_import(book.id, 2)
+    client = RenderClient()
+    yield lib, client, book.id
+    client.shutdown()
+    lib.close()
+
+
+@pytest.fixture
+def reader(env, monkeypatch):
+    from notex.ui.reader import ReaderWindow
+
+    calls = []
+
+    def fake(text, target=None, timeout=0):
+        calls.append((text, target))
+        return translate.Result(f"[{target}] {translate.clean(text)}", "en", target or "zh-TW")
+
+    monkeypatch.setattr(translate, "translate", fake)
+    lib, client, book_id = env
+    r = ReaderWindow(lib, client)
+    r.calls = calls
+    r.resize(1100, 820)
+    r.show()
+    assert r.open_book(lib.get(book_id))
+    assert wait_until(lambda: r.page in r.fit_images)
+    r.go_to(0)                     # 書會打開在上次讀到的頁
+    yield r
+    r.pencil.set_tool("hand")
+    r.close_book()
+    r.close()
+    r.deleteLater()
+
+
+def point(r, x, y) -> QPoint:
+    o, z = r.canvas.page_rect().topLeft(), r.zoom
+    return QPointF(o.x() + x * z, o.y() + y * z).toPoint()
+
+
+def test_drag_selects_and_translates(reader):
+    r = reader
+    r.pencil.set_tool("select")
+    assert r.mode == "canvas"
+    assert wait_until(lambda: r.textsel.words())
+    words = r.textsel.words()
+    assert [w[4] for w in words][:2] == ["The", "Laplace"]
+    first, last = words[0], words[-1]
+    start = point(r, first[0] + 1, (first[1] + first[3]) / 2)
+    end = point(r, last[2] - 1, (last[1] + last[3]) / 2)
+    QTest.mousePress(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+    QTest.mouseMove(r.canvas, end)
+    QTest.mouseRelease(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, end)
+    assert r.textsel.text() == "The Laplace transform converts\ndifferential equations."
+    assert wait_until(lambda: r.translator.result is not None)
+    assert r.calls[-1][0] == r.textsel.text()
+    assert r.translator.isVisible() and "Laplace transform converts differential" in r.translator.output.text()
+    assert not r.translator.btn_cambridge.isVisible()        # 不是單字
+    # 複製
+    r.copy_selected_text()
+    assert QApplication.clipboard().text() == r.textsel.text()
+    # 換目標語言再翻一次
+    r.translator.target_box.setCurrentIndex(r.translator.target_box.findData("en"))
+    r.translator.target_box.activated.emit(r.translator.target_box.currentIndex())
+    assert wait_until(lambda: r.calls[-1][1] == "en" and r.translator.result is not None
+                      and r.translator.result.target == "en")
+    # 存成便利貼
+    before = len(r.annot.store.notes(r.page_key()))
+    r.translator.btn_sticky.click()
+    notes = r.annot.store.notes(r.page_key())
+    assert len(notes) == before + 1 and "[en]" in notes[-1].body
+    for n in notes:
+        r.annot.store.delete_note(n)
+
+
+def test_click_does_not_translate_but_double_click_does(reader):
+    r = reader
+    r.pencil.set_tool("select")
+    assert wait_until(lambda: r.textsel.words())
+    w = r.textsel.words()[1]   # Laplace
+    pos = point(r, (w[0] + w[2]) / 2, (w[1] + w[3]) / 2)
+    n = len(r.calls)
+    QTest.mouseClick(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+    QApplication.processEvents()
+    assert len(r.calls) == n and r.textsel.text() == "" and not r.translator.isVisible()
+    QTest.mouseDClick(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos)
+    assert r.textsel.text() == "Laplace"
+    assert wait_until(lambda: r.translator.result is not None)
+    assert r.translator.btn_cambridge.isVisible()             # 英文單字：可以查劍橋
+    r.go_to(1)                                                 # 換頁：選取與小窗都清掉
+    assert r.textsel.text() == "" and not r.translator.isVisible()
+
+
+def test_page_without_text_layer(reader):
+    r = reader
+    r.go_to(1)
+    r.pencil.set_tool("select")
+    assert wait_until(lambda: r.textsel.words() == [])
+    QTest.mousePress(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point(r, 100, 100))
+    QTest.mouseRelease(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point(r, 300, 100))
+    assert r.textsel.text() == "" and not r.translator.isVisible()
+
+
+def test_ctrl_c_in_text_fields_is_not_stolen(reader):
+    """閱讀器的 Ctrl+C（複製選到的 PDF 文字）不能搶走搜尋框、計算紙這些輸入框自己的複製。"""
+    r = reader
+    r.pencil.set_tool("select")
+    assert wait_until(lambda: r.textsel.words())
+    w = r.textsel.words()[1]
+    QTest.mouseDClick(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                      point(r, (w[0] + w[2]) / 2, (w[1] + w[3]) / 2))
+    assert r.textsel.text() == "Laplace"
+    r.open_search()
+    box = QApplication.focusWidget()
+    box.setText("abc def")
+    box.selectAll()
+    QTest.keyClick(box, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    assert QApplication.clipboard().text() == "abc def"

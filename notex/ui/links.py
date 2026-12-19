@@ -14,6 +14,7 @@ from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import QLabel, QMessageBox
 
 from .. import APP_NAME
+from ..i18n import tr
 from . import style, tint
 from .chrome import show_toast
 
@@ -143,9 +144,9 @@ class LinkLayer(QObject):
             return
         url = QUrl(link["uri"])
         if url.scheme().lower() not in URL_SCHEMES:
-            show_toast(r, "這個連結不是網址，沒有打開", 2500)
+            show_toast(r, tr("這個連結不是網址，沒有打開"), 2500)
             return
-        box = QMessageBox(QMessageBox.Icon.Question, APP_NAME, "要用瀏覽器打開書裡的這個連結嗎？",
+        box = QMessageBox(QMessageBox.Icon.Question, APP_NAME, tr("要用瀏覽器打開書裡的這個連結嗎？"),
                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, r)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setInformativeText(url.toString())

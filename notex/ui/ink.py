@@ -20,12 +20,13 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient, QPainter, QPainterPath, QPen)
 
 from ..core.annotations import Note, Stroke
+from ..i18n import tr
 from ..mathx.latex import LatexError, render_latex, split_text_math
 from . import skin, tint
 
 # 筆：黑、藍、紅、綠、橘、紫、青、灰（前四個是原本的，舊劃記的顏色不變）
 PEN_COLORS = ["#1B1B1B", "#1A4FA0", "#C62828", "#2E7D32", "#E8710A", "#7B1FA2", "#00838F", "#78797D"]
-PEN_COLOR_NAMES = ["黑", "藍", "紅", "綠", "橘", "紫", "青", "灰"]
+PEN_COLOR_NAMES = [tr("黑"), tr("藍"), tr("紅"), tr("綠"), tr("橘"), tr("紫"), tr("青"), tr("灰")]
 HIGHLIGHT_COLORS = ["#FFE14D", "#9BE564", "#FF9EC7", "#7FD3FF", "#FFB54D", "#C9A2FF"]
 NOTE_COLORS = ["#FFE680", "#B8F0A0", "#FFB8D9", "#A8DDFF"]  # 黃＝疑問、綠＝重點、粉紅＝考試範圍、藍＝自訂
 PEN_WIDTHS = [0.8, 1.4, 2.6]          # point：細、中（原本的預設）、粗
@@ -203,13 +204,20 @@ class RichLayout:
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_.,;:!?'\"()\[\]{}+\-*/=<>^%&|~@#\\]+[ \t]*|[ \t]+|\n|.", re.S)
 
 
-def layout_rich(body: str, px: float, max_width: float, color: str = "#202020", dpr: float = 1.0) -> RichLayout:
+def layout_rich(body: str, px: float, max_width: float, color: str = "#202020", dpr: float = 1.0,
+                typing: bool = False) -> RichLayout:
     """把「文字 + $公式$ + $$獨立公式$$」排成數行。px = 字的像素大小；max_width = 最大寬度（像素）。
 
     英數字以單字換行、中文以字換行；行內公式當作一個不可拆的字。公式排版失敗時以紅字顯示原始碼。
+    typing=True：使用者打的字（文字方塊、便利貼），用設定視窗選的打字字型。
     """
-    font = skin.ui_font(10)
-    font.setPixelSize(max(1, round(px)))
+    if typing:
+        from . import style
+
+        font = style.typing_font(px)
+    else:
+        font = skin.ui_font(10)
+        font.setPixelSize(max(1, round(px)))
     fm = QFontMetricsF(font)
     ascent, descent = fm.ascent(), fm.descent()
     line_gap = px * 0.35
@@ -290,7 +298,7 @@ def layout_rich(body: str, px: float, max_width: float, color: str = "#202020", 
 def textbox_layout(n: Note, zoom: float, dpr: float = 1.0, night: bool = False) -> RichLayout:
     width = n.w * zoom if n.w > 0 else 10_000.0
     color = tint.ink_color(n.color if n.color.startswith("#") else "#1A1A1A", night)
-    return layout_rich(n.body, n.font_pt * zoom, width, color, dpr)
+    return layout_rich(n.body, n.font_pt * zoom, width, color, dpr, typing=True)
 
 
 @lru_cache(maxsize=32)

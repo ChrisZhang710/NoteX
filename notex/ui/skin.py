@@ -23,6 +23,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (QBrush, QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath, QPen,
                            QPixmap, QRadialGradient)
 
+from ..i18n import tr
 from ..paths import local_app_dir, resource_dir
 
 SKIN_VERSION = 3
@@ -267,7 +268,7 @@ def cloth_cover(title: str, author: str = "", color: str = CLOTH_COLORS[0],
         p.drawRect(r)
     # 燙金書名與作者
     text_rect = QRectF(left + w * 0.06, h * 0.2, w - left - w * 0.18, h * 0.42)
-    _gold_text(p, text_rect, title or "未命名", _fit_font(p, title or "未命名", text_rect, 46, bold=True))
+    _gold_text(p, text_rect, title or tr("未命名"), _fit_font(p, title or tr("未命名"), text_rect, 46, bold=True))
     if author:
         _gold_text(p, QRectF(text_rect.left(), h * 0.72, text_rect.width(), h * 0.1), author, ui_font(20))
     p.end()

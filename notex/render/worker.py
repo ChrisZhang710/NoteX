@@ -9,6 +9,8 @@
                                                           → 回 {"ok", "shm", "w", "h", "stride", "ms"}
     {"op": "search",  "id", "doc", "page", "text"}        → 回 {"ok", "result": {"rects": [[x0,y0,x1,y1], …], "snippet"}}
     {"op": "links",   "id", "doc", "page"}                → 回 {"ok", "result": [{"rect", "page" 或 None, "y", "uri"}, …]}
+    {"op": "words",   "id", "doc", "page"}                → 回 {"ok", "result": [[x0,y0,x1,y1, 字, block, line, word], …]}
+                                                            （閱讀順序；座標轉成看到的頁面，旋轉過的頁也對）
     {"op": "cancel",  "ids": [...]}                       取消還沒開始的 render（不回覆）
     {"op": "release", "shm": name}                        主行程複製完畫素後歸還共享記憶體（不回覆）
     {"op": "quit"}
@@ -30,6 +32,8 @@ import queue
 import time
 import traceback
 from multiprocessing import shared_memory
+
+from ..i18n import tr
 
 
 def _doc_info(doc) -> dict:
@@ -107,11 +111,19 @@ def worker_main(req_q, resp_q) -> None:
                     rects = [list(r) for r in page.search_for(req["text"], textpage=tp)]
                     snippet = _snippet(tp.extractText(), req["text"]) if rects else ""
                     resp_q.put({"id": req["id"], "ok": True, "result": {"rects": rects, "snippet": snippet}})
+                elif op == "words":
+                    page = docs[req["doc"]][req["page"]]
+                    m = page.rotation_matrix
+                    out = []
+                    for w in page.get_text("words", sort=True):
+                        r = pymupdf.Rect(w[:4]) * m
+                        out.append([r.x0, r.y0, r.x1, r.y1, w[4], int(w[5]), int(w[6]), int(w[7])])
+                    resp_q.put({"id": req["id"], "ok": True, "result": out})
                 elif op == "links":
                     doc = docs[req["doc"]]
                     resp_q.put({"id": req["id"], "ok": True, "result": _links(doc, doc[req["page"]])})
                 else:
-                    resp_q.put({"id": req["id"], "ok": False, "error": f"未知的操作 {op}"})
+                    resp_q.put({"id": req["id"], "ok": False, "error": tr("未知的操作 {op}", op=op)})
             except Exception as exc:
                 resp_q.put({"id": req.get("id"), "ok": False, "error": f"{exc}\n{traceback.format_exc()}"})
         return True

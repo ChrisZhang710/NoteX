@@ -23,6 +23,8 @@ from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
+from ..i18n import tr
+
 
 # Qt 的 SVG 渲染器只支援 SVG Tiny 1.2：不認得 ziamath 預設輸出的 <symbol> + <use>，
 # 結果只畫出分數線、字形全部消失。關掉 svg2 後字形直接輸出成 <path>，Qt 才畫得出來。
@@ -66,9 +68,9 @@ def latex_to_svg(tex: str, size: float = 20.0, color: str = "#202020", inline: b
     try:
         svg = ziamath.Latex(tex, size=size, color=color, inline=inline).svg()
     except Exception as exc:  # ziamath / latex2mathml 會丟各種例外
-        raise LatexError(f"無法排版：{tex}（{exc}）") from exc
+        raise LatexError(tr("無法排版：{tex}（{exc}）", tex=tex, exc=exc)) from exc
     if not svg or "<svg" not in svg:
-        raise LatexError(f"無法排版：{tex}")
+        raise LatexError(tr("無法排版：{tex}", tex=tex))
     return svg
 
 
@@ -78,7 +80,7 @@ def render_latex(tex: str, size: float = 20.0, color: str = "#202020", inline: b
     svg = latex_to_svg(tex, size, color, inline)
     renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
     if not renderer.isValid():
-        raise LatexError(f"SVG 無效：{tex}")
+        raise LatexError(tr("SVG 無效：{tex}", tex=tex))
     view = renderer.viewBoxF()
     w = max(1, int(round(view.width() * scale)))
     h = max(1, int(round(view.height() * scale)))

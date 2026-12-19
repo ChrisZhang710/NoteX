@@ -24,6 +24,8 @@ from __future__ import annotations
 import json
 import re
 
+from ..i18n import tr
+
 MARKER = "\x00NOTEX_HW\x00"
 _PREFERRED = "xyztsuvwabcnkmpqr"  # 解方程時，未知數優先順序（x 先）
 
@@ -108,7 +110,7 @@ def _unknowns(eqs, count: int):
 
 def full_line(body: str, answer: str) -> str:
     """整條算式連答案（手寫計算板「貼到書頁」用）：$x^2-4=0$ ⇒ $x = -2,\\; 2$。聯立的每行各自一段公式。"""
-    eqs = "，".join(f"${line.strip()}$" for line in _split_lines(body) if line.strip()) or f"${body}$"
+    eqs = tr("，").join(f"${line.strip()}$" for line in _split_lines(body) if line.strip()) or f"${body}$"
     return f"{eqs} ⇒ {answer}"
 
 
@@ -128,9 +130,9 @@ def compute(tex: str, mode: str = "auto") -> dict:
         return _matrix_compute(raw)
     src = normalize(raw)
     if not src:
-        return {"ok": False, "error": "沒有內容"}
+        return {"ok": False, "error": tr("沒有內容")}
     if re.search(r"[+\-*/^_]$|\\(times|cdot|div)$", src.rstrip("=")):
-        return {"ok": False, "error": "式子好像沒寫完（最後是運算符號）", "normalized": src}
+        return {"ok": False, "error": tr("式子好像沒寫完（最後是運算符號）"), "normalized": src}
     trailing_eq = src.endswith("=")
     body = src.rstrip("=")
     has_rhs = bool(_top_level_eq(body))
@@ -140,10 +142,10 @@ def compute(tex: str, mode: str = "auto") -> dict:
         if logic.has_inequality(body):
             return _inequality(body, mode)
     except logic.LogicError as exc:
-        return {"ok": False, "error": f"看不懂這個命題（{exc}）", "normalized": src}
+        return {"ok": False, "error": tr("看不懂這個命題（{exc}）", exc=exc), "normalized": src}
     except Exception as exc:
         msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
-        return {"ok": False, "error": f"判斷不出來（{msg[:160]}）", "normalized": src}
+        return {"ok": False, "error": tr("判斷不出來（{msg}）", msg=msg[:160]), "normalized": src}
     if mode == "auto":
         mode = "solve" if has_rhs else "eval"
     try:
@@ -180,8 +182,9 @@ def compute(tex: str, mode: str = "auto") -> dict:
             if len(eqs) == 1 and len(syms) == 1:  # 解析解找不到：數值解
                 sols = [{syms[0]: sp.nsolve(eqs[0], syms[0], 1)}]
         if not sols:
-            return {"ok": True, "kind": "solve", "display": f"${body}$　無解", "paste": "無解",
-                    "full": full_line(body, "無解")}
+            none = tr("無解")
+            return {"ok": True, "kind": "solve", "display": f"${body}$　{none}", "paste": none,
+                    "full": full_line(body, none)}
         if len(syms) == 1:
             s = syms[0]
             vals = [sol[s] for sol in sols if s in sol]
@@ -195,7 +198,7 @@ def compute(tex: str, mode: str = "auto") -> dict:
                 "full": full_line(body, f"${out}$")}
     except Exception as exc:  # 解析或計算失敗：給使用者看原因，讓他改 LaTeX
         msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
-        return {"ok": False, "error": f"看不懂這個式子（{msg[:160]}）", "normalized": src}
+        return {"ok": False, "error": tr("看不懂這個式子（{msg}）", msg=msg[:160]), "normalized": src}
 
 
 def _inequality(body: str, mode: str) -> dict:
@@ -214,9 +217,9 @@ def _inequality(body: str, mode: str) -> dict:
         return logic.evaluate(body)
     name = sp.latex(x)
     if sat is sp.S.EmptySet:
-        out, paste = "無解", "無解"
+        out = paste = tr("無解")
     elif sat == sp.S.Reals:
-        out = f"${name} \\in \\mathbb{{R}}$（任意實數都成立）"
+        out = f"${name} \\in \\mathbb{{R}}$" + tr("（任意實數都成立）")
         paste = f"${name} \\in \\mathbb{{R}}$"
     else:
         out = paste = f"${name} \\in {sp.latex(sat)}$"
@@ -245,7 +248,7 @@ def parse_output(outputs: list[dict]) -> dict | None:
                         return None
         if o.get("type") == "error":
             if o.get("ename") == "KeyboardInterrupt":
-                return {"ok": False, "error": "已中斷"}
+                return {"ok": False, "error": tr("已中斷")}
             return {"ok": False, "error": f"{o.get('ename')}: {o.get('evalue')}"}
     return None
 
@@ -280,17 +283,17 @@ def _cells(body: str):
     rows = [r for r in re.split(r"\\\\", body) if r.strip()]
     grid = [[c for c in row.split("&")] for row in rows]
     if not grid:
-        raise MatrixError("矩陣是空的")
+        raise MatrixError(tr("矩陣是空的"))
     width = max(len(r) for r in grid)
     if any(len(r) != width for r in grid):
-        raise MatrixError("矩陣每一列的個數不一樣")
+        raise MatrixError(tr("矩陣每一列的個數不一樣"))
     out = []
     for row in grid:
         vals = []
         for c in row:
             c = normalize(c)
             if not c:
-                raise MatrixError("矩陣裡有空格沒填")
+                raise MatrixError(tr("矩陣裡有空格沒填"))
             vals.append(_parse(c))
         out.append(vals)
     return sp.Matrix(out)
@@ -298,9 +301,9 @@ def _cells(body: str):
 
 def _det(m):
     if not _is_matrix(m):
-        raise MatrixError("\\det 後面要接矩陣")
+        raise MatrixError(tr("\\det 後面要接矩陣"))
     if m.rows != m.cols:
-        raise MatrixError(f"{_shape(m)} 不是方陣，沒有行列式")
+        raise MatrixError(tr("{shape} 不是方陣，沒有行列式", shape=_shape(m)))
     return m.det()
 
 
@@ -388,17 +391,17 @@ class _Reader:
                 depth += {"{": 1, "}": -1}.get(self.s[self.i], 0)
                 self.i += 1
             if depth:
-                raise MatrixError("大括號沒有配對")
+                raise MatrixError(tr("大括號沒有配對"))
             return self.s[start:self.i - 1]
         m = re.match(r"\\[a-zA-Z]+|.", self.s[self.i:])
         if not m:
-            raise MatrixError("^ 後面是空的")
+            raise MatrixError(tr("^ 後面是空的"))
         self.i += len(m.group(0))
         return m.group(0)
 
     def atom(self):
         if self.done():
-            raise MatrixError("式子好像沒寫完")
+            raise MatrixError(tr("式子好像沒寫完"))
         m = re.match(r"@(\d+)@", self.s[self.i:])
         if m:
             self.i += len(m.group(0))
@@ -408,7 +411,7 @@ class _Reader:
         if self.take("\\left(") or self.take("("):
             value = self.expr()
             if not (self.take("\\right)") or self.take(")")):
-                raise MatrixError("括號沒有配對")
+                raise MatrixError(tr("括號沒有配對"))
             return value
         return self.scalar()
 
@@ -427,22 +430,22 @@ class _Reader:
             self.i += 1
         text = self.s[start:self.i]
         if not text.strip():
-            raise MatrixError(f"看不懂「{self.s[start:start + 8]}」")
+            raise MatrixError(tr("看不懂「{text}」", text=self.s[start:start + 8]))
         return _parse(text)
 
 
 def _add(a, b):
     if _is_matrix(a) != _is_matrix(b):
-        raise MatrixError("矩陣不能和數字直接相加")
+        raise MatrixError(tr("矩陣不能和數字直接相加"))
     if _is_matrix(a) and a.shape != b.shape:
-        raise MatrixError(f"大小不同的矩陣不能相加（{_shape(a)} 和 {_shape(b)}）")
+        raise MatrixError(tr("大小不同的矩陣不能相加（{a} 和 {b}）", a=_shape(a), b=_shape(b)))
     return a + b
 
 
 def _mul(a, b):
     if _is_matrix(a) and _is_matrix(b) and a.cols != b.rows:
-        hint = "；要內積請在中間寫「·」" if 1 in a.shape and a.shape == b.shape else ""
-        raise MatrixError(f"矩陣大小對不上，不能相乘（{_shape(a)} 乘 {_shape(b)}）{hint}")
+        hint = tr("；要內積請在中間寫「·」") if 1 in a.shape and a.shape == b.shape else ""
+        raise MatrixError(tr("矩陣大小對不上，不能相乘（{a} 乘 {b}）", a=_shape(a), b=_shape(b)) + hint)
     return a * b
 
 
@@ -461,7 +464,7 @@ def _cross(a, b):
     """「×」：兩個三維向量 → 外積（形狀跟著第一個）；其他照一般相乘。"""
     if _vector(a) and _vector(b) and len(a) == len(b):
         if len(a) != 3:
-            raise MatrixError("外積只有三維向量才有")
+            raise MatrixError(tr("外積只有三維向量才有"))
         return a.cross(b)
     return _mul(a, b)
 
@@ -475,11 +478,11 @@ def _power(base, exp_tex: str):
             return base.T
         n = _parse(normalize(exp_tex))
         if not n.is_integer:
-            raise MatrixError("矩陣的次方要是整數（或 T 表示轉置）")
+            raise MatrixError(tr("矩陣的次方要是整數（或 T 表示轉置）"))
         if base.rows != base.cols:
-            raise MatrixError(f"{_shape(base)} 不是方陣，不能算次方")
+            raise MatrixError(tr("{shape} 不是方陣，不能算次方", shape=_shape(base)))
         if n < 0 and base.det() == 0:
-            raise MatrixError("這個矩陣的行列式是 0，沒有反矩陣")
+            raise MatrixError(tr("這個矩陣的行列式是 0，沒有反矩陣"))
         return base ** int(n)
     return sp.Pow(base, _parse(normalize(exp_tex)))
 
@@ -494,11 +497,11 @@ def _matrix_compute(raw: str) -> dict:
         s, table = _extract(body)
         s = re.sub(r"(@\d+@)\s*\.\s*(?=@)", r"\1\\cdot", normalize(s))  # 手寫的「·」常被認成句點
         if _top_level_eq(s):
-            raise MatrixError("有矩陣的方程式還不會解：請只寫要算的那一邊，或按「改」")
+            raise MatrixError(tr("有矩陣的方程式還不會解：請只寫要算的那一邊，或按「改」"))
         reader = _Reader(s, table)
         value = reader.expr()
         if not reader.done():
-            raise MatrixError(f"看不懂「{reader.s[reader.i:reader.i + 12]}」")
+            raise MatrixError(tr("看不懂「{text}」", text=reader.s[reader.i:reader.i + 12]))
         if _is_matrix(value):
             value = value.applyfunc(sp.simplify)
             if value.shape == (1, 1):
@@ -510,7 +513,7 @@ def _matrix_compute(raw: str) -> dict:
         return {"ok": False, "error": str(exc), "normalized": body}
     except Exception as exc:
         msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
-        return {"ok": False, "error": f"看不懂這個式子（{msg[:160]}）", "normalized": body}
+        return {"ok": False, "error": tr("看不懂這個式子（{msg}）", msg=msg[:160]), "normalized": body}
     paste = f"${out}$" if trailing_eq else f"$= {out}$"
     return {"ok": True, "kind": "value", "display": f"${body} = {out}$", "paste": paste,
             "full": f"${body} = {out}$"}

@@ -179,6 +179,44 @@
 - 開關兩支筆共用（鋼筆、螢光筆），便利貼手寫板也跟著；手寫計算板不套用（會害辨識）。開關畫成 iOS 撥動開關，
   視窗矮時改成亮起來的單字小籤。設定存在書庫 settings 的 pen_snap。
 
+## D39 2026-12-19 選字翻譯：Google 翻譯免金鑰端點＋劍橋字典按鈕
+- 使用者要選取 PDF 文字就翻譯（先做中↔英），偏好不裝模型、多國語言容易擴充，指定試 Google 翻譯。
+- 用 translate.googleapis.com/translate_a/single?client=gtx（POST 表單）：不用金鑰、上百種語言；
+  單一個英文字加 dt=bd、rm，回傳詞性、其他譯法、音標，所以不另外裝字典。只用 urllib（notex/translate.py）。
+  代價：不是正式 API，格式可能改、會被擋或限流（429），所以 parse 全部容錯、錯誤訊息講人話；
+  英文單字另有「劍橋字典」按鈕用瀏覽器開劍橋英漢（繁體）字典。選取的文字會送到 Google（已告知使用者）。
+  端點回報的原文語言對中文不可靠（常回 en），自己用有沒有中文字判斷；目標語言：有中文翻英文，否則翻繁中，小窗可改。
+  要加語言：translate.TARGETS 加一行。
+- 選字：鉛筆盒新工具「選字翻譯」（R，圖示 icons/tools/translate.svg 自己畫的）。字的位置由渲染行程
+  page.get_text("words", sort=True) 給（乘 rotation_matrix，旋轉過的頁也對），一頁一頁要、照 links.py 的做法。
+  拖曳＝從按下處最近的字選到放開處最近的字（閱讀順序）；只點一下不算（不然點空白處會翻最近的字）；雙擊選一個字。
+  放開就開翻譯小窗（ui/translate_popup.py，背景執行緒翻譯）；右鍵有「翻譯選取的文字」「複製文字」；Ctrl+C 複製
+  （焦點在輸入框時讓輸入框自己處理，焦點在譯文標籤而且有選字時複製那段）。掃描版沒有文字層：提示選不到。
+- 鉛筆盒多一格工具，最小視窗放不下下面的選項：MIN_SLOT_H 32 → 28（test_pencil_case_fits_small_window）。
+
+## D38 2026-12-19 設定視窗、英文介面、打字字型、使用者的 Python 套件
+- 設定存在 `%LOCALAPPDATA%\NoteX\prefs.json`（notex/prefs.py），不放書庫的 settings 表：主題與語言要在開書庫之前決定，
+  計算核心、渲染子行程也要讀得到語言。測試用環境變數 NOTEX_PREFS 指到暫存資料夾（conftest），不會動到使用者的設定。
+- 語言：`tr("中文原文")`，原文就是查表的鍵，翻譯放 notex/resources/locale/en/*.json（依區塊分檔）。這樣程式照樣讀得懂、
+  沒翻到的字串照樣顯示中文。換語言要重新啟動（已經建好的元件不會換字），設定視窗有「立即重新啟動」
+  （MainWindow.restart：照常關閉存檔，再開一個新的 NoteX）。test_i18n 掃描所有 tr("…") 字面字串，
+  缺翻譯、{參數} 對不上、英文裡留中文都會失敗。存進資料庫的值（預設書架名稱等）維持中文，只在顯示時翻。
+- 主題：prefs 的 theme 是 system／light／dark；選固定的就不再跟 Windows 切換（style._system_mode）。
+- 打字字型：匯入的 .ttf／.otf／.ttc 複製到 fonts 資料夾，每次啟動 QFontDatabase.addApplicationFont；
+  只套用在使用者打的字（文字方塊、便利貼：ink.layout_rich(typing=True)），介面字型不變。
+  換字型時 style.typing_generation 加一，快取圖層的 content 含它，所以頁面上的文字方塊會重畫。
+- Python 套件：核心啟動後把 python-packages 資料夾 append 到 sys.path（放最後，內建的 numpy／sympy 優先，
+  不會被使用者的版本換掉而弄壞計算紙），再跑 prefs 的 startup_code；出錯只記在 KernelSession.startup_error，核心照樣能用。
+  打包後沒有 pip，所以用電腦上的 Python 3.12（`py -3.12` 或 PATH 上的 python，排除微軟商店的假 python.exe）
+  執行 `pip install --target`；版本要一樣，編譯過的套件才載得進來。找不到就請使用者自己把 .py 或套件資料夾放進去。
+  移除照 dist-info 的 RECORD 刪檔（pip uninstall 不支援 --target）。
+- 參考小窗：以「符合寬度」為 100%，25%～600%；拖動平移、Ctrl＋滾輪以游標為中心縮放（錨點底下那一點留在原處）。
+- 翻譯分四組同時做（reader／shelf／math／tools.json），共約 650 條。注意：
+  - 存進資料庫的字串在存的時候是哪種語言就是哪種（書籤標籤、錯題標題用 page_title、匯入失敗訊息、手寫計算板的紀錄卡片）。
+  - 預設書架名稱「我的書櫃」存的是中文，顯示時經 library.display_shelf 翻。
+  - 鉛筆盒很窄：英文用短字（Oval、Rect），太寬時 pencil_case._label 縮字。
+  - 英文介面時 AI 的系統提示改成「Always answer in English.」（ai_panel）。
+
 ## D37 2026-12-19 手寫計算：i 是虛數、矩陣自己算、補回函數名的反斜線
 - 使用者回報三個算不出來的例子：e^{iπ}+1 停在 e^{πi}+1、手寫 [ ] 的矩陣相乘與向量內積顯示「看不懂」、
   lim 算出「il」。模型其實都認對了，問題在計算這一步。

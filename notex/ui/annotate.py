@@ -23,6 +23,7 @@ from ..core.annotations import (AddStroke, AnnotationStore, DeleteNote, DeleteSt
                                 Stroke, UndoStack)
 from ..core.geometry import cut_circle, shape_points
 from ..core.shape_fit import correct as correct_shape
+from ..i18n import tr
 from . import ink, tint
 from .chrome import show_toast
 from .lasso import Lasso
@@ -187,6 +188,7 @@ class Annotator(QObject):
         """介面元素：便利貼標籤、拖曳外框、橡皮擦游標（不染色）。"""
         _, notes = self.page_data(self.reader.page)
         ink.paint_highlights(p, self.reader.search_rects(self.reader.page), origin, zoom)
+        self.reader.textsel.paint(p, origin, zoom)
         ink.paint_sticky_tabs(p, notes, origin, *self.reader.page_size_pt(), zoom, hovered=self.hover_id)
         if self.drag is not None:
             note = self.drag[1]
@@ -635,7 +637,7 @@ class Annotator(QObject):
     def edit_note(self, note: Note) -> None:
         self.lasso.clear()
         if note.kind == "image":
-            show_toast(self.reader, "圖片用套索（L）移動、縮放或刪除", 2200)
+            show_toast(self.reader, tr("圖片用套索（L）移動、縮放或刪除"), 2200)
             return
         self._card_hovered = False
         self.hover_card.hide()

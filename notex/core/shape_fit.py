@@ -18,8 +18,10 @@ from __future__ import annotations
 
 import math
 
+from ..i18n import tr
+
 Point = tuple[float, float]
-KINDS = {"line": "直線", "circle": "圓", "ellipse": "橢圓", "rect": "方形"}
+KINDS = {"line": tr("直線"), "circle": tr("圓"), "ellipse": tr("橢圓"), "rect": tr("方形")}
 
 N = 64
 LINE_STRAIGHTNESS = 0.94      # 起訖距離 / 總長

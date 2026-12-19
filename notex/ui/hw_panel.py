@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QM
                                QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
 from ..core.annotations import Stroke
+from ..i18n import tr
 from ..core.library import Library
 from ..mathx import formula_ocr, hw_compute, ocr_memory
 from . import ink, skin
@@ -52,7 +53,6 @@ PREVIEW_H = 48            # 書寫區上方：排版預覽的固定高度（太�
 CHIPS_H = 26              # 候選列的固定高度（沒有候選時也留著，方格紙才不會跳）
 CANCEL_CHECK_MS = 700
 HISTORY_LIMIT = 200
-MODE_NAMES = {"auto": "自動", "eval": "求值", "solve": "解方程", "truth": "真假"}
 
 _BTN = """
     QPushButton { color: @text; font-weight: 600; padding: 6px 12px; border-radius: 8px;
@@ -79,7 +79,12 @@ _LINK = """
 """
 
 
-IDLE_HINT = "寫完按「辨識」先看結果，或直接按「＝」「解」"
+def _idle_hint() -> str:
+    return tr("寫完按「辨識」先看結果，或直接按「＝」「解」")
+
+
+def _mode_name(mode: str) -> str:
+    return {"auto": tr("自動"), "eval": tr("求值"), "solve": tr("解方程"), "truth": tr("真假")}.get(mode, mode)
 
 
 def full_text(res: dict) -> str:
@@ -265,7 +270,7 @@ class WritingPad(QWidget):
             p.setFont(skin.ui_font(10.5))
             p.drawText(QRectF(self.rect()).adjusted(12, 10, -12, -10),
                        Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
-                       "在這裡寫算式（例如 x²−5x+6=0）\n寫完按「解」或「＝」，Enter＝自動\n右鍵拖過去可以擦掉一筆")
+                       tr("在這裡寫算式（例如 x²−5x+6=0）\n寫完按「解」或「＝」，Enter＝自動\n右鍵拖過去可以擦掉一筆"))
         pen = QPen(QColor(PAD_PEN), PAD_PEN_PX)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
@@ -295,16 +300,16 @@ class ResultCard(QFrame):
         self.tag.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.tag.setStyleSheet("QPushButton { color: #6E6E73; background: transparent; border: none; padding: 0; font-size: 9pt; }"
                                "QPushButton:hover { color: #0A6CF5; text-decoration: underline; }")
-        self.tag.setToolTip("跳到在這頁算的地方")
+        self.tag.setToolTip(tr("跳到在這頁算的地方"))
         self.tag.clicked.connect(lambda: panel.pageRequested.emit(entry.get("page", "")))
         self.mode_label = QLabel()
         self.mode_label.setStyleSheet("color: rgba(0,0,0,110); font-size: 9pt;")
         top.addWidget(self.tag)
         top.addWidget(self.mode_label)
         top.addStretch(1)
-        self.btn_stop = _button("■ 停止", "停止這題的計算", _LINK, lambda: panel.stop_entry(entry))
+        self.btn_stop = _button(tr("■ 停止"), tr("停止這題的計算"), _LINK, lambda: panel.stop_entry(entry))
         top.addWidget(self.btn_stop)
-        top.addWidget(_button("✕", "從紀錄刪除", _LINK, lambda: panel.remove_entry(entry)))
+        top.addWidget(_button("✕", tr("從紀錄刪除"), _LINK, lambda: panel.remove_entry(entry)))
         lay.addLayout(top)
         self.view = RichView(17)
         lay.addWidget(self.view)
@@ -317,11 +322,11 @@ class ResultCard(QFrame):
         lay.addLayout(self.alts)
         actions = QHBoxLayout()
         actions.setSpacing(5)
-        self.btn_edit = _button("改", "把筆跡與 LaTeX 放回板子修改", _LINK, lambda: panel.edit_entry(entry))
-        self.btn_paste = _button("貼到書頁", "把整條算式連答案貼到目前這頁", _LINK, lambda: panel.paste_entry(entry))
-        self.btn_answer = _button("只貼答案", "只把答案貼到目前這頁", _LINK,
+        self.btn_edit = _button(tr("改"), tr("把筆跡與 LaTeX 放回板子修改"), _LINK, lambda: panel.edit_entry(entry))
+        self.btn_paste = _button(tr("貼到書頁"), tr("把整條算式連答案貼到目前這頁"), _LINK, lambda: panel.paste_entry(entry))
+        self.btn_answer = _button(tr("只貼答案"), tr("只把答案貼到目前這頁"), _LINK,
                                   lambda: panel.paste_entry(entry, answer_only=True))
-        self.btn_copy = _button("複製", "複製算式與結果（LaTeX）", _LINK, lambda: panel.copy_entry(entry))
+        self.btn_copy = _button(tr("複製"), tr("複製算式與結果（LaTeX）"), _LINK, lambda: panel.copy_entry(entry))
         for b in (self.btn_edit, self.btn_paste, self.btn_answer, self.btn_copy):
             actions.addWidget(b)
         actions.addStretch(1)
@@ -332,18 +337,19 @@ class ResultCard(QFrame):
         e = self.entry
         self.tag.setText(self.panel.page_label(e["page"]) if e.get("page") else "")
         self.tag.setVisible(bool(e.get("page")))
-        self.mode_label.setText(MODE_NAMES.get(e["mode"], e["mode"]))
+        self.mode_label.setText(_mode_name(e["mode"]))
         res = e.get("result")
         tex = e["tex"]
         if e.get("job"):
-            self.view.set_body(f"${tex}$　計算中…", "#555A60")
+            self.view.set_body(f"${tex}$　" + tr("計算中…"), "#555A60")
             self.error.hide()
         elif res and res.get("ok"):
             self.view.set_body(res["display"], "#1B4F9C")
             self.error.hide()
         else:
             self.view.set_body(f"${tex}$", "#1E1E1E")
-            self.error.setText((res or {}).get("error", "沒有算出結果") + "　可以點其他候選，或按「改」修正。")
+            self.error.setText(tr("{error}　可以點其他候選，或按「改」修正。",
+                                  error=(res or {}).get("error", tr("沒有算出結果"))))
             self.error.show()
         ok = bool(res and res.get("ok")) and not e.get("job")
         self.btn_stop.setVisible(bool(e.get("job")))
@@ -354,11 +360,11 @@ class ResultCard(QFrame):
             _drop(self.alts.takeAt(0).widget())
         others = [c for c in e.get("cands", []) if c != tex][:2]
         if others:
-            lab = QLabel("也可能是：")
+            lab = QLabel(tr("也可能是："))
             lab.setStyleSheet("color: rgba(0,0,0,120); font-size: 9pt;")
             self.alts.addWidget(lab)
             for c in others:
-                chip = _button(c, f"改用「{c}」重算", _CHIP, lambda t=c: self.panel.recompute(self.entry, t))
+                chip = _button(c, tr("改用「{tex}」重算", tex=c), _CHIP, lambda t=c: self.panel.recompute(self.entry, t))
                 chip.setMaximumWidth(150)
                 self.alts.addWidget(chip)
             self.alts.addStretch(1)
@@ -403,8 +409,8 @@ class HandwritingPanel(QWidget):
         self.list_layout = QVBoxLayout(self.paper)
         self.list_layout.setContentsMargins(10, 8, 10, 10)
         self.list_layout.setSpacing(6)
-        self.empty = QLabel("寫在下面的方格紙上，按「解」或「＝」。\n算過的題目會一題一張排在這裡，"
-                            "點頁碼可以跳回當時那頁。")
+        self.empty = QLabel(tr("寫在下面的方格紙上，按「解」或「＝」。\n算過的題目會一題一張排在這裡，"
+                               "點頁碼可以跳回當時那頁。"))
         self.empty.setWordWrap(True)
         self.empty.setFont(skin.ui_font(10))
         self.empty.setStyleSheet("color: #8A8A8F;")
@@ -434,7 +440,7 @@ class HandwritingPanel(QWidget):
         s = QVBoxLayout(strip)
         s.setContentsMargins(8, 5, 8, 5)
         s.setSpacing(3)
-        self.status = QLabel(IDLE_HINT)
+        self.status = QLabel(_idle_hint())
         themed.sheet(self.status, "color: @text2; font-size: 9pt;")
         self.status.setFixedHeight(self.status.fontMetrics().height() + 4)  # 一行不折行（折行會讓方格紙跳動）
         self.preview = RichView(18)
@@ -453,7 +459,7 @@ class HandwritingPanel(QWidget):
         cand_row.addLayout(self.cand_box)
         cand_row.addStretch(1)
         self.edit = QLineEdit()
-        self.edit.setPlaceholderText("LaTeX（辨識結果會出現在這裡，可以直接改或打字）")
+        self.edit.setPlaceholderText(tr("LaTeX（辨識結果會出現在這裡，可以直接改或打字）"))
         self.edit.setStyleSheet("font-family: Consolas; font-size: 10.5pt; padding: 2px 4px;")
         self.edit.textChanged.connect(lambda _t: self._latex_timer.start())
         self.edit.textEdited.connect(self._latex_edited)
@@ -465,18 +471,19 @@ class HandwritingPanel(QWidget):
         buttons = QHBoxLayout()
         buttons.setContentsMargins(8, 6, 8, 8)
         buttons.setSpacing(6)
-        self.btn_undo = _button("↶", "復原筆畫（Ctrl+Z）", _BTN, self.pad.undo)
-        self.btn_clear = _button("清除", "清空板子（Delete）；清錯了可以按 ↶", _BTN, self.clear_pad)
-        self.btn_recognize = _button("辨識", "寫完了：辨識成 LaTeX 先看看對不對（不會計算）", _BTN, self.recognize_now)
-        self.btn_eval = _button("＝ 求值", "算出值：5×4= → 20、∫…dx → 結果", _BTN_GO, lambda: self.submit("eval"))
-        self.btn_solve = _button("解", "解出未知數（x 優先；沒有等號就當作 = 0；兩行就是聯立；不等式解出範圍）", _BTN_GO,
+        self.btn_undo = _button("↶", tr("復原筆畫（Ctrl+Z）"), _BTN, self.pad.undo)
+        self.btn_clear = _button(tr("清除"), tr("清空板子（Delete）；清錯了可以按 ↶"), _BTN, self.clear_pad)
+        self.btn_recognize = _button(tr("辨識"), tr("寫完了：辨識成 LaTeX 先看看對不對（不會計算）"), _BTN,
+                                     self.recognize_now)
+        self.btn_eval = _button(tr("＝ 求值"), tr("算出值：5×4= → 20、∫…dx → 結果"), _BTN_GO, lambda: self.submit("eval"))
+        self.btn_solve = _button(tr("解"), tr("解出未知數（x 優先；沒有等號就當作 = 0；兩行就是聯立；不等式解出範圍）"), _BTN_GO,
                                  lambda: self.submit("solve"))
         buttons.addWidget(self.btn_undo)
         buttons.addWidget(self.btn_clear)
         buttons.addStretch(1)
         buttons.addWidget(self.btn_recognize)
-        self.btn_truth = _button("T/F", "判斷命題真假：∀x∈ℝ, x²≥0 → T；∃x∈ℤ, x²=2 → F（附反例或例子）。"
-                                 "沒被 ∀∃ 綁住的變數當作任意實數", _BTN_GO, lambda: self.submit("truth"))
+        self.btn_truth = _button("T/F", tr("判斷命題真假：∀x∈ℝ, x²≥0 → T；∃x∈ℤ, x²=2 → F（附反例或例子）。"
+                                    "沒被 ∀∃ 綁住的變數當作任意實數"), _BTN_GO, lambda: self.submit("truth"))
         buttons.addWidget(self.btn_eval)
         buttons.addWidget(self.btn_solve)
         buttons.addWidget(self.btn_truth)
@@ -506,15 +513,15 @@ class HandwritingPanel(QWidget):
     def _build_header(self) -> QWidget:
         head = _Header()
         themed.sheet(head, _Header.STYLE)
-        title = QLabel("手寫計算")
+        title = QLabel(tr("手寫計算"))
         title.setFont(skin.ui_font(12, bold=True))
         themed.sheet(title, "color: @text;")
-        hint = QLabel("寫完按「解」")
+        hint = QLabel(tr("寫完按「解」"))
         hint.setFont(skin.ui_font(9))
         hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        btn_clear_all = _button("清空紀錄", "刪除這本書的全部手寫計算紀錄", _Header.STYLE, self.clear_history)
-        btn_close = _button("✕", "收起手寫計算（Ctrl+K）", _Header.STYLE, self.closeRequested.emit)
-        self.btn_learn = _button("學習", "辨識會記住你的修正，越用越準（只存在這台電腦）", _Header.STYLE, lambda: None)
+        btn_clear_all = _button(tr("清空紀錄"), tr("刪除這本書的全部手寫計算紀錄"), _Header.STYLE, self.clear_history)
+        btn_close = _button("✕", tr("收起手寫計算（Ctrl+K）"), _Header.STYLE, self.closeRequested.emit)
+        self.btn_learn = _button(tr("學習"), tr("辨識會記住你的修正，越用越準（只存在這台電腦）"), _Header.STYLE, lambda: None)
         self.learn_menu = QMenu(self.btn_learn)
         self.learn_menu.aboutToShow.connect(self._fill_learn_menu)
         self.btn_learn.setMenu(self.learn_menu)
@@ -557,13 +564,13 @@ class HandwritingPanel(QWidget):
         if not typed and (self.edit.text() or self._cands):
             self.edit.clear()          # 筆跡改了，舊的辨識結果不再對應（使用者自己打的字留著）
             self._show_candidates([])
-        self.status.setText(IDLE_HINT)
+        self.status.setText(_idle_hint())
 
     def recognize_now(self) -> None:
         """「辨識」按鈕：只辨識，不計算。"""
         self._pending_mode = None
         if self.pad.is_empty():
-            self.status.setText("先在方格紙上寫算式。")
+            self.status.setText(tr("先在方格紙上寫算式。"))
             return
         if self._shown_version == self.pad.version and self.edit.text().strip():
             return
@@ -575,7 +582,7 @@ class HandwritingPanel(QWidget):
             return
         version = self.pad.version
         self._task_version = version
-        self.status.setText("辨識中…")
+        self.status.setText(tr("辨識中…"))
         self._ocr_png = image_png(image)
         self._task = run_in_background(formula_ocr.recognize_png, self._ocr_png, True,
                                        memory=ocr_memory.for_library(self.library))
@@ -593,10 +600,10 @@ class HandwritingPanel(QWidget):
         self._shown_version = version
         self.edit.setText(cands[0] if cands else "")
         if not cands:
-            self.status.setText("認不出來：再寫清楚一點，或直接在 LaTeX 欄打字。")
+            self.status.setText(tr("認不出來：再寫清楚一點，或直接在 LaTeX 欄打字。"))
             self._pending_mode = None
             return
-        self.status.setText("辨識結果（不對就點其他候選或直接改），再按「解」或「＝」。")
+        self.status.setText(tr("辨識結果（不對就點其他候選或直接改），再按「解」或「＝」。"))
         if self._pending_mode is not None:
             mode, self._pending_mode = self._pending_mode, None
             self._compute(mode)
@@ -606,7 +613,7 @@ class HandwritingPanel(QWidget):
             return
         self._task = None
         self._pending_mode = None
-        self.status.setText(f"辨識失敗：{msg}（可以直接在 LaTeX 欄打字）")
+        self.status.setText(tr("辨識失敗：{msg}（可以直接在 LaTeX 欄打字）", msg=msg))
 
     def _show_candidates(self, cands: list[str]) -> None:
         self._cands = list(cands)
@@ -638,10 +645,10 @@ class HandwritingPanel(QWidget):
             if self.edit.text().strip():
                 self._compute(mode)
             elif self.pad.is_empty():
-                self.status.setText("先在方格紙上寫算式（或在 LaTeX 欄打字）。")
+                self.status.setText(tr("先在方格紙上寫算式（或在 LaTeX 欄打字）。"))
             return
         self._pending_mode = mode
-        self.status.setText("辨識中…，好了會自動計算")
+        self.status.setText(tr("辨識中…，好了會自動計算"))
         self._recognize()
 
     def _compute(self, mode: str) -> None:
@@ -660,7 +667,7 @@ class HandwritingPanel(QWidget):
         self.pad.clear()          # 馬上可以寫下一題；寫錯了 Ctrl+Z 還拿得回來
         self.edit.clear()
         self._show_candidates([])
-        self.status.setText("已送出計算；可以接著寫下一題。")
+        self.status.setText(tr("已送出計算；可以接著寫下一題。"))
         self.pad.setFocus()
 
     def _run_entry(self, entry: dict) -> None:
@@ -685,7 +692,7 @@ class HandwritingPanel(QWidget):
             return
         if self.kernel.running_id() == job:
             self.kernel.interrupt()
-        entry["job"], entry["result"] = None, {"ok": False, "error": "已停止"}
+        entry["job"], entry["result"] = None, {"ok": False, "error": tr("已停止")}
         self._refresh(entry)
 
     def _job_entry(self, job: str) -> dict | None:
@@ -699,7 +706,7 @@ class HandwritingPanel(QWidget):
             return  # 別的功能（確認小窗）的計算，或已經刪掉的題目
         entry["job"] = None
         self._missing.pop(cell_id, None)
-        entry["result"] = hw_compute.parse_output(result.outputs) or {"ok": False, "error": "計算核心沒有回傳結果"}
+        entry["result"] = hw_compute.parse_output(result.outputs) or {"ok": False, "error": tr("計算核心沒有回傳結果")}
         self._refresh(entry)
         self._save_timer.start()
 
@@ -724,7 +731,7 @@ class HandwritingPanel(QWidget):
             self._missing[job] = self._missing.get(job, 0) + 1
             if self._missing[job] >= 2:
                 self._missing.pop(job, None)
-                e["job"], e["result"] = None, {"ok": False, "error": "已取消（計算核心被中斷或重啟）"}
+                e["job"], e["result"] = None, {"ok": False, "error": tr("已取消（計算核心被中斷或重啟）")}
                 self._refresh(e)
 
     # ---- 紀錄 -----------------------------------------------------------------
@@ -759,31 +766,34 @@ class HandwritingPanel(QWidget):
         menu, mem = self.learn_menu, ocr_memory.for_library(self.library)
         menu.clear()
         on = self.library.setting("ocr_learn", True) is not False
-        toggle = menu.addAction("記住我的修正（只存在這台電腦）")
+        toggle = menu.addAction(tr("記住我的修正（只存在這台電腦）"))
         toggle.setCheckable(True)
         toggle.setChecked(on)
         toggle.toggled.connect(lambda v: self.library.set_setting("ocr_learn", bool(v)))
         menu.addSeparator()
         rules = mem.rules()
-        head = menu.addAction(f"已經學會自動改 {len(rules)} 種認錯" if rules else "還沒有學會的認錯（同一種錯改兩次就會記住）")
+        head = menu.addAction(tr("已經學會自動改 {n} 種認錯", n=len(rules)) if rules
+                              else tr("還沒有學會的認錯（同一種錯改兩次就會記住）"))
         head.setEnabled(False)
         for wrong, right, n in rules[:8]:
-            a = menu.addAction(f"    {wrong.replace(' ', '')}  →  {right.replace(' ', '') or '（刪掉）'}　（改過 {n} 次）")
+            fixed = right.replace(' ', '') or tr("（刪掉）")
+            a = menu.addAction(f"    {wrong.replace(' ', '')}  →  {fixed}" + tr("　（改過 {n} 次）", n=n))
             a.setEnabled(False)
         menu.addSeparator()
-        clear = menu.addAction("清除記住的修正…")
+        clear = menu.addAction(tr("清除記住的修正…"))
         clear.setEnabled(mem.size() > 0)
         clear.triggered.connect(self._clear_learned)
 
     def _clear_learned(self) -> None:
-        ans = QMessageBox.question(self, "清除記住的修正", "刪除辨識記住的所有修正？之後要重新學。（無法復原）")
+        ans = QMessageBox.question(self, tr("清除記住的修正"), tr("刪除辨識記住的所有修正？之後要重新學。（無法復原）"))
         if ans == QMessageBox.StandardButton.Yes:
             ocr_memory.for_library(self.library).clear()
 
     def clear_history(self) -> None:
         if not self.entries:
             return
-        ans = QMessageBox.question(self, "清空紀錄", f"刪除這本書的 {len(self.entries)} 題手寫計算紀錄？（無法復原）")
+        ans = QMessageBox.question(self, tr("清空紀錄"),
+                                   tr("刪除這本書的 {n} 題手寫計算紀錄？（無法復原）", n=len(self.entries)))
         if ans != QMessageBox.StandardButton.Yes:
             return
         for e in list(self.entries):
@@ -797,7 +807,7 @@ class HandwritingPanel(QWidget):
         self._show_candidates(entry.get("cands", []))
         self.edit.setText(entry["tex"])
         self._shown_version = self.pad.version   # 放回來的 LaTeX 就是這份筆跡的結果
-        self.status.setText("改好後按「解」或「＝」（會新增一題）。")
+        self.status.setText(tr("改好後按「解」或「＝」（會新增一題）。"))
         self.edit.setFocus()
 
     def paste_entry(self, entry: dict, answer_only: bool = False) -> None:
@@ -810,7 +820,7 @@ class HandwritingPanel(QWidget):
         res = entry.get("result") or {}
         if res.get("ok"):
             QGuiApplication.clipboard().setText(full_text(res))
-            self.status.setText("已複製算式與結果。")
+            self.status.setText(tr("已複製算式與結果。"))
 
     # ---- 換書與存檔 -------------------------------------------------------------
     def _key(self) -> str:

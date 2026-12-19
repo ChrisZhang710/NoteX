@@ -30,6 +30,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ..i18n import tr
+
 SIZE = 384
 MAX_TOKENS = 256
 
@@ -149,7 +151,7 @@ def recognize_png(png: bytes, handwritten: bool = True, cancelled=lambda: False,
 
     global _engine, _last
     if not available():
-        raise RuntimeError(f"找不到公式辨識模型：{model_path()}（開發時請執行 tools\\fetch_models.py）")
+        raise RuntimeError(tr("找不到公式辨識模型：{path}（開發時請執行 tools\\fetch_models.py）", path=model_path()))
     with _engine_lock:
         if _engine is None:
             _engine = FormulaOCR(model_path())

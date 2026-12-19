@@ -24,6 +24,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QScrollA
 from ..core.cells import Cell, CellStore, save_result
 from ..core.library import Library
 from ..mathx.kernel import ExecResult
+from ..i18n import tr
 from ..mathx.worker import KernelWorker
 from . import ink, skin, style
 from .math_cells import MARGIN_X, CellWidget
@@ -116,7 +117,7 @@ class MathPanel(QWidget):
         self.scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.undo_bar = QPushButton("↶ 復原刪除的格子")
+        self.undo_bar = QPushButton(tr("↶ 復原刪除的格子"))
         self.undo_bar.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         style.sheet(self.undo_bar, "QPushButton { color: @accent; background: @accent_soft; border: none;"
                                    " border-bottom: 1px solid @line; padding: 6px; font-weight: 600; }"
@@ -147,19 +148,19 @@ class MathPanel(QWidget):
     def _build_header(self) -> QWidget:
         head = _Header()
         style.sheet(head, _Header.STYLE)
-        title = QLabel("計算紙")
+        title = QLabel(tr("計算紙"))
         title.setFont(style.font(11.5, "bold"))
         style.sheet(title, "color: @text;")
-        self.status = QLabel("第一次執行時會啟動計算核心")
+        self.status = QLabel(tr("第一次執行時會啟動計算核心"))
         self.status.setFont(skin.ui_font(9))
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)  # 長訊息不撐寬面板
-        btn_close = self._head_button("✕", "收起計算紙（Ctrl+M）", self.closeRequested.emit)
-        self.btn_add = self._head_button("＋ 計算", "新增一格 Python／SymPy（Ctrl+Shift+Enter）",
+        btn_close = self._head_button("✕", tr("收起計算紙（Ctrl+M）"), self.closeRequested.emit)
+        self.btn_add = self._head_button(tr("＋ 計算"), tr("新增一格 Python／SymPy（Ctrl+Shift+Enter）"),
                                          lambda: self.add_cell("python"))
-        self.btn_note = self._head_button("＋ 筆記", "新增一格筆記（文字＋LaTeX 公式）", lambda: self.add_cell("latex"))
-        self.btn_stop = self._head_button("■ 中斷", "中斷正在執行的程式，變數保留（Ctrl+.）", self.interrupt)
-        self.btn_restart = self._head_button("↻ 重啟", "重新啟動計算核心（變數全部清空）", self.restart)
-        self.btn_paper = self._head_button("方格", "切換橫線便條紙／方格紙", self.toggle_paper)
+        self.btn_note = self._head_button(tr("＋ 筆記"), tr("新增一格筆記（文字＋LaTeX 公式）"), lambda: self.add_cell("latex"))
+        self.btn_stop = self._head_button(tr("■ 中斷"), tr("中斷正在執行的程式，變數保留（Ctrl+.）"), self.interrupt)
+        self.btn_restart = self._head_button(tr("↻ 重啟"), tr("重新啟動計算核心（變數全部清空）"), self.restart)
+        self.btn_paper = self._head_button(tr("方格"), tr("切換橫線便條紙／方格紙"), self.toggle_paper)
         row1, row2 = QHBoxLayout(), QHBoxLayout()
         row1.setSpacing(10)
         row1.addWidget(title)
@@ -180,10 +181,10 @@ class MathPanel(QWidget):
 
     @staticmethod
     def _build_empty() -> QLabel:
-        lab = QLabel("這本書還沒有計算。按「＋ 計算」新增一格，輸入例如\n\n"
-                     "　　laplace_transform(t*exp(-2*t), t, s)\n\n再按 Shift+Enter 執行。\n\n"
-                     "已經準備好：SymPy 全部函式、np（NumPy）、plt（畫圖）、ureg（單位）；"
-                     "x y z t s n k 已經是符號，可以直接用。")
+        lab = QLabel(tr("這本書還沒有計算。按「＋ 計算」新增一格，輸入例如\n\n"
+                        "　　laplace_transform(t*exp(-2*t), t, s)\n\n再按 Shift+Enter 執行。\n\n"
+                        "已經準備好：SymPy 全部函式、np（NumPy）、plt（畫圖）、ureg（單位）；"
+                        "x y z t s n k 已經是符號，可以直接用。"))
         lab.setWordWrap(True)
         lab.setFont(skin.ui_font(10.5))
         lab.setStyleSheet("color: #6E6E73;")   # 在白紙上
@@ -335,7 +336,7 @@ class MathPanel(QWidget):
         self._drop(self.worker.interrupt())
 
     def restart(self) -> None:
-        self.status.setText("重新啟動中…")
+        self.status.setText(tr("重新啟動中…"))
         self._drop(self.worker.restart())
 
     def _drop(self, cell_ids: list[str]) -> None:
@@ -348,7 +349,7 @@ class MathPanel(QWidget):
     def toggle_paper(self) -> None:
         grid = self.paper.paper == "ruled"
         self.paper.paper = "grid" if grid else "ruled"
-        self.btn_paper.setText("橫線" if grid else "方格")
+        self.btn_paper.setText(tr("橫線") if grid else tr("方格"))
         self.library.set_setting("math_paper", self.paper.paper)
         self.paper.update()
 
@@ -364,17 +365,17 @@ class MathPanel(QWidget):
         self.btn_stop.setEnabled(self.worker.is_busy())
 
     def _on_starting(self) -> None:
-        self.status.setText("核心啟動中…（約 3 秒）")
+        self.status.setText(tr("核心啟動中…（約 3 秒）"))
 
     def _on_ready(self, seconds: float) -> None:
-        self.status.setText(f"核心就緒（{seconds:.1f} 秒）")
+        self.status.setText(tr("核心就緒（{seconds:.1f} 秒）", seconds=seconds))
 
     def _on_failed(self, message: str) -> None:
         self.status.setText(message)
         self.status.setToolTip(message)
 
     def _on_restarted(self) -> None:
-        self.status.setText("核心已重啟，變數已清空")
+        self.status.setText(tr("核心已重啟，變數已清空"))
 
     def _on_started(self, cell_id: str) -> None:
         if cell_id.startswith(FOREIGN_PREFIX):
@@ -382,7 +383,7 @@ class MathPanel(QWidget):
         w = self.widgets.get(cell_id)
         if w is not None:
             w.set_state("running")
-        self.status.setText("執行中…")
+        self.status.setText(tr("執行中…"))
         self._update_buttons()
 
     def _on_finished(self, cell_id: str, result: ExecResult) -> None:
@@ -394,8 +395,9 @@ class MathPanel(QWidget):
         interrupted = result.status == "aborted" or any(o.get("ename") == "KeyboardInterrupt" for o in result.outputs)
         failed_to_start = any(o.get("ename") == "KernelError" for o in result.outputs)  # 狀態列已經有原因
         if not self.worker.is_busy() and not failed_to_start:
-            self.status.setText("已中斷" if interrupted else
-                                f"完成（{result.elapsed:.2f} 秒）" if result.status == "ok" else "發生錯誤")
+            self.status.setText(tr("已中斷") if interrupted else
+                                tr("完成（{elapsed:.2f} 秒）", elapsed=result.elapsed) if result.status == "ok"
+                                else tr("發生錯誤"))
         self._update_buttons()
         outputs = list(result.outputs)
         if result.execution_count:

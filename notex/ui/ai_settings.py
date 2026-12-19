@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDialogButtonBo
 
 from ..ai import providers
 from ..ai.providers import PROVIDERS, AiConfig
+from ..i18n import tr
 from .tasks import run_in_background
 from . import style
 
@@ -19,7 +20,7 @@ from . import style
 class AiSettingsDialog(QDialog):
     def __init__(self, library, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setWindowTitle("AI 設定")
+        self.setWindowTitle(tr("AI 設定"))
         self.library = library
         self.cfg = AiConfig.load(library)
         self.keys_changed: dict[str, str] = {}
@@ -27,7 +28,7 @@ class AiSettingsDialog(QDialog):
         self.setMinimumWidth(520)
 
         lay = QVBoxLayout(self)
-        intro = QLabel("內建 AI 問答與「用 AI 再認一次」會用這裡選的服務。手寫算式辨識預設用內建的離線模型，不需要 AI。")
+        intro = QLabel(tr("內建 AI 問答與「用 AI 再認一次」會用這裡選的服務。手寫算式辨識預設用內建的離線模型，不需要 AI。"))
         intro.setWordWrap(True)
         lay.addWidget(intro)
 
@@ -47,20 +48,20 @@ class AiSettingsDialog(QDialog):
         self.key = QLineEdit()
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         self.key.textEdited.connect(self._key_edited)
-        self.key_label = QLabel("API 金鑰")
+        self.key_label = QLabel(tr("API 金鑰"))
         form.addRow(self.key_label, self.key)
         self.host = QLineEdit(self.cfg.ollama_host)
-        self.host_label = QLabel("Ollama 位址")
+        self.host_label = QLabel(tr("Ollama 位址"))
         form.addRow(self.host_label, self.host)
         model_row = QHBoxLayout()
         self.model = QComboBox()
         self.model.setEditable(True)
         self.model.setMinimumWidth(260)
-        self.btn_list = QPushButton("列出可用模型")
+        self.btn_list = QPushButton(tr("列出可用模型"))
         self.btn_list.clicked.connect(self._list_models)
         model_row.addWidget(self.model, 1)
         model_row.addWidget(self.btn_list)
-        form.addRow("模型", model_row)
+        form.addRow(tr("模型"), model_row)
         lay.addLayout(form)
 
         self.help = QLabel()
@@ -70,7 +71,7 @@ class AiSettingsDialog(QDialog):
         lay.addWidget(self.help)
 
         test_row = QHBoxLayout()
-        self.btn_test = QPushButton("測試連線")
+        self.btn_test = QPushButton(tr("測試連線"))
         self.btn_test.clicked.connect(self._test)
         self.status = QLabel("")
         self.status.setWordWrap(True)
@@ -79,8 +80,8 @@ class AiSettingsDialog(QDialog):
         lay.addLayout(test_row)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Save).setText("儲存")
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText(tr("儲存"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("取消"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
@@ -109,7 +110,7 @@ class AiSettingsDialog(QDialog):
         self.host_label.setVisible(pid == "ollama")
         self.key.clear()
         saved = self.keys_changed.get(pid, providers.get_key(pid)) if needs_key else ""
-        self.key.setPlaceholderText("已儲存（要換就貼上新的）" if saved else "貼上 API 金鑰")
+        self.key.setPlaceholderText(tr("已儲存（要換就貼上新的）") if saved else tr("貼上 API 金鑰"))
         self.model.clear()
         self.model.addItems(list(info.models) or [info.default_model])
         self.model.setCurrentText(self.cfg.model(pid))
@@ -144,13 +145,13 @@ class AiSettingsDialog(QDialog):
 
     def _list_models(self) -> None:
         cfg, pid = self._trial_config(), self.provider()
-        self._busy(True, "查詢中…")
+        self._busy(True, tr("查詢中…"))
         self._task = run_in_background(providers.list_models, cfg, pid)
         self._task.finished.connect(lambda names: self._got_models(pid, names))
         self._task.failed.connect(self._failed)
 
     def _got_models(self, pid: str, names: list[str]) -> None:
-        self._busy(False, f"找到 {len(names)} 個模型" if names else "沒有找到模型")
+        self._busy(False, tr("找到 {n} 個模型", n=len(names)) if names else tr("沒有找到模型"))
         if pid != self.provider() or not names:
             return
         current = self.model.currentText()
@@ -165,9 +166,9 @@ class AiSettingsDialog(QDialog):
             return "".join(providers.stream_chat(cfg, [{"role": "user", "text": "請只回覆「OK」兩個字母。"}],
                                                  quick=True))[:40]
 
-        self._busy(True, "連線中…")
+        self._busy(True, tr("連線中…"))
         self._task = run_in_background(ping)
-        self._task.finished.connect(lambda text: (self._busy(False, f"成功：{text.strip() or '（空白回覆）'}"),
+        self._task.finished.connect(lambda text: (self._busy(False, tr("成功：{reply}", reply=text.strip() or tr("（空白回覆）"))),
                                                   style.sheet(self.status, "color: @success;")))
         self._task.failed.connect(self._failed)
 
@@ -181,7 +182,7 @@ class AiSettingsDialog(QDialog):
         try:
             self._save_keys()
         except Exception as exc:  # 金鑰庫寫入失敗（極少見）
-            self._failed(f"金鑰無法儲存：{exc}")
+            self._failed(tr("金鑰無法儲存：{error}", error=exc))
             return
         self._apply().save(self.library)
         super().accept()

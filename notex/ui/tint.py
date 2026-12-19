@@ -12,7 +12,9 @@ from __future__ import annotations
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 
-MODES = {"white": "白紙", "cream": "米白", "green": "護眼綠", "night": "夜間"}
+from ..i18n import tr
+
+MODES = {"white": tr("白紙"), "cream": tr("米白"), "green": tr("護眼綠"), "night": tr("夜間")}
 _MULTIPLY = {"cream": QColor("#FBF4E2"), "green": QColor("#DFEBD3")}
 _NIGHT_WARM = QColor("#DED5C3")    # 反相後的白字調成暖灰，不刺眼
 _NIGHT_PAPER = QColor("#211F1C")   # 反相後的黑底抬亮成深灰

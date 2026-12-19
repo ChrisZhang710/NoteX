@@ -638,8 +638,37 @@ def test_pin_reference_window(reader):
     QApplication.processEvents()
     img = ref.page.image
     assert abs(ref.page.height() / ref.page.width() - img.height() / img.width()) < 0.01
+    # 縮放與拖動：放大後出現水平捲軸、拖動會平移；整頁模式整張放得進視窗；符合寬度回到 100%
+    ref.step(1)
+    ref.step(1)
+    QApplication.processEvents()
+    assert ref.zoom > 1.5 and ref.page.width() > ref.viewport().width()
+    assert ref.label.text() == f"{round(ref.zoom * 100)}%"
+    hbar, vbar = ref.scroll.horizontalScrollBar(), ref.scroll.verticalScrollBar()
+    hbar.setValue(0)
+    vbar.setValue(0)
+    vp = ref.viewport()
+    QTest.mousePress(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(200, 200))
+    QTest.mouseMove(vp, QPoint(120, 140))
+    QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(120, 140))
+    assert hbar.value() == 80 and vbar.value() == 60
+    # 以錨點縮放：錨點底下的那一點留在原處
+    anchor = QPoint(150, 150)
+    before = ((anchor.x() - ref.page.x()) / ref.page.width(), (anchor.y() - ref.page.y()) / ref.page.height())
+    ref.set_zoom(ref.zoom * 1.3, anchor)
+    after = ((anchor.x() - ref.page.x()) / ref.page.width(), (anchor.y() - ref.page.y()) / ref.page.height())
+    assert abs(before[0] - after[0]) < 0.01 and abs(before[1] - after[1]) < 0.01
+    for _ in range(30):
+        ref.step(1)
+    assert ref.zoom == 6.0 and not ref.btn_in.isEnabled()
+    ref.fit_whole()
+    QApplication.processEvents()
+    assert ref.page.height() <= vp.height() + 1 and ref.page.width() <= vp.width() + 1
+    ref.fit_width()
+    QApplication.processEvents()
+    assert ref.zoom == 1.0 and abs(ref.page.width() - vp.width()) <= 1
     reader.go_to(here + 3)
-    ref.goRequested.emit(ref.page_key)
+    ref.btn_go.click()
     assert reader.page == here
     ref.close()
     QApplication.processEvents()

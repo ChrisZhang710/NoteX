@@ -20,6 +20,7 @@ import uuid
 from array import array
 from dataclasses import dataclass, field, replace
 
+from ..i18n import tr
 from .library import Library
 
 
@@ -107,7 +108,7 @@ class Note:
             t = line.strip().replace("$", "").replace("\\", "")
             if t:
                 return t[:12] + ("…" if len(t) > 12 else "")
-        return "（手寫）" if self.ink else "（空白）"
+        return tr("（手寫）") if self.ink else tr("（空白）")
 
     def is_blank(self) -> bool:
         """沒字也沒手寫（編輯器存檔時當作刪除）。"""

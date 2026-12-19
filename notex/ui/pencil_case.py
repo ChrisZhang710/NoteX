@@ -15,41 +15,44 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QLineF, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QConicalGradient, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QConicalGradient, QFontMetricsF, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from ..core.geometry import SHAPES
 from ..core.shape_fit import KINDS as SNAP_KINDS
+from ..i18n import tr
 from . import icons, ink, style
 from .ink_picker import MAX_RECENT, WIDTH_RANGE, InkPicker
 
 ICONS = {"hand": "hand", "pen": "pen-line", "highlighter": "highlighter", "shape": "shapes", "eraser": "eraser",
-         "lasso": "lasso", "text": "type", "sticky": "sticky-note", "snip": "scissors"}
+         "lasso": "lasso", "select": "translate", "text": "type", "sticky": "sticky-note", "snip": "scissors"}
 TOOLS = [
-    ("hand", "手形：拖曳平移、翻頁（V）"),
-    ("pen", "鋼筆（P）"),
-    ("highlighter", "螢光筆（H）"),
-    ("shape", "圖形：直線、箭頭、方框、橢圓；按住 Shift 對齊 45 度或畫正方形、正圓（S）"),
-    ("eraser", "橡皮擦：整筆或局部（E）"),
-    ("lasso", "套索：圈選或拖方框選筆跡與文字，拖曳移動、拉右下角縮放、Delete 刪除（L）"),
-    ("text", "文字方塊：點頁面打字（T）"),
-    ("sticky", "便利貼：點要註解的位置（N）"),
-    ("snip", "截圖：拖框複製到剪貼簿（Ctrl+Shift+S）"),
+    ("hand", tr("手形：拖曳平移、翻頁（V）")),
+    ("pen", tr("鋼筆（P）")),
+    ("highlighter", tr("螢光筆（H）")),
+    ("shape", tr("圖形：直線、箭頭、方框、橢圓；按住 Shift 對齊 45 度或畫正方形、正圓（S）")),
+    ("eraser", tr("橡皮擦：整筆或局部（E）")),
+    ("lasso", tr("套索：圈選或拖方框選筆跡與文字，拖曳移動、拉右下角縮放、Delete 刪除（L）")),
+    ("select", tr("選字翻譯：拖過 PDF 裡的字，放開就翻譯；雙擊翻一個字（R）")),
+    ("text", tr("文字方塊：點頁面打字（T）")),
+    ("sticky", tr("便利貼：點要註解的位置（N）")),
+    ("snip", tr("截圖：拖框複製到剪貼簿（Ctrl+Shift+S）")),
 ]
 SNAP_TOOLS = ("pen", "highlighter")
 SNAP_TIPS = {
-    "line": "直線校正：畫得差不多直的線，放開筆就拉直（接近水平、垂直時擺正）",
-    "circle": "圓形校正：畫一圈接近圓的，放開筆變成正圓",
-    "ellipse": "橢圓校正：畫一圈扁的，放開筆變成橢圓",
-    "rect": "方形校正：一筆畫的方框變成正方形或長方形",
-    "all": "形狀校正一鍵全開／全關",
+    "line": tr("直線校正：畫得差不多直的線，放開筆就拉直（接近水平、垂直時擺正）"),
+    "circle": tr("圓形校正：畫一圈接近圓的，放開筆變成正圓"),
+    "ellipse": tr("橢圓校正：畫一圈扁的，放開筆變成橢圓"),
+    "rect": tr("方形校正：一筆畫的方框變成正方形或長方形"),
+    "all": tr("形狀校正一鍵全開／全關"),
 }
-OPTIONS = {"shape": list(SHAPES.items()), "eraser": [("stroke", "整筆"), ("part", "局部")],
-           "lasso": [("free", "自由"), ("rect", "方形")],
-           **{t: [*SNAP_KINDS.items(), ("all", "全開")] for t in SNAP_TOOLS}}
+# 顯示的名字（鍵不翻譯）；圖形與校正的名字在 core 已經翻好（英文要短：選項小籤只有 29 像素寬）
+OPTIONS = {"shape": list(SHAPES.items()), "eraser": [("stroke", tr("整筆")), ("part", tr("局部"))],
+           "lasso": [("free", tr("自由")), ("rect", tr("方形"))],
+           **{t: [*SNAP_KINDS.items(), ("all", tr("全開"))] for t in SNAP_TOOLS}}
 MAX_OPTIONS = max(len(v) for v in OPTIONS.values())
 SLOT_H = 50
-MIN_SLOT_H = 32
+MIN_SLOT_H = 28  # 10 個工具在最小視窗（鉛筆盒高 450）也要放得下下面的顏色、粗細、選項
 OPTION_H = 24
 COMPACT_H = 600
 WIDTH = 74
@@ -58,7 +61,7 @@ DOT_R = 7
 DOT_ROW = 2 * DOT_R + 8      # 顏色圓點一列的高度
 WIDTH_ROW = 26               # 粗細那一列
 WIDTH_TOOLS = ("pen", "highlighter", "shape")   # 圖形用鋼筆的粗細
-WIDTH_NAMES = ["細", "中", "粗"]
+WIDTH_NAMES = [tr("細"), tr("中"), tr("粗")]
 
 
 class PencilCase(QWidget):
@@ -174,8 +177,9 @@ class PencilCase(QWidget):
         if not self._palette():
             return
         kind = "highlighter" if self.tool == "highlighter" else "pen"
-        names = {"pen": "鋼筆", "highlighter": "螢光筆", "text": "文字方塊", "shape": "圖形"}
-        title = names[self.tool] + ("的顏色與粗細" if self.tool in WIDTH_TOOLS else "的顏色")
+        names = {"pen": tr("鋼筆"), "highlighter": tr("螢光筆"), "text": tr("文字方塊"), "shape": tr("圖形")}
+        title = (tr("{tool}的顏色與粗細", tool=names[self.tool]) if self.tool in WIDTH_TOOLS
+                 else tr("{tool}的顏色", tool=names[self.tool]))
         self.picker = InkPicker(self, kind, title, self.color(), self.stroke_width() if self.tool in WIDTH_TOOLS else None,
                                 self.recent[kind])
         tool = self.tool
@@ -301,11 +305,11 @@ class PencilCase(QWidget):
             self.setToolTip(dict(TOOLS).get(name, "") if name else "")
             self.update()
         if hit and hit[0] == "option" and self.tool in SNAP_TOOLS:
-            self.setToolTip(SNAP_TIPS.get(hit[1], "") + "（Ctrl+Z 可以還原成手繪的樣子）")
+            self.setToolTip(SNAP_TIPS.get(hit[1], "") + tr("（Ctrl+Z 可以還原成手繪的樣子）"))
         elif hit and hit[0] == "width":
-            self.setToolTip(f"筆的粗細：{WIDTH_NAMES[int(hit[1])]}（要更細或更粗：按顏色最後的「＋」）")
+            self.setToolTip(tr("筆的粗細：{name}（要更細或更粗：按顏色最後的「＋」）", name=WIDTH_NAMES[int(hit[1])]))
         elif hit and hit[0] == "more":
-            self.setToolTip("更多顏色與粗細")
+            self.setToolTip(tr("更多顏色與粗細"))
         self.setCursor(Qt.CursorShape.PointingHandCursor if hit else Qt.CursorShape.ArrowCursor)
 
     def leaveEvent(self, ev) -> None:
@@ -384,7 +388,7 @@ class PencilCase(QWidget):
             p.setBrush(style.c("accent") if on else style.c("hover"))
             p.drawRoundedRect(r, 8, 8)
             p.setPen(style.c("on_accent") if on else style.c("text"))
-            p.drawText(r, Qt.AlignmentFlag.AlignCenter, name)
+            self._label(p, r, name)
 
     def _draw_more(self, p: QPainter, center: QPointF, r: float) -> None:
         """「＋」：平常是一圈彩虹；選了自訂顏色時塗成那個顏色並加選取框。"""
@@ -443,7 +447,7 @@ class PencilCase(QWidget):
                 p.setBrush(style.c("hover"))
                 p.drawRoundedRect(r, 8, 8)
                 p.setPen(style.c("accent"))
-                p.drawText(r, Qt.AlignmentFlag.AlignCenter, "全關" if all_on else "全開")
+                self._label(p, r, tr("全關") if all_on else tr("全開"))
                 continue
             on = value in self.snap
             if not wide:
@@ -466,6 +470,21 @@ class PencilCase(QWidget):
             p.drawEllipse(knob + QPointF(0, 0.8), 6.6, 6.6)
             p.setBrush(QColor("#FFFFFF"))
             p.drawEllipse(knob, 6.4, 6.4)
+
+    @staticmethod
+    def _label(p: QPainter, r: QRectF, text: str) -> None:
+        """選項小籤的字置中；比籤寬（英文介面、矮視窗兩欄時）就把字縮小到放得下，不被切掉。"""
+        fm = QFontMetricsF(p.font())
+        width = fm.horizontalAdvance(text)
+        if width > r.width() - 6:
+            p.save()
+            f = p.font()
+            f.setPointSizeF(f.pointSizeF() * (r.width() - 6) / width)
+            p.setFont(f)
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
+            p.restore()
+            return
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, text)
 
     @staticmethod
     def _tile(p: QPainter, r: QRectF, selected: bool, hovered: bool) -> None:

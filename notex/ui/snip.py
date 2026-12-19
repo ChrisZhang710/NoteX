@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
+from ..i18n import tr
 from . import skin
 
 
@@ -74,7 +75,7 @@ class SnipOverlay(QWidget):
             p.setPen(QColor("white"))
             p.setFont(skin.ui_font(12, bold=True))
             p.drawText(QRectF(self.rect()).adjusted(0, 20, 0, 0), Qt.AlignmentFlag.AlignHCenter,
-                       "拖曳框選要截圖的範圍（Esc 取消）")
+                       tr("拖曳框選要截圖的範圍（Esc 取消）"))
 
     def mousePressEvent(self, ev) -> None:
         if ev.button() == Qt.MouseButton.RightButton:

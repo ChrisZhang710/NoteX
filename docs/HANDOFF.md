@@ -54,7 +54,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 403 項（402 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 426 項（425 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -124,6 +124,10 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
    也可以試把模型量化（int8）縮小安裝檔。
 5. 打包體積 624 MB（模型 113、onnxruntime 49、PyMuPDF 94）：PyMuPDF 附的版面分析模型、onnxruntime 的 training／tools 可以再排除。
 6. 觸控筆壓感與防誤觸（v1 最後一項）要有筆的裝置。
+7. 英文介面（D38）是第一版翻譯，請使用者或英文母語者看過；之後新加的介面文字一律用 tr() 包起來並補 locale/en 的 JSON
+   （tests/test_i18n.py 會擋）。
+8. 選字翻譯（D39）用的是 Google 沒公開的端點，哪天壞了：先看 translate.parse 的格式；長期可加「正式 Google Cloud
+   Translation（要金鑰）」或「用已設定的 AI 翻譯」當備援。使用者說之後要探討更多語言（translate.TARGETS）。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。

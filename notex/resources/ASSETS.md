@@ -9,5 +9,5 @@
 | textures/leather.jpg | ambientCG [Leather030](https://ambientcg.com/view?id=Leather030) | CC0 1.0 |
 
 處理方式見 `tools/build_textures.py`（重新下載原圖後可重跑）。CC0 不需要標示出處，這裡記下來方便日後換素材。
-其餘圖示（`icons/*.svg`、程式圖示）都是 NoteX 自己畫的。
+其餘圖示（`icons/*.svg`、`icons/tools/translate.svg`、程式圖示）都是 NoteX 自己畫的。
 要加新的工具圖示：從 https://unpkg.com/lucide-static@<版本>/icons/<名稱>.svg 下載放進 icons/tools/，在 pencil_case.ICONS 對應。

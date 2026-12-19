@@ -46,7 +46,7 @@
 - [x] MVP 用印刷頁碼跳頁（Ctrl+G；PDF 內建頁碼或書櫃設定的偏移；羅馬數字；#37 = 檔案第 37 頁）（M2；tests/test_pagenum.py）
 - [x] MVP 目錄側欄（皮革抽屜，Ctrl+T）與書籤緞帶（Ctrl+D）；底部頁面滑桿；開書動畫（M2）
 - [x] v1 書內連結懸停預覽，跳過去後有「返回」鍵（Alt+←；目錄、書籤、搜尋、輸入頁碼的跳頁也能返回）；外部網址先問再開（tests/test_links.py）
-- [x] v1 釘選參考頁成浮動小視窗（頁碼選單「釘成參考小窗」；內容是釘選當下的快照）
+- [x] v1 釘選參考頁成浮動小視窗（頁碼選單「釘成參考小窗」；內容是釘選當下的快照；上方工具列可縮放、整頁、回到這頁，拖動平移）
 - [x] v1 全文搜尋，也能搜自己的文字劃記（Ctrl+F，抽屜「搜尋」頁，符合處標在頁面上；tests/test_drawer_search.py）
 - [x] v1 夜間／護眼模式：白紙、米白、護眼綠、夜間，只影響顯示，截圖維持原色（tests/test_tint.py）
 - [x] v1 自動裁白邊（Ctrl+3，翻頁後維持）
@@ -70,6 +70,8 @@
 - [x] v1 錯題本：截圖自動收進抽屜「錯題」頁，點一下回原頁；右鍵複製、標記已複習、刪除（tests/test_annotate_ui.py）
 - [x] v1 內建 AI 問答面板（Ctrl+J）：Claude／Gemini／本機 Llama（Ollama）可選，金鑰存在 Windows 認證管理員；截圖並問（Ctrl+Shift+A）、附上整頁、回答貼到書頁或存成便利貼（ui/ai_panel.py、ai/providers.py；tests/test_ai_formula.py）
 - [x] v1 便利貼一鍵全部展開／收起（Ctrl+Shift+N），左側抽屜「筆記」頁列出所有便利貼與文字方塊
+- [x] 選字翻譯（鉛筆盒「選字翻譯」R）：拖過 PDF 文字放開就翻、雙擊翻一個字；中↔英，Google 翻譯免金鑰，英文單字附詞性、音標與劍橋字典按鈕（D39；tests/test_translate.py）。之後可加更多語言（translate.TARGETS）
+- [x] 設定視窗（書櫃上方「⚙ 設定」、閱讀器右鍵最下面）：淺色／深色、繁體中文／English、匯入打字字型、Python 套件（D38；tests/test_settings.py、test_i18n.py）
 
 ### 計算紙
 - [x] MVP Python 儲存格：預載 SymPy、NumPy、SciPy、Matplotlib，常用符號已宣告（M4；tests/test_math_panel.py）

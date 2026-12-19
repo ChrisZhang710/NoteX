@@ -15,6 +15,7 @@ import uuid
 import zipfile
 from pathlib import Path
 
+from ..i18n import tr
 from .library import Book, Library, LibraryError
 
 SUFFIX = ".notex"
@@ -46,20 +47,20 @@ def import_bundle(library: Library, path: Path) -> Book:
         with zipfile.ZipFile(path) as z:
             items = [i for i in z.infolist() if _ALLOWED.fullmatch(i.filename)]
             if not {"notex-data.json", "title.txt"} <= {i.filename for i in items}:
-                raise LibraryError("這不是 NoteX 的打包檔")
+                raise LibraryError(tr("這不是 NoteX 的打包檔"))
             if sum(i.file_size for i in items) > shutil.disk_usage(library.root).free * 0.9:
-                raise LibraryError("磁碟空間不足")
+                raise LibraryError(tr("磁碟空間不足"))
             (folder / "snips").mkdir(parents=True)
             for i in items:
                 with z.open(i) as src, open(folder / i.filename, "wb") as out:
                     shutil.copyfileobj(src, out, 1 << 20)
         original = next((f for f in folder.glob("original.*")), None)
         if original is None:
-            raise LibraryError("打包檔裡沒有書的原檔")
+            raise LibraryError(tr("打包檔裡沒有書的原檔"))
         with open(original, "rb") as f:
             sha1 = hashlib.file_digest(f, "sha1").hexdigest()
         return library.restore(folder, sha1=sha1)
     except (zipfile.BadZipFile, json.JSONDecodeError, KeyError, TypeError, IndexError) as exc:
-        raise LibraryError("打包檔損毀，無法讀取") from exc
+        raise LibraryError(tr("打包檔損毀，無法讀取")) from exc
     finally:
         shutil.rmtree(folder, ignore_errors=True)

@@ -19,6 +19,8 @@ import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
+from ..i18n import tr
+
 KEYRING_SERVICE = "NoteX"
 
 
@@ -33,17 +35,17 @@ class ProviderInfo:
 
 PROVIDERS: dict[str, ProviderInfo] = {
     "claude": ProviderInfo(
-        "Claude（Anthropic）", "claude-opus-5-5", True,
-        "到 platform.claude.com 的 Console 建立 API 金鑰（依用量付費，和 claude.ai 訂閱分開）。"
-        "也可以留空：會改用環境變數 ANTHROPIC_API_KEY 或 `ant auth login` 的登入。",
+        tr("Claude（Anthropic）"), "claude-opus-5-5", True,
+        tr("到 platform.claude.com 的 Console 建立 API 金鑰（依用量付費，和 claude.ai 訂閱分開）。"
+           "也可以留空：會改用環境變數 ANTHROPIC_API_KEY 或 `ant auth login` 的登入。"),
         ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")),
     "gemini": ProviderInfo(
-        "Gemini（Google）", "gemini-2.5-flash", True,
-        "到 aistudio.google.com 建立 API 金鑰（有免費額度）。也可以留空改用環境變數 GEMINI_API_KEY。"),
+        tr("Gemini（Google）"), "gemini-2.5-flash", True,
+        tr("到 aistudio.google.com 建立 API 金鑰（有免費額度）。也可以留空改用環境變數 GEMINI_API_KEY。")),
     "ollama": ProviderInfo(
-        "Llama（本機 Ollama，免費、離線）", "llama3.2-vision", False,
-        "先到 ollama.com 安裝 Ollama，再在終端機執行 `ollama pull llama3.2-vision`（約 8 GB）。"
-        "要看圖（截圖、手寫）請選有 vision 的模型。"),
+        tr("Llama（本機 Ollama，免費、離線）"), "llama3.2-vision", False,
+        tr("先到 ollama.com 安裝 Ollama，再在終端機執行 `ollama pull llama3.2-vision`（約 8 GB）。"
+           "要看圖（截圖、手寫）請選有 vision 的模型。")),
 }
 
 # 支援伺服器端 refusal 備援（fallbacks="default"）的 Claude 模型
@@ -195,9 +197,9 @@ def _claude(cfg, messages, system, json_schema, quick, cancelled):
     except Exception as exc:
         raise _translate("claude", exc, cfg.model("claude")) from exc
     if final.stop_reason == "refusal":
-        raise AiError("Claude 拒絕回答這個問題（安全規則）。換個問法，或換一個模型試試。")
+        raise AiError(tr("Claude 拒絕回答這個問題（安全規則）。換個問法，或換一個模型試試。"))
     if final.stop_reason == "max_tokens":
-        yield "\n\n（回答太長，被截斷了）"
+        yield tr("\n\n（回答太長，被截斷了）")
 
 
 def _gemini(cfg, messages, system, json_schema, quick, cancelled):
@@ -260,45 +262,45 @@ def _translate(provider: str, exc: Exception, model: str = "") -> AiError:
         import anthropic
 
         if isinstance(exc, anthropic.AuthenticationError):
-            return AiError("Claude 金鑰無效或登入已過期：到「AI 設定」重新貼上金鑰。")
+            return AiError(tr("Claude 金鑰無效或登入已過期：到「AI 設定」重新貼上金鑰。"))
         if isinstance(exc, anthropic.PermissionDeniedError):
-            return AiError("這把 Claude 金鑰沒有權限使用這個模型。")
+            return AiError(tr("這把 Claude 金鑰沒有權限使用這個模型。"))
         if isinstance(exc, anthropic.NotFoundError):
-            return AiError(f"找不到模型「{model}」：到「AI 設定」換一個模型。")
+            return AiError(tr("找不到模型「{model}」：到「AI 設定」換一個模型。", model=model))
         if isinstance(exc, anthropic.RateLimitError):
-            return AiError("Claude 用量超過限制，稍等一下再試。")
+            return AiError(tr("Claude 用量超過限制，稍等一下再試。"))
         if isinstance(exc, anthropic.APIStatusError):
             msg = getattr(exc, "message", "") or str(exc)
             if "credit balance" in msg:
-                return AiError("Claude 帳戶的額度用完了：到 Console 的 Billing 加值。")
-            return AiError(f"Claude 回應錯誤（{exc.status_code}）：{msg[:200]}")
+                return AiError(tr("Claude 帳戶的額度用完了：到 Console 的 Billing 加值。"))
+            return AiError(tr("Claude 回應錯誤（{code}）：{msg}", code=exc.status_code, msg=msg[:200]))
         if isinstance(exc, anthropic.APIConnectionError):
-            return AiError("連不上 Claude：請檢查網路。")
+            return AiError(tr("連不上 Claude：請檢查網路。"))
         if "api_key" in str(exc).lower() or "credentials" in str(exc).lower() or "auth" in type(exc).__name__.lower():
-            return AiError("還沒設定 Claude 金鑰：到「AI 設定」貼上 API 金鑰（或在終端機執行 ant auth login）。")
+            return AiError(tr("還沒設定 Claude 金鑰：到「AI 設定」貼上 API 金鑰（或在終端機執行 ant auth login）。"))
     elif provider == "gemini":
         from google.genai import errors
 
         if isinstance(exc, errors.APIError):
             code = getattr(exc, "code", 0)
             if code in (400, 401, 403) and "key" in str(exc).lower():
-                return AiError("Gemini 金鑰無效：到「AI 設定」重新貼上金鑰。")
+                return AiError(tr("Gemini 金鑰無效：到「AI 設定」重新貼上金鑰。"))
             if code == 404:
-                return AiError("找不到這個 Gemini 模型：到「AI 設定」按「列出可用模型」重新挑一個。")
+                return AiError(tr("找不到這個 Gemini 模型：到「AI 設定」按「列出可用模型」重新挑一個。"))
             if code == 429:
-                return AiError("Gemini 用量超過限制（免費額度用完？），稍等一下再試。")
-            return AiError(f"Gemini 回應錯誤（{code}）：{str(exc)[:200]}")
+                return AiError(tr("Gemini 用量超過限制（免費額度用完？），稍等一下再試。"))
+            return AiError(tr("Gemini 回應錯誤（{code}）：{msg}", code=code, msg=str(exc)[:200]))
         if "api key" in str(exc).lower() or "api_key" in str(exc).lower():
-            return AiError("還沒設定 Gemini 金鑰：到「AI 設定」貼上 API 金鑰。")
+            return AiError(tr("還沒設定 Gemini 金鑰：到「AI 設定」貼上 API 金鑰。"))
     else:
         import ollama
 
         if isinstance(exc, ollama.ResponseError):
             if exc.status_code == 404:
-                return AiError(f"Ollama 裡沒有模型「{model}」：在終端機執行 `ollama pull {model}`，"
-                               "或到「AI 設定」換一個已下載的模型。")
-            return AiError(f"Ollama 錯誤：{exc.error[:200]}")
+                return AiError(tr("Ollama 裡沒有模型「{model}」：在終端機執行 `ollama pull {model}`，"
+                                  "或到「AI 設定」換一個已下載的模型。", model=model))
+            return AiError(tr("Ollama 錯誤：{msg}", msg=exc.error[:200]))
         if isinstance(exc, ConnectionError) or "connect" in str(exc).lower():
-            return AiError("連不到 Ollama：請先安裝並開啟 Ollama（ollama.com），或檢查「AI 設定」裡的位址。")
-    return AiError(f"{name} 發生錯誤：{type(exc).__name__}: {str(exc)[:200]}")
+            return AiError(tr("連不到 Ollama：請先安裝並開啟 Ollama（ollama.com），或檢查「AI 設定」裡的位址。"))
+    return AiError(tr("{name} 發生錯誤：{error}", name=name, error=f"{type(exc).__name__}: {str(exc)[:200]}"))
 

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QPlainTextEdit, QPus
 
 from ..ai import providers
 from ..ai.providers import PROVIDERS, AiConfig
+from ..i18n import is_english, tr
 from . import ink, skin, style
 from .math_panel import _Header
 from .tasks import BackgroundTask, run_in_background
@@ -79,7 +80,7 @@ class Bubble(QWidget):
     def _relayout(self) -> None:
         color = style.css("danger") if self.error else ("#FFFFFF" if self.role == "user" else style.css("text"))
         body = self.text if self.role == "user" or self.error else to_rich(self.text)
-        shown = body or ("思考中…" if self.waiting else "")
+        shown = body or (tr("思考中…") if self.waiting else "")
         self._layout = ink.layout_rich(shown, 14.5, self._max_width(), color, self.devicePixelRatioF())
         thumbs = self.THUMB + 6 if self.images else 0
         self.setFixedHeight(int(self._layout.height + thumbs + 2 * self.PAD + 10))
@@ -138,9 +139,9 @@ class AnswerActions(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 0, 8, 6)
         lay.setSpacing(6)
-        for text, fn in (("複製", lambda: QGuiApplication.clipboard().setText(to_rich(bubble.text))),
-                         ("貼到書頁", lambda: panel.pasteRequested.emit(to_rich(bubble.text))),
-                         ("存成便利貼", lambda: panel.stickyRequested.emit(to_rich(bubble.text)))):
+        for text, fn in ((tr("複製"), lambda: QGuiApplication.clipboard().setText(to_rich(bubble.text))),
+                         (tr("貼到書頁"), lambda: panel.pasteRequested.emit(to_rich(bubble.text))),
+                         (tr("存成便利貼"), lambda: panel.stickyRequested.emit(to_rich(bubble.text)))):
             b = QPushButton(text)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -222,7 +223,7 @@ class AiPanel(QWidget):
     def _build_header(self) -> QWidget:
         head = _Header()
         style.sheet(head, _Header.STYLE)
-        title = QLabel("問 AI")
+        title = QLabel(tr("問 AI"))
         title.setFont(skin.ui_font(12, bold=True))
         style.sheet(title, "color: @text;")
         self.provider_label = QLabel()
@@ -232,9 +233,9 @@ class AiPanel(QWidget):
         row.setSpacing(8)
         row.addWidget(title)
         row.addWidget(self.provider_label, 1)
-        for text, tip, fn in (("設定", "選擇 Claude／Gemini／Llama、貼金鑰", self.settingsRequested.emit),
-                              ("清除", "清除這段對話", self.clear),
-                              ("✕", "收起（Ctrl+J）", self.closeRequested.emit)):
+        for text, tip, fn in ((tr("設定"), tr("選擇 Claude／Gemini／Llama、貼金鑰"), self.settingsRequested.emit),
+                              (tr("清除"), tr("清除這段對話"), self.clear),
+                              ("✕", tr("收起（Ctrl+J）"), self.closeRequested.emit)):
             b = QPushButton(text)
             b.setToolTip(tip)
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -261,15 +262,15 @@ class AiPanel(QWidget):
         v.setSpacing(5)
         tools = QHBoxLayout()
         tools.setSpacing(5)
-        self.btn_snip = QPushButton("截圖並問")
-        self.btn_snip.setToolTip("框選頁面上的一塊，附在問題裡（Ctrl+Shift+A）")
+        self.btn_snip = QPushButton(tr("截圖並問"))
+        self.btn_snip.setToolTip(tr("框選頁面上的一塊，附在問題裡（Ctrl+Shift+A）"))
         self.btn_snip.clicked.connect(self.snipRequested.emit)
-        self.btn_last = QPushButton("附上一張截圖")
-        self.btn_last.setToolTip("附上最近一次截圖（Ctrl+Shift+S 的那張）")
+        self.btn_last = QPushButton(tr("附上一張截圖"))
+        self.btn_last.setToolTip(tr("附上最近一次截圖（Ctrl+Shift+S 的那張）"))
         self.btn_last.clicked.connect(self.attach_last_snip)
-        self.btn_page = QPushButton("附上這頁")
+        self.btn_page = QPushButton(tr("附上這頁"))
         self.btn_page.setCheckable(True)
-        self.btn_page.setToolTip("把目前整頁的畫面一起送出（問「這頁在講什麼」時用）")
+        self.btn_page.setToolTip(tr("把目前整頁的畫面一起送出（問「這頁在講什麼」時用）"))
         for b in (self.btn_snip, self.btn_last, self.btn_page):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -282,13 +283,13 @@ class AiPanel(QWidget):
         v.addWidget(self.chips)
         row = QHBoxLayout()
         self.input = InputBox()
-        self.input.setPlaceholderText("輸入問題，Enter 送出（Shift+Enter 換行）")
+        self.input.setPlaceholderText(tr("輸入問題，Enter 送出（Shift+Enter 換行）"))
         self.input.setFixedHeight(64)
         style.sheet(self.input, "QPlainTextEdit { background: @field; border: 1px solid @line2; border-radius: 10px;"
                                 " padding: 5px; color: @text; } QPlainTextEdit:focus { border-color: @accent; }")
         self.input.send.connect(self.send)
         self.input.escaped.connect(self.escaped.emit)
-        self.btn_send = QPushButton("送出")
+        self.btn_send = QPushButton(tr("送出"))
         self.btn_send.setFixedWidth(64)
         self.btn_send.setCursor(Qt.CursorShape.PointingHandCursor)
         style.sheet(self.btn_send, "QPushButton { color: @on_accent; background: @accent; border: none; border-radius: 8px;"
@@ -309,18 +310,18 @@ class AiPanel(QWidget):
 
     def refresh_provider(self) -> None:
         cfg = AiConfig.load(self.library)
-        self.provider_label.setText(f"{PROVIDERS[cfg.provider].name.split('（')[0]}・{cfg.model()}")
+        self.provider_label.setText(f"{re.split(r'（| [(]', PROVIDERS[cfg.provider].name)[0]}・{cfg.model()}")
         self._update_empty()
 
     def _update_empty(self) -> None:
         if not hasattr(self, "empty"):
             return
         cfg = AiConfig.load(self.library)
-        lines = ["問任何關於這本書的問題，例如「這頁的拉氏轉換定理怎麼證明？」。",
-                 "按「截圖並問」框選一題，AI 會看著圖回答。",
-                 "回答下面可以「貼到書頁」或「存成便利貼」。"]
+        lines = [tr("問任何關於這本書的問題，例如「這頁的拉氏轉換定理怎麼證明？」。"),
+                 tr("按「截圖並問」框選一題，AI 會看著圖回答。"),
+                 tr("回答下面可以「貼到書頁」或「存成便利貼」。")]
         if PROVIDERS[cfg.provider].needs_key and not providers.has_credentials(cfg.provider):
-            lines.insert(0, f"還沒設定 {PROVIDERS[cfg.provider].name} 的金鑰：請按右上角「設定」。")
+            lines.insert(0, tr("還沒設定 {name} 的金鑰：請按右上角「設定」。", name=PROVIDERS[cfg.provider].name))
         self.empty.setText("\n\n".join(lines))
         self.empty.setVisible(not self.history and self._answer is None)
 
@@ -335,14 +336,14 @@ class AiPanel(QWidget):
     def attach_last_snip(self) -> None:
         img = self.last_snip()
         if img is None:
-            self.chips.setText("還沒有截圖：先按 Ctrl+Shift+S 截一張，或按「截圖並問」")
+            self.chips.setText(tr("還沒有截圖：先按 Ctrl+Shift+S 截一張，或按「截圖並問」"))
             self.chips.show()
             return
         self.attach_image(img)
 
     def _update_chips(self) -> None:
         if self.attached:
-            self.chips.setText(f"📎 已附 {len(self.attached)} 張圖（送出後清除）")
+            self.chips.setText(tr("📎 已附 {n} 張圖（送出後清除）", n=len(self.attached)))
             self.chips.show()
         else:
             self.chips.hide()
@@ -367,7 +368,7 @@ class AiPanel(QWidget):
         if (not text and not images) or self.task is not None:
             return
         if not text:
-            text = "請解釋圖中的內容；如果是題目，請一步一步解題。"
+            text = tr("請解釋圖中的內容；如果是題目，請一步一步解題。")
         self.input.clear()
         self.attached.clear()
         self.btn_page.setChecked(False)
@@ -382,6 +383,8 @@ class AiPanel(QWidget):
         cfg = AiConfig.load(self.library)
         where = self.context()
         system = SYSTEM_PROMPT + (f"使用者正在讀{where}。" if where else "")
+        if is_english():  # 英文介面：回答也用英文
+            system = system.replace("一律用繁體中文（台灣用語）回答。", "Always answer in English.")
         self._pending_user = user_msg
         self._chunks = []
 
@@ -394,7 +397,7 @@ class AiPanel(QWidget):
         self.task.progress.connect(self._on_piece)
         self.task.finished.connect(self._on_done)
         self.task.failed.connect(self._on_failed)
-        self.btn_send.setText("停止")
+        self.btn_send.setText(tr("停止"))
 
     def _on_piece(self, piece: str) -> None:
         self._chunks.append(piece)
@@ -403,7 +406,7 @@ class AiPanel(QWidget):
 
     def _finish(self) -> None:
         self.task = None
-        self.btn_send.setText("送出")
+        self.btn_send.setText(tr("送出"))
         self._repaint_timer.stop()
 
     def _on_done(self, _result) -> None:
@@ -412,7 +415,7 @@ class AiPanel(QWidget):
         self._finish()
         if bubble is None:
             return
-        bubble.set_text(text or "（沒有回覆）")
+        bubble.set_text(text or tr("（沒有回覆）"))
         self.history += [self._pending_user, {"role": "assistant", "text": text}]
         self._add_widget(AnswerActions(bubble, self))
         self._answer = None
@@ -434,7 +437,7 @@ class AiPanel(QWidget):
         self._finish()
         self._answer = None
         if bubble is not None:
-            bubble.set_text(text + ("\n\n" if text else "") + "（已停止）", error=not text)
+            bubble.set_text(text + ("\n\n" if text else "") + tr("（已停止）"), error=not text)
             if text:
                 self.history += [self._pending_user, {"role": "assistant", "text": text}]
                 self._add_widget(AnswerActions(bubble, self))

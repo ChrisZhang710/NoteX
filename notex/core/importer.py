@@ -19,6 +19,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QImage
 
+from ..i18n import tr
 from ..render.client import RenderClient
 from . import bundle
 from .library import SUPPORTED_SUFFIXES, Book, DuplicateBookError, Library
@@ -45,7 +46,7 @@ def save_cover(book: Book, image: QImage) -> None:
         image = image.scaledToHeight(COVER_HEIGHT_PX * 2, Qt.TransformationMode.SmoothTransformation)
     tmp = book.cover_path.with_suffix(".tmp.png")
     if not image.save(str(tmp), "PNG"):
-        raise OSError(f"無法寫入封面 {book.cover_path}")
+        raise OSError(tr("無法寫入封面 {path}", path=book.cover_path))
     tmp.replace(book.cover_path)
 
 
@@ -93,7 +94,7 @@ class BookImporter(QObject):
             try:
                 self._import_one(path, shelf)
             except Exception as exc:  # 保險：執行緒死掉的話之後的匯入都會卡住
-                self.failed.emit(str(path), f"匯入失敗：{exc}")
+                self.failed.emit(str(path), tr("匯入失敗：{error}", error=exc))
             finally:
                 with self._busy_lock:
                     self._busy -= 1
@@ -115,14 +116,14 @@ class BookImporter(QObject):
             self.failed.emit(str(path), str(exc))
             return
         except Exception as exc:
-            self.failed.emit(str(path), f"無法匯入：{exc}")
+            self.failed.emit(str(path), tr("無法匯入：{error}", error=exc))
             return
         self.started.emit(book.id)
         try:
             info = self.client.open(book.file_path).result(timeout=300)
             try:
                 if info["page_count"] == 0:
-                    raise RuntimeError("檔案裡沒有任何頁面")
+                    raise RuntimeError(tr("檔案裡沒有任何頁面"))
                 _, h_pt = info["sizes"][0]
                 cover = self.client.render(info["doc"], 0, COVER_HEIGHT_PX / max(h_pt, 1.0)).result(timeout=300)
             finally:
@@ -138,4 +139,4 @@ class BookImporter(QObject):
                 self.library.mark_failed(book.id, msg)
             except Exception:
                 pass  # 書在匯入途中被刪掉了
-            self.failed.emit(str(path), f"無法讀取「{book.title}」：{msg}")
+            self.failed.emit(str(path), tr("無法讀取「{title}」：{msg}", title=book.title, msg=msg))
