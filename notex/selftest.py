@@ -139,6 +139,37 @@ def run_selftest() -> int:
             raise RuntimeError(f"辨識結果不對：{cands[:3]}")
         return {"model": str(ocr.model_path()), "top": cands[0]}
 
+    def text_ocr():
+        """選字翻譯的框選：winocr.ps1 打包進去了（UTF-8 含 BOM），這台有辨識語言的話真的認一次。"""
+        from PySide6.QtGui import QColor, QImage, QPainter
+
+        from . import ocr
+        from .mathx.latex import render_latex
+
+        script = ocr.script_path()
+        if script.read_bytes()[:3] != b"\xef\xbb\xbf":
+            raise RuntimeError("winocr.ps1 不是 UTF-8 含 BOM（PowerShell 5.1 會讀壞）")
+        # offscreen 模式的 QPainter 沒有系統字型，用 matplotlib 畫字
+        m = render_latex(r"\mathrm{Laplace\ transform}", size=40, inline=False)
+        img = QImage(m.width() + 80, m.height() + 80, QImage.Format.Format_RGB32)
+        img.fill(QColor("white"))
+        p = QPainter(img)
+        p.drawImage(40, 40, m)
+        p.end()
+        path = Path(tempfile.gettempdir()) / "notex_selftest_ocr.png"
+        img.save(str(path))
+        try:
+            raw = ocr.run_script(str(path))
+        finally:
+            path.unlink(missing_ok=True)
+        languages = raw.get("available") or []
+        if not languages:   # 看電腦裝了哪些語言，不算打包錯誤
+            return {"script": str(script), "languages": [], "note": "這台 Windows 沒有文字辨識語言"}
+        text = ocr.to_text(ocr.pick_lines(raw.get("results") or {}))
+        if "Laplace" not in text:
+            raise RuntimeError(f"辨識結果不對：{text!r}")
+        return {"languages": languages, "text": text}
+
     def ai_clients():
         """三家 AI 的套件與 Windows 認證管理員（keyring）在打包後都載得到（不連網）。"""
         import anthropic
@@ -173,6 +204,7 @@ def run_selftest() -> int:
     _check(results, "latex", latex)
     _check(results, "kernel", kernel)
     _check(results, "formula_ocr", formula_ocr)
+    _check(results, "text_ocr", text_ocr)
     _check(results, "ai_clients", ai_clients)
     _check(results, "icons", icons)
 

@@ -6,7 +6,6 @@
   "Google 翻譯回應錯誤（{code}）": "Google Translate returned an error ({code})",
   "連不上 Google 翻譯，請檢查網路": "Can't reach Google Translate. Check your internet connection",
   "Google 翻譯暫時限制了次數，請等一下再試": "Google Translate is rate-limiting requests. Try again in a moment",
-  "選字翻譯：拖過 PDF 裡的字，放開就翻譯；雙擊翻一個字（R）": "Translate: drag across text in the PDF and release to translate; double-click a word (R)",
   "選字翻譯": "Translate",
   "已複製選取的文字": "Selected text copied",
   "翻譯選取的文字": "Translate selection",
@@ -20,5 +19,19 @@
   "用瀏覽器在劍橋英漢字典查這個字": "Look this word up in the Cambridge English–Chinese dictionary in your browser",
   "再試一次": "Try again",
   "翻譯中…": "Translating…",
-  "翻成{lang}": "To {lang}"
+  "翻成{lang}": "To {lang}",
+  "選字翻譯：拖過 PDF 裡的字，放開就翻譯；雙擊翻一個字；從圖片或空白處拖一個框，會先認出框裡的字（R）": "Translate: drag across text in the PDF and release to translate; double-click a word; drag a box from an image or blank area to read the text inside it first (R)",
+  "自動": "Auto",
+  "框選": "Box",
+  "這一頁沒有文字層（可能是掃描版）：拖一個框，會先認出框裡的字再翻譯": "This page has no text layer (it may be a scan). Drag a box and the text inside it will be read first, then translated",
+  "複製原文": "Copy original",
+  "複製從圖片認出來的字": "Copy the text read from the image",
+  "正在認圖片裡的字…": "Reading text in the image…",
+  "框選的圖片": "Selected image area",
+  "這台電腦的 Windows 沒有裝文字辨識的語言：到「設定 → 時間與語言 → 語言」加入英文或中文（繁體）": "Windows on this computer has no text recognition language installed. Add English or Chinese (Traditional) in Settings → Time & language → Language",
+  "框裡沒有認出文字": "No text was found in the box",
+  "文字辨識太久沒有回應": "Text recognition took too long to respond",
+  "沒辦法啟動 Windows 的文字辨識（找不到 PowerShell）": "Couldn't start Windows text recognition (PowerShell not found)",
+  "Windows 的文字辨識失敗：{reason}": "Windows text recognition failed: {reason}",
+  "沒有回應": "no response"
 }

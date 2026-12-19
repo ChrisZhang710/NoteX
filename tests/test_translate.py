@@ -210,14 +210,102 @@ def test_click_does_not_translate_but_double_click_does(reader):
     assert r.textsel.text() == "" and not r.translator.isVisible()
 
 
-def test_page_without_text_layer(reader):
+def drag(r, a, b):
+    QTest.mousePress(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, a)
+    QTest.mouseMove(r.canvas, b)
+    QTest.mouseRelease(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, b)
+
+
+@pytest.fixture
+def fake_ocr(monkeypatch):
+    from notex import ocr
+
+    seen = []
+
+    def recognize(png, timeout=0):
+        seen.append(png)
+        if seen.fail:
+            raise ocr.OcrError("框裡沒有認出文字")
+        return "Step response\n\nTime t (seconds)"
+
+    seen = type("Seen", (list,), {"fail": False})()
+    monkeypatch.setattr(ocr, "recognize_png", recognize)
+    return seen
+
+
+def test_page_without_text_layer(reader, fake_ocr):
     r = reader
     r.go_to(1)
     r.pencil.set_tool("select")
     assert wait_until(lambda: r.textsel.words() == [])
-    QTest.mousePress(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point(r, 100, 100))
-    QTest.mouseRelease(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point(r, 300, 100))
-    assert r.textsel.text() == "" and not r.translator.isVisible()
+    # 只點一下（沒拖）：什麼都不做
+    QTest.mouseClick(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point(r, 100, 100))
+    assert r.textsel.text() == "" and not r.translator.isVisible() and not fake_ocr
+    # 拖一個框：渲染那塊、辨識、翻譯
+    drag(r, point(r, 100, 200), point(r, 400, 320))
+    area = r.textsel.area
+    assert area is not None and abs(area.width() - 300) < 2 and abs(area.height() - 120) < 2
+    assert wait_until(lambda: r.translator.result is not None)
+    from PySide6.QtGui import QImage
+    img = QImage.fromData(fake_ocr[-1])
+    # 小框放大 6 倍、往外多 2 point、四周補 32 像素白邊再認
+    assert abs(img.width() - (304 * 6 + 64)) <= 6 and abs(img.height() - (124 * 6 + 64)) <= 6
+    assert r.calls[-1][0] == "Step response\n\nTime t (seconds)"
+    assert r.translator.output.text() == "[zh-TW] Step response\nTime t (seconds)"
+    assert r.translator.btn_source.isVisible() and r.translator.isVisible()
+    r.copy_selected_text()                                     # Ctrl+C：認出來的字
+    assert QApplication.clipboard().text() == "Step response\n\nTime t (seconds)"
+    r.translator.btn_source.click()                            # 複製原文：整理過的
+    assert QApplication.clipboard().text() == "Step response\nTime t (seconds)"
+    r.go_to(0)
+    assert r.textsel.area is None and not r.translator.isVisible()
+
+
+def test_box_from_blank_area_or_box_option(reader, fake_ocr):
+    r = reader
+    r.pencil.set_tool("select")
+    assert wait_until(lambda: r.textsel.words())
+    # 游標：字上 I 形、空白處十字
+    w0 = r.textsel.words()[0]
+    QTest.mouseMove(r.canvas, point(r, (w0[0] + w0[2]) / 2, (w0[1] + w0[3]) / 2))
+    assert r.canvas.cursor().shape() == Qt.CursorShape.IBeamCursor
+    QTest.mouseMove(r.canvas, point(r, 300, 400))
+    assert r.canvas.cursor().shape() == Qt.CursorShape.CrossCursor
+    # 從空白處開始拖：拉框
+    drag(r, point(r, 300, 400), point(r, 500, 500))
+    assert r.textsel.area is not None
+    assert wait_until(lambda: r.translator.result is not None)
+    n = len(fake_ocr)
+    # 從字上開始拖：選字，不辨識
+    w = r.textsel.words()
+    drag(r, point(r, w[0][0] + 1, (w[0][1] + w[0][3]) / 2), point(r, w[2][2] - 1, (w[2][1] + w[2][3]) / 2))
+    assert r.textsel.area is None and r.textsel.text() == "The Laplace transform"
+    assert wait_until(lambda: r.translator.result is not None)
+    assert len(fake_ocr) == n
+    # 鉛筆盒選「框選」：從字上開始拖也是拉框
+    r.pencil.options["select"] = "area"
+    try:
+        drag(r, point(r, w[0][0] + 1, (w[0][1] + w[0][3]) / 2), point(r, w[2][2] - 1, w[2][3] + 20))
+        assert r.textsel.area is not None
+        assert wait_until(lambda: len(fake_ocr) == n + 1 and r.translator.result is not None)
+    finally:
+        r.pencil.options["select"] = "auto"
+
+
+def test_box_recognition_failure_and_retry(reader, fake_ocr):
+    r = reader
+    r.go_to(1)
+    r.pencil.set_tool("select")
+    assert wait_until(lambda: r.textsel.words() == [])
+    fake_ocr.fail = True
+    drag(r, point(r, 100, 200), point(r, 300, 300))
+    assert wait_until(lambda: r.translator.err.isVisible())
+    assert "沒有認出" in r.translator.err.text() and r.translator.btn_retry.isVisible()
+    assert not r.translator.btn_copy.isVisible() and not r.translator.btn_source.isVisible()
+    fake_ocr.fail = False
+    r.translator.btn_retry.click()
+    assert wait_until(lambda: r.translator.result is not None)
+    assert len(fake_ocr) == 2 and not r.translator.err.isVisible()
 
 
 def test_ctrl_c_in_text_fields_is_not_stolen(reader):

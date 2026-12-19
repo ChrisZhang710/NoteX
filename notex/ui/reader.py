@@ -66,6 +66,10 @@ HIRES_MAX_PIXELS = 24_000_000  # 放大時整頁渲染的上限（約 4000×6000
 ZOOM_MIN, ZOOM_MAX = 0.25, 8.0  # 相對「適合寬度」
 ZOOM_STEP = 1.25
 SNIP_MAX_PIXELS = 16_000_000
+OCR_MAX_SCALE = 6.0      # 框選辨識：渲染倍率上限
+OCR_MAX_SIDE = 4000      # 框選辨識：圖的長邊上限（像素；Windows 文字辨識本身上限 10000）
+OCR_GROW = 2.0           # 框選辨識：框往外多渲染幾 point（框太緊會切掉字的下半）
+OCR_MARGIN = 32          # 框選辨識：圖的四周補幾像素白邊
 TURN_SPEEDS = {"慢": 0.8, "標準": 0.45, "快": 0.25, "不要動畫": 0.0}  # 秒
 TOOL_CURSORS = {"hand": Qt.CursorShape.OpenHandCursor, "pen": Qt.CursorShape.CrossCursor,
                 "highlighter": Qt.CursorShape.CrossCursor, "eraser": Qt.CursorShape.BlankCursor,
@@ -337,6 +341,8 @@ class PageCanvas(QWidget):
         if self._tool() == "select":
             if ev.buttons() & Qt.MouseButton.LeftButton:
                 reader.textsel.move(ev.position(), origin, reader.zoom)
+            else:   # 停在字上：I 形游標（拖＝選字）；停在圖片、空白處：十字（拖＝拉框辨識）
+                self.setCursor(reader.textsel.cursor_at(ev.position(), origin, reader.zoom))
             return
         annot.move(self._tool(), ev.position(), origin, reader.zoom,
                    straight=bool(ev.modifiers() & Qt.KeyboardModifier.ShiftModifier))
@@ -359,9 +365,12 @@ class PageCanvas(QWidget):
                 self.reader.links.activate(link)  # 點一下＝跳過去；按住拖曳仍然是平移
             return
         if self._tool() == "select":
-            if ev.button() == Qt.MouseButton.LeftButton and self.reader.textsel.anchor is not None:
-                if self.reader.textsel.release():
+            if ev.button() == Qt.MouseButton.LeftButton and self.reader.textsel.active:
+                kind = self.reader.textsel.release()
+                if kind == "text":
                     self.reader.translate_selection()
+                elif kind == "area":
+                    self.reader.translate_area()
             return
         if self.reader.annot is not None:
             self.reader.annot.release(self._tool(), ev.position(), self.page_rect().topLeft(), self.reader.zoom)
@@ -502,7 +511,9 @@ class ReaderWindow(QWidget):
         self.curl_ok = True
         self.fit_images: dict[int, tuple[QImage, float]] = {}  # 頁序 -> (圖, 渲染 scale)
         self.hires: dict | None = None
-        self.pending: dict[int, tuple] = {}  # req_id -> ("fit", 頁, scale) 或 ("hires"／"snip", 頁, scale, clip)、("ref", 頁, scale)
+        # req_id -> ("fit", 頁, scale) 或 ("hires"／"snip", 頁, scale, clip)、("ref", 頁, scale)、("ocr", 頁, scale, clip, 第幾次)
+        self.pending: dict[int, tuple] = {}
+        self._ocr_job = 0
         self.bookmarked: set[str] = set()
         self._wheel_acc = 0
         self.annot: Annotator | None = None
@@ -532,6 +543,7 @@ class ReaderWindow(QWidget):
         self.textsel = TextSelection(self)          # 選字翻譯工具
         self.translator = TranslatePopup(self)
         self.translator.stickyRequested.connect(self.add_sticky_to_page)
+        self.translator.recognized.connect(self.textsel.set_area_text)
         self.textsel.selectionChanged.connect(lambda: self.canvas.update())
         self.btn_mark = MetalButton("☆")
         self.btn_mark.setToolTip(tr("把這頁加入／移出書籤（Ctrl+D）"))
@@ -1211,6 +1223,8 @@ class ReaderWindow(QWidget):
             self._finish_snip(info, image)
         elif info[0] == "ref":
             self._open_reference(info[1], image)
+        elif info[0] == "ocr":
+            self._ocr_rendered(info, image)
         else:
             _, page, scale, clip = info
             if page == self.page and abs(scale - self.zoom * self.devicePixelRatioF()) < 1e-6:
@@ -1594,14 +1608,51 @@ class ReaderWindow(QWidget):
     def translate_selection(self) -> None:
         """把選到的字交給翻譯小窗，放在選取範圍下面。"""
         text = self.textsel.text()
-        r = self.textsel.rect()
-        if not text or r is None:
+        if not text or self.textsel.rect() is None:
             return
+        self.translator.run(text)
+        self.translator.show_near(self._selection_area())
+
+    def translate_area(self) -> None:
+        """框選：把框起來的那塊從 PDF 重新渲染成清楚的圖（只有書的內容，不含劃記），再交給翻譯小窗辨識、翻譯。"""
+        r = self.textsel.rect()
+        if r is None or not self.doc or self.is_grid():
+            return
+        w, h = self.page_size_pt()
+        # 往外多渲染一點：框太緊會切掉 g、y 的下半（Figure 認成 Fiaure），整行認錯
+        g = OCR_GROW
+        clip = (max(0.0, r.left() - g), max(0.0, r.top() - g), min(w, r.right() + g), min(h, r.bottom() + g))
+        if clip[2] - clip[0] < 2 or clip[3] - clip[1] < 2:
+            return
+        # Windows 的文字辨識：小字放大認得比較好。最多 6 倍（432 DPI），長邊最多 4000 像素（整頁約 4.7 倍）
+        side = max(clip[2] - clip[0], clip[3] - clip[1])
+        scale = min(OCR_MAX_SCALE, OCR_MAX_SIDE / side)
+        self._ocr_job += 1
+        self.translator.dismiss()
+        self._render(("ocr", self.page, scale, clip, self._ocr_job), self.page, scale, clip, priority=-2)
+
+    def _ocr_rendered(self, info: tuple, image: QImage) -> None:
+        _, page, _scale, _clip, job = info
+        if job != self._ocr_job or page != self.page or self.textsel.area is None:
+            return   # 已經換頁或又框了別的地方
+        # 四周補白邊：字貼著圖邊時辨識器會把一行拆成好幾段
+        padded = QImage(image.width() + 2 * OCR_MARGIN, image.height() + 2 * OCR_MARGIN, QImage.Format.Format_RGB32)
+        padded.fill(Qt.GlobalColor.white)
+        p = QPainter(padded)
+        p.drawImage(OCR_MARGIN, OCR_MARGIN, image)
+        p.end()
+        buf = QBuffer()
+        buf.open(QIODevice.OpenModeFlag.WriteOnly)
+        padded.save(buf, "PNG")
+        self.translator.run_image(bytes(buf.data()))
+        self.translator.show_near(self._selection_area())
+
+    def _selection_area(self) -> QRect:
+        """選取範圍在閱讀器座標的外框（翻譯小窗放在它旁邊）。"""
+        r = self.textsel.rect() or QRectF()
         origin, z = self.canvas.page_rect().topLeft(), self.zoom
         area = QRectF(origin.x() + r.x() * z, origin.y() + r.y() * z, r.width() * z, r.height() * z)
-        top_left = self.canvas.mapTo(self, area.topLeft().toPoint())
-        self.translator.run(text)
-        self.translator.show_near(QRect(top_left, area.size().toSize()))
+        return QRect(self.canvas.mapTo(self, area.topLeft().toPoint()), area.size().toSize())
 
     def copy_selected_text(self) -> None:
         """Ctrl+C：焦點在可選字的標籤（翻譯小窗的譯文）上而且有選字時，複製那段；否則複製選到的 PDF 文字。"""

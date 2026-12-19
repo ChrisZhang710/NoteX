@@ -3,7 +3,9 @@
 - 字的位置一頁一頁向渲染行程要（client.words，閱讀順序，座標是看到的頁面 point），跟 links.py 同一套做法。
 - 拖曳：從按下處最近的字選到放開處最近的字（照閱讀順序，跟一般 PDF 閱讀器一樣）；雙擊選一個字。
 - 放開滑鼠就翻譯（TranslatePopup）；Ctrl＋C 複製選到的文字。換頁、換工具時清掉選取。
-- 掃描版 PDF 沒有文字層，選不到字：提示使用者。
+- 框選（圖片、圖表、掃描版的字選不到）：從字以外的地方（空白處、圖片上）開始拖就變成拉一個框，
+  放開後閱讀器把那塊渲染成圖、用 Windows 的文字辨識認出字再翻譯（notex/ocr.py）。
+  鉛筆盒選項「框選」＝一律拉框；沒有文字層的頁（掃描版）也一律拉框。
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ import re
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 
 from ..i18n import tr
 from .chrome import show_toast
@@ -37,6 +39,18 @@ def join_words(words: list) -> str:
         out.append(w[4])
         prev = w
     return "".join(out)
+
+
+def near_text(words: list, x: float, y: float) -> bool:
+    """(x, y) 是不是在字上或緊貼著字（同一行、左右三個字高以內）：是的話拖曳＝選字，不是＝拉框。"""
+    for w in words:
+        x0, y0, x1, y1 = w[:4]
+        h = max(y1 - y0, 1.0)
+        dx = max(x0 - x, 0.0, x - x1)
+        dy = max(y0 - y, 0.0, y - y1)
+        if dy <= 0.3 * h and dx <= 3 * h:
+            return True
+    return False
 
 
 def nearest(words: list, x: float, y: float) -> int | None:
@@ -70,6 +84,9 @@ class TextSelection(QObject):
         self.span: tuple[int, int] | None = None   # 選到的字（含頭尾的索引）
         self._press_pos = QPointF()
         self.dragged = False                        # 按下之後有沒有真的拖（只點一下不算選取）
+        self.area: QRectF | None = None             # 框選的範圍（頁面 point）；None＝不是框選
+        self._area_start: tuple[float, float] | None = None
+        self.area_text = ""                         # 框裡認出來的字（認好之後才有）
         self._words_ready.connect(self._got, Qt.ConnectionType.QueuedConnection)
 
     def reset(self) -> None:
@@ -78,9 +95,20 @@ class TextSelection(QObject):
         self.clear()
 
     def clear(self) -> None:
-        if self.span is not None or self.anchor is not None:
+        if self.span is not None or self.anchor is not None or self.area is not None:
             self.span = self.anchor = None
+            self.area, self._area_start, self.area_text = None, None, ""
             self.selectionChanged.emit()
+
+    @property
+    def force_area(self) -> bool:
+        """鉛筆盒選項「框選」：一律拉框辨識（就算從字上開始拖）。"""
+        return self.reader.pencil.options.get("select") == "area"
+
+    @property
+    def active(self) -> bool:
+        """按下滑鼠還沒放開（選字或拉框中）。"""
+        return self.anchor is not None or self._area_start is not None
 
     # ---- 資料 -----------------------------------------------------------
     def _source(self) -> int | None:
@@ -115,6 +143,14 @@ class TextSelection(QObject):
         return None if src is None else self._words.get(src)
 
     # ---- 滑鼠 -----------------------------------------------------------
+    def cursor_at(self, pos: QPointF, origin: QPointF, zoom: float) -> Qt.CursorShape:
+        words = self.words()
+        if words is None:
+            return Qt.CursorShape.IBeamCursor
+        if self.force_area or not words or not near_text(words, *self._point(pos, origin, zoom)):
+            return Qt.CursorShape.CrossCursor
+        return Qt.CursorShape.IBeamCursor
+
     def _point(self, pos: QPointF, origin: QPointF, zoom: float) -> tuple[float, float]:
         return (pos.x() - origin.x()) / zoom, (pos.y() - origin.y()) / zoom
 
@@ -123,22 +159,34 @@ class TextSelection(QObject):
         if words is None:
             self.page_changed()
             return
-        if not words:
-            show_toast(self.reader, tr("這一頁沒有文字層（可能是掃描版），選不到字"), 3000)
-            return
-        i = nearest(words, *self._point(pos, origin, zoom))
+        self.clear()
+        x, y = self._point(pos, origin, zoom)
         self._press_pos, self.dragged = QPointF(pos), False
+        self.page_key = self.reader.page_key()
+        if self.force_area or not words or not near_text(words, x, y):
+            self._area_start = (x, y)
+            self.area = QRectF(x, y, 0, 0)
+            return
+        i = nearest(words, x, y)
         self.anchor = i
         self.span = (i, i)
         self.page_key = self.reader.page_key()
         self.selectionChanged.emit()
 
     def move(self, pos: QPointF, origin: QPointF, zoom: float) -> None:
+        if (pos - self._press_pos).manhattanLength() > 4 and self.active:
+            self.dragged = True
+        if self._area_start is not None:
+            x, y = self._point(pos, origin, zoom)
+            w, h = self.reader.page_size_pt()
+            x, y = min(max(x, 0.0), w), min(max(y, 0.0), h)
+            x0, y0 = self._area_start
+            self.area = QRectF(QPointF(min(x0, x), min(y0, y)), QPointF(max(x0, x), max(y0, y)))
+            self.selectionChanged.emit()
+            return
         words = self.words()
         if self.anchor is None or not words:
             return
-        if (pos - self._press_pos).manhattanLength() > 4:
-            self.dragged = True
         i = nearest(words, *self._point(pos, origin, zoom))
         span = (min(self.anchor, i), max(self.anchor, i))
         if span != self.span:
@@ -146,12 +194,21 @@ class TextSelection(QObject):
             self.selectionChanged.emit()
 
     def release(self) -> str:
-        """放開滑鼠：回傳選到的文字（沒有就空字串）。只點一下沒拖：清掉選取（雙擊才選一個字）。"""
-        self.anchor = None
+        """放開滑鼠：回傳 "text"（選到字）、"area"（拉了一個框，要辨識）或 ""（什麼都沒選）。
+        只點一下沒拖：清掉選取（雙擊才選一個字）。"""
+        was_area = self._area_start is not None
+        self.anchor, self._area_start = None, None
         if not self.dragged:
             self.clear()
+            if was_area and not self.force_area and self.words() == []:
+                show_toast(self.reader, tr("這一頁沒有文字層（可能是掃描版）：拖一個框，會先認出框裡的字再翻譯"), 3000)
             return ""
-        return self.text()
+        if was_area:
+            if self.area is None or self.area.width() < 4 or self.area.height() < 4:
+                self.clear()
+                return ""
+            return "area"
+        return "text" if self.text() else ""
 
     def select_word(self, pos: QPointF, origin: QPointF, zoom: float) -> str:
         """雙擊：選一個字。"""
@@ -164,6 +221,7 @@ class TextSelection(QObject):
         if not (x0 - 4 <= x <= x1 + 4 and y0 - 4 <= y <= y1 + 4):
             return ""
         self.span, self.anchor, self.page_key = (i, i), None, self.reader.page_key()
+        self.area, self._area_start, self.area_text = None, None, ""
         self.selectionChanged.emit()
         return self.text()
 
@@ -176,10 +234,18 @@ class TextSelection(QObject):
         return words[a:b + 1]
 
     def text(self) -> str:
+        if self.area is not None:
+            return self.area_text if self.page_key == self.reader.page_key() else ""
         return join_words(self.selected())
+
+    def set_area_text(self, text: str) -> None:
+        if self.area is not None:
+            self.area_text = text
 
     def rect(self) -> QRectF | None:
         """選取範圍的外框（頁面 point）。"""
+        if self.area is not None:
+            return QRectF(self.area) if self.page_key == self.reader.page_key() else None
         sel = self.selected()
         if not sel:
             return None
@@ -193,6 +259,15 @@ class TextSelection(QObject):
         return bool(text)
 
     def paint(self, p: QPainter, origin: QPointF, zoom: float) -> None:
+        if self.area is not None and self.page_key == self.reader.page_key():
+            a = self.area
+            p.save()
+            pen = QPen(QColor(10, 108, 245), 1.5, Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            p.setBrush(QColor(10, 108, 245, 30))
+            p.drawRect(QRectF(origin.x() + a.x() * zoom, origin.y() + a.y() * zoom, a.width() * zoom, a.height() * zoom))
+            p.restore()
+            return
         sel = self.selected()
         if not sel:
             return

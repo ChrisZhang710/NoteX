@@ -82,10 +82,12 @@ def parse(data, target: str) -> Result:
 
 
 def clean(text: str) -> str:
-    """PDF 選出來的字：合併斷行、接回行尾連字號（trans-\\nform → transform）。"""
+    """PDF 選出來的字：合併斷行、接回行尾連字號（trans-\\nform → transform）。
+    空一行的地方是分開的段落或標籤（圖片辨識出來的圖表文字），保留成換行，Google 會一段一段翻。"""
     text = re.sub(r"(\w)-\n(\w)", r"\1\2", text)
     text = re.sub(r"(?<=[\u3400-\u9fff])\n(?=[\u3400-\u9fff])", "", text)
-    return re.sub(r"\s*\n\s*", " ", text).strip()
+    paras = re.split(r"\n[ \t]*\n\s*", text)
+    return "\n".join(re.sub(r"\s*\n\s*", " ", p).strip() for p in paras if p.strip())
 
 
 def translate(text: str, target: str | None = None, timeout: float = TIMEOUT) -> Result:

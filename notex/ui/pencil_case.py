@@ -33,7 +33,7 @@ TOOLS = [
     ("shape", tr("圖形：直線、箭頭、方框、橢圓；按住 Shift 對齊 45 度或畫正方形、正圓（S）")),
     ("eraser", tr("橡皮擦：整筆或局部（E）")),
     ("lasso", tr("套索：圈選或拖方框選筆跡與文字，拖曳移動、拉右下角縮放、Delete 刪除（L）")),
-    ("select", tr("選字翻譯：拖過 PDF 裡的字，放開就翻譯；雙擊翻一個字（R）")),
+    ("select", tr("選字翻譯：拖過 PDF 裡的字，放開就翻譯；雙擊翻一個字；從圖片或空白處拖一個框，會先認出框裡的字（R）")),
     ("text", tr("文字方塊：點頁面打字（T）")),
     ("sticky", tr("便利貼：點要註解的位置（N）")),
     ("snip", tr("截圖：拖框複製到剪貼簿（Ctrl+Shift+S）")),
@@ -49,6 +49,7 @@ SNAP_TIPS = {
 # 顯示的名字（鍵不翻譯）；圖形與校正的名字在 core 已經翻好（英文要短：選項小籤只有 29 像素寬）
 OPTIONS = {"shape": list(SHAPES.items()), "eraser": [("stroke", tr("整筆")), ("part", tr("局部"))],
            "lasso": [("free", tr("自由")), ("rect", tr("方形"))],
+           "select": [("auto", tr("自動")), ("area", tr("框選"))],
            **{t: [*SNAP_KINDS.items(), ("all", tr("全開"))] for t in SNAP_TOOLS}}
 MAX_OPTIONS = max(len(v) for v in OPTIONS.values())
 SLOT_H = 50
@@ -80,7 +81,7 @@ class PencilCase(QWidget):
         self.tool = "hand"
         self.colors = {"pen": ink.PEN_COLORS[0], "highlighter": ink.HIGHLIGHT_COLORS[0], "text": ink.PEN_COLORS[0],
                        "shape": ink.PEN_COLORS[2]}
-        self.options = {"shape": "arrow", "eraser": "stroke", "lasso": "free"}
+        self.options = {"shape": "arrow", "eraser": "stroke", "lasso": "free", "select": "auto"}
         self.snap: set[str] = set()   # 形狀校正開關（閱讀器從書庫設定載入）
         self.widths = {"pen": ink.PEN_WIDTH, "highlighter": ink.HIGHLIGHT_WIDTH}   # point；閱讀器從書庫設定載入
         self.recent: dict[str, list[str]] = {"pen": [], "highlighter": []}
