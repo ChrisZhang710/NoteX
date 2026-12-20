@@ -250,3 +250,30 @@ def test_about_line_at_bottom(dlg):
         dlg.close()  # 開著會蓋住之後測試的視窗（滑鼠事件跑到它身上）
     iss = (Path(__file__).resolve().parents[1] / "packaging" / "notex.iss").read_text(encoding="utf-8")
     assert re.search(r'#define AppVersion "([^"]+)"', iss).group(1) == __version__
+
+
+def test_experimental_handwriting_switch(dlg, monkeypatch):
+    """前瞻功能：手寫轉文字預設關；打開會記在偏好設定、通知開著的書，並檢查這台有沒有手寫辨識。"""
+    from notex import inkocr
+    from notex.ui import ink_index
+
+    monkeypatch.setattr(ink_index, "ENABLED", True)
+    names = [["Microsoft 中文(繁體)手寫辨識器"]]
+    monkeypatch.setattr(inkocr, "recognizers", lambda refresh=False: names[0])
+    seen = []
+    ink_index.switch.changed.connect(seen.append)
+    try:
+        dlg.show_page("experimental")
+        assert not dlg.chk_handwriting.isChecked() and not ink_index.enabled()
+        dlg.chk_handwriting.setChecked(True)
+        assert prefs.get("handwriting_text") is True and ink_index.enabled() and seen == [True]
+        assert _wait(lambda: "中文(繁體)" in dlg.ink_status.text())
+        assert dlg.btn_ink_settings.isHidden()
+        names[0] = []                                   # 沒有手寫辨識：說明怎麼裝
+        dlg.check_handwriting()
+        assert _wait(lambda: "沒有手寫辨識" in dlg.ink_status.text()) and not dlg.btn_ink_settings.isHidden()
+        dlg.chk_handwriting.setChecked(False)
+        assert prefs.get("handwriting_text") is False and seen == [True, False] and dlg.ink_status.isHidden()
+    finally:
+        ink_index.switch.changed.disconnect(seen.append)
+

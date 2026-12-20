@@ -62,5 +62,14 @@
   "：沒有文字辨識，框選圖片時認不出來": ": no text recognition, so box selection on images can't read it",
   "製作人：{name}": "Made by {name}",
   "問題或 BUG 請聯絡：": "Questions or bugs: ",
-  "點信箱會打開郵件程式；回報 BUG 時附上版本 {version} 與發生的步驟": "Click the address to open your mail app. When reporting a bug, include version {version} and the steps."
+  "點信箱會打開郵件程式；回報 BUG 時附上版本 {version} 與發生的步驟": "Click the address to open your mail app. When reporting a bug, include version {version} and the steps.",
+  "前瞻功能": "Experimental",
+  "還在試驗中的功能：可能不夠準，或會多用一些電腦資源。想試再打開，隨時可以關掉。": "Features still being tried out. They may be inaccurate or use more of your computer. Turn them on to try them; you can turn them off any time.",
+  "限制：潦草或很小的字可能認不到或認錯；只畫一個方框會被當成圖。開書時和寫完字停一下後，會在背景多跑一下辨識（每次約 1 秒）。": "Limits: messy or very small writing may be missed or misread; a lone box is treated as a drawing. Recognition runs briefly in the background when a book opens and after you pause writing (about 1 second each time).",
+  "檢查這台電腦的手寫辨識…": "Checking this PC's handwriting recognition…",
+  "✓ 這台電腦的手寫辨識：{names}": "✓ Handwriting recognition on this PC: {names}",
+  "✗ 這台電腦沒有手寫辨識，認不到字。請到 Windows 設定 → 時間與語言 → 語言，在中文或英文的「語言選項」裡加入「手寫」。": "✗ This PC has no handwriting recognition, so nothing can be read. In Windows Settings → Time & language → Language, open the language options for English or Chinese and add Handwriting.",
+  "搜尋手寫（背景把手寫認成文字）": "Search handwriting (read handwriting as text in the background)",
+  "打開後，鋼筆寫的字會在背景用 Windows 內建的手寫辨識認成文字，在此頁搜尋（Ctrl+F）和整本書搜尋都找得到手寫。之前寫的字也會補認。": "When on, pen writing is read in the background with Windows handwriting recognition, so Find on this page (Ctrl+F) and whole-book search find your handwriting. Earlier writing is read too.",
+  "套索右鍵的「手寫轉成文字方塊」「複製手寫的文字」是按了才認，關著也能用。": "The lasso's right-click items “Handwriting to text box” and “Copy handwriting as text” only run when you click them, so they work even when this is off."
 }

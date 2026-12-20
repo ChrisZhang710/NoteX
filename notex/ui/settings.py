@@ -25,14 +25,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QProcess, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QFontDatabase
-from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QFontComboBox, QHBoxLayout,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFontComboBox, QHBoxLayout,
                                QInputDialog, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QPushButton, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import APP_NAME, AUTHOR, CONTACT, __version__, ocr, prefs, translate
+from .. import APP_NAME, AUTHOR, CONTACT, __version__, inkocr, ocr, prefs, translate
 from ..i18n import LANGUAGES, language, tr
 from ..paths import is_frozen
-from . import style
+from . import ink_index, style
 
 FONT_SUFFIXES = (".ttf", ".otf", ".ttc")
 
@@ -194,6 +194,7 @@ def open_settings(parent: QWidget, page: str = "") -> SettingsDialog:
 class SettingsDialog(QDialog):
     restartRequested = Signal()
     _ocrChecked = Signal(object, str)   # 能辨識的語言（list，失敗是 None）, 錯誤訊息
+    _inkChecked = Signal(object)        # 手寫辨識器名稱（list）
 
     def __init__(self, parent: QWidget | None = None, page: str = ""):
         super().__init__(parent)
@@ -207,10 +208,12 @@ class SettingsDialog(QDialog):
         self._keys: list[str] = []
         self.ocr_available: list[str] | None = None
         self._ocrChecked.connect(self._ocr_state, Qt.ConnectionType.QueuedConnection)
+        self._inkChecked.connect(self._ink_state, Qt.ConnectionType.QueuedConnection)
         for key, label, build in (("look", tr("外觀"), self._page_look), ("language", tr("語言"), self._page_language),
                                   ("translate", tr("翻譯"), self._page_translate),
                                   ("font", tr("字型"), self._page_font), ("python", tr("Python 套件"),
-                                                                        self._page_python)):
+                                                                        self._page_python),
+                                  ("experimental", tr("前瞻功能"), self._page_experimental)):
             self.nav.addItem(QListWidgetItem(label))
             self.pages.addWidget(build())
             self._keys.append(key)
@@ -560,6 +563,74 @@ class SettingsDialog(QDialog):
         self._fill_fonts()
 
     # ---- Python -----------------------------------------------------------
+    # ---- 前瞻功能 ------------------------------------------------------------
+    def _page_experimental(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addWidget(_title(tr("前瞻功能")))
+        lay.addWidget(_note(tr("還在試驗中的功能：可能不夠準，或會多用一些電腦資源。想試再打開，隨時可以關掉。")))
+        lay.addSpacing(8)
+        self.chk_handwriting = QCheckBox(tr("搜尋手寫（背景把手寫認成文字）"))
+        self.chk_handwriting.setChecked(ink_index.enabled())
+        self.chk_handwriting.toggled.connect(self.set_handwriting)
+        lay.addWidget(self.chk_handwriting)
+        lay.addWidget(_note(tr("打開後，鋼筆寫的字會在背景用 Windows 內建的手寫辨識認成文字，在此頁搜尋（Ctrl+F）和"
+                               "整本書搜尋都找得到手寫。之前寫的字也會補認。")))
+        lay.addWidget(_note(tr("套索右鍵的「手寫轉成文字方塊」「複製手寫的文字」是按了才認，關著也能用。")))
+        lay.addWidget(_note(tr("限制：潦草或很小的字可能認不到或認錯；只畫一個方框會被當成圖。開書時和寫完字停一下後，"
+                               "會在背景多跑一下辨識（每次約 1 秒）。")))
+        self.ink_status = QLabel()
+        self.ink_status.setWordWrap(True)
+        self.btn_ink_settings = QPushButton(tr("開啟 Windows 語言設定"))
+        self.btn_ink_settings.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("ms-settings:regionlanguage")))
+        row = QHBoxLayout()
+        row.addWidget(self.btn_ink_settings)
+        row.addStretch(1)
+        lay.addSpacing(6)
+        lay.addWidget(self.ink_status)
+        lay.addLayout(row)
+        self.ink_status.hide()
+        self.btn_ink_settings.hide()
+        if self.chk_handwriting.isChecked():
+            self.check_handwriting()
+        lay.addStretch(1)
+        return w
+
+    def set_handwriting(self, on: bool) -> None:
+        ink_index.set_enabled(on)
+        if on:
+            self.check_handwriting()
+        else:
+            self.ink_status.hide()
+            self.btn_ink_settings.hide()
+
+    def check_handwriting(self) -> None:
+        """在背景問 Windows 裝了哪些手寫辨識（要跑 PowerShell，約半秒）。"""
+        self.ink_status.setText(tr("檢查這台電腦的手寫辨識…"))
+        style.sheet(self.ink_status, "QLabel { color: @text2; }")
+        self.ink_status.show()
+
+        def work() -> None:
+            names = inkocr.recognizers()
+            try:
+                self._inkChecked.emit(names)
+            except RuntimeError:
+                pass   # 設定視窗已經關掉
+        threading.Thread(target=work, daemon=True).start()
+
+    def _ink_state(self, names) -> None:
+        if not self.chk_handwriting.isChecked():
+            return
+        if names:
+            self.ink_status.setText(tr("✓ 這台電腦的手寫辨識：{names}", names="、".join(names)))
+            style.sheet(self.ink_status, "QLabel { color: @text2; }")
+            self.btn_ink_settings.hide()
+        else:
+            self.ink_status.setText(tr("✗ 這台電腦沒有手寫辨識，認不到字。請到 Windows 設定 → 時間與語言 → 語言，"
+                                       "在中文或英文的「語言選項」裡加入「手寫」。"))
+            style.sheet(self.ink_status, "QLabel { color: @danger; }")
+            self.btn_ink_settings.show()
+
     def _page_python(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)

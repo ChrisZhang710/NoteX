@@ -16,7 +16,7 @@ from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QLineEdit, QToolButton, QWidget
 
 from ..i18n import tr
-from . import ink, style
+from . import ink, ink_index, style
 
 if TYPE_CHECKING:
     from .reader import ReaderWindow
@@ -220,7 +220,8 @@ class PageFinder(QObject):
         self.pending = index.page_pending(key)
         if self.pending:
             index.flush()
-        parts = {"ink": [b for b, _ in index.find(key, q)], "text": self._textboxes(key, q),
+        handwriting = [b for b, _ in index.find(key, q)] if ink_index.enabled() else []
+        parts = {"ink": handwriting, "text": self._textboxes(key, q),
                  "pdf": self._parts.get("pdf", []) if keep else []}
         self._parts = parts
         pdf_page = r.pages[r.page].source_page if 0 <= r.page < len(r.pages) else None

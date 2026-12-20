@@ -5,17 +5,38 @@
 - 一次最多認 BATCH 頁（一次 PowerShell 約 1 秒＋每頁約 0.5 秒）；認完存書庫、發 updated(頁)，搜尋結果跟著補上。
 - 認的時候又改了那頁：它會再被標成待認，下一輪重認（存的指紋是送出去時的）。
 - 這台電腦沒有手寫辨識（或不是 Windows）就整個不做：available 變 False。
+- 是「前瞻功能」：設定 → 前瞻功能 打開才做（prefs handwriting_text，預設關）。關著時不在背景認、不搜手寫。
+  打開時發 switch.changed，開著的書馬上開始在背景認（之前寫的也會認）。
+  套索右鍵的「手寫轉成文字方塊」「複製手寫的文字」是按了才認，沒有背景負擔，不受這個開關影響。
 """
 
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from .. import inkocr
+from .. import inkocr, prefs
 from ..core.annotations import AnnotationStore
 from .tasks import run_in_background
 
 ENABLED = True   # 測試裡關掉（不要在背景跑 PowerShell）；要測索引的測試自己打開並換掉辨識
+PREF = "handwriting_text"
+
+
+class _Switch(QObject):
+    changed = Signal(bool)
+
+
+switch = _Switch()
+
+
+def enabled() -> bool:
+    """使用者打開了「手寫轉文字」（設定 → 前瞻功能）。"""
+    return ENABLED and bool(prefs.get(PREF, False))
+
+
+def set_enabled(on: bool) -> None:
+    prefs.set(PREF, bool(on))
+    switch.changed.emit(bool(on))
 OPEN_DELAY_MS = 4000
 IDLE_MS = 2500
 BATCH = 12
@@ -50,7 +71,7 @@ class InkIndex(QObject):
             self.task, self._running = None, set()
 
     def off(self) -> bool:
-        return not ENABLED or self.available is False
+        return not enabled() or self.available is False
 
     def page_changed(self, page_key: str) -> None:
         if self.off():

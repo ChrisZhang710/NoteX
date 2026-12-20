@@ -427,8 +427,10 @@ def test_lasso_copy_cut_paste(reader):
 def test_lasso_handwriting_to_textbox(reader, monkeypatch):
     """套索選起手寫 → 右鍵「手寫轉成文字方塊」→ 確認（可以改）→ 手寫換成文字方塊；Ctrl+Z 一次復原。"""
     from notex import inkocr
+    from notex.ui import ink_index
     from notex.ui import reader as reader_module
 
+    assert not ink_index.enabled()  # 前瞻功能「搜尋手寫」關著也能用（按了才認）
     words = [{"t": ["拉式"], "b": [100, 590, 150, 612], "l": 0}, {"t": ["轉換"], "b": [155, 590, 200, 612], "l": 0}]
     monkeypatch.setattr(inkocr, "recognizers", lambda refresh=False: ["中文"])
     monkeypatch.setattr(inkocr, "recognize", lambda pages, timeout=0: {k: words for k in pages})

@@ -54,7 +54,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 482 項（481 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 484 項（483 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -67,6 +67,8 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 
 - **UI 美化完成（2026-12-18）**：亞麻桌面與書頁厚度（skin.paint_desk）、木紋皮紋重做、固定淺色主題（ui/theme.py）。
 - **M5（2026-12-18）**：驗收情境 8 步全過、EXE 自檢通過；安裝檔只有腳本。
+- **搜尋手寫改成前瞻功能（2026-12-21，D46）**：設定 → 前瞻功能 → 搜尋手寫，預設關（prefs handwriting_text）；
+  套索右鍵轉文字一直可用。程式圖示使用者決定不換。
 - **手寫轉文字與搜尋、在此頁搜尋、套索複製貼上（2026-12-21，D45）**：手寫用 Windows 內建手寫辨識（inkocr.py、
   resources/ocr/winink.ps1）在背景認成文字存書庫（ui/ink_index.py，schema v11 ink_text），全書搜尋找得到（✍）；
   Ctrl+F 改成書頁右上角的「在此頁搜尋」（ui/find_bar.py），再按一次才找整本書；套索右鍵「手寫轉成文字方塊」「複製手寫的文字」；
@@ -137,7 +139,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
    Translation（要金鑰）」或「用已設定的 AI 翻譯」當備援。使用者說之後要探討更多語言（translate.TARGETS）。
 9. 框選辨識（D40、D41）用 Windows 內建的辨識：小的中文字偶爾漏、斜的字認不到。日文、韓文的辨識沒有實機測過
    （這台沒裝），使用者裝了之後請他試。要更準可以試 RapidOCR（要下載模型，先問使用者），或讓有設定 AI 的人改用 AI 看圖。
-10. 手寫轉文字（D45）只用這台的「中文(繁體)」手寫辨識器測過，而且是程式畫的筆跡；請使用者拿自己的手寫筆記搜尋看看。
+10. 手寫轉文字（D45、D46，搜尋手寫預設關）只用這台的「中文(繁體)」手寫辨識器測過，而且是程式畫的筆跡；使用者說有些字認不到或認錯。
     很潦草或很小的字可能認不到；要更準可以讓使用者在 Windows 加裝英文手寫辨識，或之後加「用已設定的 AI 看手寫」。
 
 ## 慣例

@@ -19,6 +19,7 @@ DEFAULTS: dict = {
     "typing_font": "",       # 文字方塊、便利貼用的字型（空字串 = 介面字型）
     "fonts": [],             # 匯入的字型檔名（在 fonts_dir() 裡）
     "startup_code": "",      # 計算核心每次啟動後自動執行的程式碼
+    "handwriting_text": False,  # 前瞻功能：手寫轉文字（背景辨識手寫、搜尋得到手寫、套索轉文字方塊）
 }
 
 _cache: dict | None = None

@@ -134,10 +134,11 @@ def test_close_book_during_search(reader):
 
 # ---- 手寫（手寫索引換成假的辨識）-------------------------------------------------------
 def fake_ink(monkeypatch, mapping):
-    """打開手寫索引、換掉辨識：每頁回 mapping 裡的詞。回傳每次送去認的頁。"""
+    """打開手寫索引（前瞻功能開著）、換掉辨識：每頁回 mapping 裡的詞。回傳每次送去認的頁。"""
     from notex.ui import ink_index
 
     monkeypatch.setattr(ink_index, "ENABLED", True)
+    monkeypatch.setattr(ink_index, "enabled", lambda: True)
     calls = []
 
     def fake(jobs):
@@ -256,3 +257,44 @@ def test_find_bar_escape_clears_marks(reader):
     assert bar.edit.text() == "的" and wait_until(lambda: reader.finder.hits)
     reader.close_book()
     assert not bar.isVisible()
+
+
+def test_handwriting_is_off_until_turned_on_in_settings(reader, monkeypatch):
+    """前瞻功能預設關：不認、不搜手寫；設定裡打開就開始在背景認（之前寫的也認），關掉就拿掉手寫結果。"""
+    from notex import prefs
+    from notex.ui import ink_index
+
+    monkeypatch.setattr(ink_index, "ENABLED", True)
+    calls = []
+    monkeypatch.setattr(ink_index, "_recognize",
+                        lambda jobs: calls.append(sorted(jobs)) or {k: [{"t": ["拉氏"], "b": [50, 60, 150, 80], "l": 0}]
+                                                                    for k in jobs})
+    monkeypatch.setattr(prefs, "set", lambda key, value: prefs._load().__setitem__(key, value))  # 不寫檔
+    assert ink_index.enabled() is False                      # 預設關
+    write(reader, "p3")
+    index = reader.annot.ink_index
+    index.flush()
+    assert not index.busy() and not index.dirty
+    search(reader, "拉氏")
+    for _ in range(30):
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert calls == [] and not reader.found_ink
+    reader.go_to(reader.index_of("p3"))
+    reader.finder.open()
+    reader.finder.bar.edit.setText("拉氏")
+    reader.finder.bar.flush()
+    assert not reader.finder._parts["ink"]
+    try:
+        ink_index.set_enabled(True)                          # 設定 → 前瞻功能 打開
+        assert wait_until(lambda: calls == [["p3"]])
+        assert wait_until(lambda: [50, 60, 150, 80] in reader.finder.hits)
+        reader.open_search()
+        reader.drawer.search_for("拉氏")
+        assert wait_until(lambda: "p3" in reader.found_ink)
+        ink_index.set_enabled(False)                         # 關掉：手寫結果拿掉
+        assert not reader.found_ink and [50, 60, 150, 80] not in reader.finder.hits
+        assert not any("✍" in reader.drawer.hits.item(i).text() for i in range(reader.drawer.hits.count()))
+    finally:
+        prefs._load()[ink_index.PREF] = False
+

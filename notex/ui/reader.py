@@ -623,6 +623,7 @@ class ReaderWindow(QWidget):
         self.found_ink: dict[str, list] = {}  # 全書搜尋找到的手寫（手寫索引認好會再補）
         self._query = ""
         self._last_finish = (0, False)
+        self._switch_connected = False
         self.finder = PageFinder(self)  # 在此頁搜尋（Ctrl+F）
         self.searcher = BookSearch(client, self)
         self.searcher.hit.connect(self._search_hit)
@@ -767,6 +768,9 @@ class ReaderWindow(QWidget):
         self.annot = Annotator(self, book.id)
         self.annot.ink_index.updated.connect(self._ink_updated)
         self.annot.ink_index.start()
+        if not self._switch_connected:
+            ink_index.switch.changed.connect(self._handwriting_switched)
+            self._switch_connected = True
         self.snips, self._thumbs = SnipStore(self.library, book.id), {}
         self.nums = PageNumbers(doc["labels"], book.page_offset)
         self.fit_images, self.hires, self.pending = {}, None, {}
@@ -1588,8 +1592,8 @@ class ReaderWindow(QWidget):
         self.searcher.start(self.doc["doc"], self.doc["page_count"], text)
 
     def _add_ink_hits(self, key: str) -> None:
-        """全書搜尋：這頁手寫裡找得到的話列出來、標在頁面上。"""
-        if key not in self._index or self.annot is None:
+        """全書搜尋：這頁手寫裡找得到的話列出來、標在頁面上（前瞻功能「手寫轉文字」打開時）。"""
+        if key not in self._index or self.annot is None or not ink_index.enabled():
             return
         hits = self.annot.ink_index.find(key, self._query)
         if not hits:
@@ -1597,6 +1601,22 @@ class ReaderWindow(QWidget):
         self.found_ink[key] = [box for box, _ in hits]
         snippet = "、".join(dict.fromkeys(text for _, text in hits))
         self.drawer.add_hit(key, f"{self.page_tag(key)}　✍ {snippet}", "ink")
+
+    def _handwriting_switched(self, on: bool) -> None:
+        """設定裡開關「手寫轉文字」：打開就開始在背景認這本書的手寫；關掉就拿掉搜尋裡的手寫結果。"""
+        if self.annot is None:
+            return
+        index = self.annot.ink_index
+        if on:
+            index.available = None  # 之前因為沒有辨識器而停掉的，再試一次
+            index.start(500)
+        else:
+            index.stop()
+            for key in list(self.found_ink):
+                self.drawer.remove_hits(key, "ink")
+            self.found_ink = {}
+            self.finder.ink_updated([])
+            self._refresh_page()
 
     def _ink_updated(self, keys: list) -> None:
         """手寫索引認好了幾頁：搜尋中的話補上（或拿掉）那幾頁的手寫結果。"""
@@ -1636,7 +1656,7 @@ class ReaderWindow(QWidget):
             text = tr("找不到。掃描版的書沒有文字可以搜尋。")
         if index is not None and index.busy():
             text += tr("（手寫還在辨識，認好會再補上）")
-        elif index is not None and index.available is False and index.has_ink and ink_index.ENABLED:
+        elif index is not None and index.available is False and index.has_ink and ink_index.enabled():
             text += tr("（這台電腦沒有手寫辨識，搜尋不到手寫）")
         self.drawer.status.setText(text)
 
@@ -1935,7 +1955,7 @@ class ReaderWindow(QWidget):
         self._read_lasso_ink(self._copy_read_text)
 
     def _read_lasso_ink(self, then) -> None:
-        """在背景認套索選起來的鋼筆字，認好呼叫 then(詞, 筆跡, 頁)。"""
+        """在背景認套索選起來的鋼筆字，認好呼叫 then(詞, 筆跡, 頁)。按了才認，所以不管前瞻功能開不開都能用。"""
         if self.annot is None:
             return
         strokes = [s for s in self.annot.lasso.strokes if s.tool == "pen"]
@@ -2211,7 +2231,7 @@ class ReaderWindow(QWidget):
             menu.addSeparator()
         if self.annot is not None and any(s.tool in ("pen", "shape") for s in self.annot.lasso.strokes):
             menu.addAction(tr("辨識圈起來的手寫算式（＝／解）　Ctrl+Shift+R"), self.recognize_handwriting)
-            if any(s.tool == "pen" for s in self.annot.lasso.strokes):
+            if any(s.tool == "pen" for s in self.annot.lasso.strokes):  # 按了才認，不受前瞻功能開關影響
                 menu.addAction(tr("手寫轉成文字方塊…"), self.ink_to_textbox)
                 menu.addAction(tr("複製手寫的文字"), self.copy_ink_text)
             menu.addSeparator()
