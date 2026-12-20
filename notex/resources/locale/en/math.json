@@ -154,5 +154,7 @@
   "無法排版：{tex}（{exc}）": "Can't typeset: {tex} ({exc})",
   "無法排版：{tex}": "Can't typeset: {tex}",
   "SVG 無效：{tex}": "Invalid SVG: {tex}",
-  "找不到公式辨識模型：{path}（開發時請執行 tools\\fetch_models.py）": "Formula recognition model not found: {path} (in development, run tools\\fetch_models.py)"
+  "找不到公式辨識模型：{path}（開發時請執行 tools\\fetch_models.py）": "Formula recognition model not found: {path} (in development, run tools\\fetch_models.py)",
+  "，不能同時成立": " — they can't all be true",
+  "第 {n} 條": "equation {n}"
 }

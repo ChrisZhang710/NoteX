@@ -113,6 +113,33 @@ def test_matrix_errors_are_readable():
     assert "不一樣" in hw_compute.compute(r"\begin{bmatrix}1&2\\3\end{bmatrix}")["error"]
 
 
+@pytest.mark.parametrize("tex, paste", [
+    # 手寫的聯立大括號，模型實際認出來的樣子（scratchpad 實測）：不能被當成矩陣
+    (r"\{\begin{matrix}x+y=3 \\ x-y=1 \end{matrix}", "$x = 2,\\; y = 1$"),
+    (r"\{\begin{matrix}2 x+3 y=8 \\ x-y=-1 \end{matrix}\}", "$x = 1,\\; y = 2$"),
+    (r"\{\begin{matrix}x+y+z &=6 \\ x-y &=0 \\ z &=3 \end{matrix}", "$x = \\frac{3}{2},\\; y = \\frac{3}{2},\\; z = 3$"),
+    (r"\left\{\begin{array}{l}x+y=3\\x-y=1\end{array}\right.", "$x = 2,\\; y = 1$"),
+    (r"\left\{\begin{cases}2x+3y=8\\x-y=-1\end{cases}\right.", "$x = 1,\\; y = 2$"),
+    (r"\lbrace\begin{matrix}{x+y=3}\\{x-y=1}\end{matrix}", "$x = 2,\\; y = 1$"),   # 每列又包一層 { }
+    (r"\{\begin{matrix}x^{2}+y^{2}=25\\x+y=7\end{matrix}", "$x = 3,\\; y = 4\\quad / \\quad x = 4,\\; y = 3$"),
+])
+def test_compute_systems(tex, paste):
+    r = hw_compute.compute(tex)
+    assert r["ok"] and r["kind"] == "solve", r
+    assert r["paste"] == paste
+    assert r["display"].startswith("$\\begin{cases}")  # 確認小窗畫成大括號
+
+
+def test_system_without_solution_explains_why():
+    r = hw_compute.compute(r"\{\begin{matrix}5 x+2=6 \\ 4 x-3=2 \end{matrix}")
+    assert r["ok"] and r["paste"] == "無解"
+    assert "第 1 條 $x = \\frac{4}{5}$" in r["display"] and "第 2 條 $x = \\frac{5}{4}$" in r["display"]
+    r = hw_compute.compute(r"\{\begin{matrix}x+y=3\\x+y=4\end{matrix}")
+    assert r["paste"] == "無解" and "第 1 條" not in r["display"]  # 一條有兩個未知數：不各自解
+    # 真的矩陣（格子裡沒有等號）照樣當矩陣
+    assert hw_compute.compute(r"\begin{matrix}1&2\\3&4\end{matrix}")["paste"].startswith("$= \\left[")
+
+
 def test_quantified_i_is_a_variable():
     from notex.mathx import logic
 

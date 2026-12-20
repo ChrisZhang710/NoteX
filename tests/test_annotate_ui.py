@@ -678,6 +678,66 @@ def test_pin_reference_window(reader):
     assert reader.refs == []
 
 
+def test_reference_pages_toc_and_dock(reader, env):
+    """參考小窗自己換頁（‹ ›、打頁碼、目錄）、停靠到書頁下方再變回浮動。範例書：i–iv 前言，1–4 正文，目錄一章在正文 1。"""
+    lib = env[0]
+    lib.set_setting("ref_docked", False)
+    reader.go_to(0)
+    reader.pin_reference()
+    assert wait_until(lambda: reader.refs)
+    ref = reader.refs[-1]
+    assert (ref.index, ref.page_edit.text(), ref.total.text()) == (0, "i", "/ 4")
+    assert not ref.btn_prev.isEnabled() and ref.btn_next.isEnabled()
+
+    def flip(action):
+        old = ref.page.image
+        action()
+        assert wait_until(lambda: ref.page.image is not old)
+
+    flip(ref.btn_next.click)
+    assert ref.index == 1 and ref.page_edit.text() == "ii" and "ii" in ref.windowTitle()
+    ref.page_edit.setText("2")
+    flip(lambda: QTest.keyClick(ref.page_edit, Qt.Key.Key_Return))
+    assert ref.index == 5 and ref.page_key == "p5"
+    ref.page_edit.setText("999")
+    QTest.keyClick(ref.page_edit, Qt.Key.Key_Return)  # 找不到：留在原頁，框變紅
+    assert ref.index == 5 and "danger" not in ref.page_edit.styleSheet()  # style.sheet 已換成實際顏色
+    menu = ref.build_toc_menu()
+    chapter = next(a for a in menu.actions() if a.text().startswith("第 1 章"))
+    assert chapter.text().endswith("\t1")
+    flip(chapter.trigger)
+    assert ref.index == 4
+    assert reader.page == 0  # 主視窗沒有跟著翻
+    ref.btn_go.click()
+    assert reader.page == 4
+    # 停靠到書頁下方：變成分割區的一部分，書頁變矮；記住這次的選擇
+    height = reader.views.height()
+    width = ref.page.width()
+    ref.btn_dock.click()
+    QApplication.processEvents()
+    assert ref.docked and ref.parent() is reader.vsplit and ref.isVisible() and not ref.isWindow()
+    assert abs(ref.page.width() - width) <= 2 and ref.zoom < 0.6  # 頁面在螢幕上一樣大，不會撐滿整個寬度
+    assert reader.views.height() < height - 100 and lib.setting("ref_docked") is True
+    assert ref.btn_close.isVisible()
+    flip(ref.btn_prev.click)  # 停靠時一樣能翻頁
+    assert ref.index == 3
+    reader.pin_reference()  # 已經有停靠的：新的浮動
+    assert wait_until(lambda: len(reader.refs) == 2)
+    second = reader.refs[-1]
+    assert not second.docked and second.isWindow()
+    second.btn_dock.click()  # 換它停靠，原本的變回浮動
+    QApplication.processEvents()
+    assert second.docked and not ref.docked and ref.isWindow() and reader.docked_ref() is second
+    second.btn_close.click()
+    assert reader.refs == [ref] and reader.docked_ref() is None
+    assert wait_until(lambda: reader.views.height() > height - 20)  # 書頁拿回高度
+    ref.btn_dock.click()
+    ref.btn_dock.click()  # 停靠再浮動
+    assert not ref.docked and ref.isWindow() and lib.setting("ref_docked") is False
+    reader.close_book()
+    assert reader.refs == []
+
+
 # ---- 形狀校正、便利貼手寫、上下頁按鈕 ------------------------------------------------
 def draw(r, pts, tool="pen"):
     annot = r.annot

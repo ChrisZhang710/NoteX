@@ -117,5 +117,16 @@
   "慢": "Slow",
   "標準": "Normal",
   "快": "Fast",
-  "不要動畫": "No animation"
+  "不要動畫": "No animation",
+  "上一頁（PageUp）": "Previous page (PageUp)",
+  "下一頁（PageDown）": "Next page (PageDown)",
+  "輸入課本上印的頁碼按 Enter（例如 237、xii，或 #37 表示檔案第 37 頁）": "Type the page number printed in the book and press Enter (e.g. 237, xii, or #37 for page 37 of the file)",
+  "照書的目錄跳到某一章、某一節": "Jump to a chapter or section from the book's contents",
+  "關閉參考小窗": "Close the reference window",
+  "變回可以拖到任何地方的浮動小窗": "Turn back into a floating window you can drag anywhere",
+  "固定在書頁下方": "Dock below the page",
+  "浮動": "Float",
+  "停靠": "Dock",
+  "{title}（檔案第 {i} / {n} 頁）": "{title} (page {i} of {n} in the file)",
+  "這本書沒有目錄": "This book has no table of contents"
 }

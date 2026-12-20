@@ -64,7 +64,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/core/bundle.py` | ✅ | .notex 打包檔匯出／匯入（zip；匯入走 Library.restore，只收認得的檔名） |
 | `notex/ui/shelf_list.py` | ✅ | ShelfList：書櫃的清單檢視 |
 | `notex/ui/shelf_tags.py` | ✅ | 書本顏色標籤（D42）：五個顏色與名稱、上方的顏色篩選圓點、選單用的圓點圖示 |
-| `notex/ui/ref_window.py` | ✅ | RefWindow：釘選參考頁的浮動小窗；上方一排縮放、符合寬度、整頁、回到這頁，拖動平移、Ctrl＋滾輪縮放 |
+| `notex/ui/ref_window.py` | ✅ | RefWindow：參考小窗（D43）；浮動或停靠在書頁下方（reader.vsplit），自己換頁（頁碼、目錄）、縮放、整頁、回到這頁，拖動平移、Ctrl＋滾輪縮放 |
 | `notex/translate.py` | ✅ | 選字翻譯（D39）：Google 翻譯免金鑰端點、解析回覆（譯文、單字的詞性與音標）、劍橋字典網址 |
 | `notex/ui/text_select.py`、`notex/ui/translate_popup.py` | ✅ | 選字工具（字的位置來自渲染行程 `words`；字以外的地方拉框）與翻譯小窗 |
 | `notex/ocr.py`、`notex/resources/ocr/winocr.ps1` | ✅ | 框選圖片的文字辨識（D40、D41）：PowerShell 跑 Windows 內建 Windows.Media.Ocr，逐字合併中日韓與英文結果、直的框轉 90 度、語言包檢查 |

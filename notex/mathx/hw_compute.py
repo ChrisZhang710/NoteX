@@ -6,6 +6,8 @@
 - mode = "auto"：有等號且右邊不是空的 → 解方程；否則 → 求值。
 - mode = "eval"：求值（尾巴的「=」會去掉）。
 - mode = "solve"：解方程；沒有等號的式子當作「= 0」。多條方程式用 \\\\ 分行（cases、aligned 也可以）。
+  手寫的聯立大括號常被認成 \\{\\begin{matrix}…\\end{matrix}：每一列都有等號（或不等號）的 matrix／array
+  當作聯立方程式，不當矩陣（_system）。
   不等式（x^2-4<0）解出範圍。
 - mode = "truth"：判斷命題真假，回傳 T／F（見 logic.py）；沒被量詞綁住的變數當作任意實數。
   auto 遇到 ∀ ∃ ∈ ∧ ∨ ¬ ⇒ ⇔，或不含變數的等式、不等式，也會走這條。
@@ -24,7 +26,7 @@ from __future__ import annotations
 import json
 import re
 
-from ..i18n import tr
+from ..i18n import is_english, tr
 
 MARKER = "\x00NOTEX_HW\x00"
 _PREFERRED = "xyztsuvwabcnkmpqr"  # 解方程時，未知數優先順序（x 先）
@@ -108,6 +110,14 @@ def _unknowns(eqs, count: int):
     return sorted(free, key=order)[:max(1, count)]
 
 
+def _shown(body: str) -> str:
+    """確認小窗顯示用：多條方程式畫成大括號（cases），一條照原樣。"""
+    lines = [line.strip() for line in _split_lines(body) if line.strip()]
+    if len(lines) < 2:
+        return body
+    return r"\begin{cases}" + r"\\".join(lines) + r"\end{cases}"
+
+
 def full_line(body: str, answer: str) -> str:
     """整條算式連答案（手寫計算板「貼到書頁」用）：$x^2-4=0$ ⇒ $x = -2,\\; 2$。聯立的每行各自一段公式。"""
     eqs = tr("，").join(f"${line.strip()}$" for line in _split_lines(body) if line.strip()) or f"${body}$"
@@ -126,6 +136,7 @@ def compute(tex: str, mode: str = "auto") -> dict:
     from . import logic
 
     raw = logic.from_unicode(tex).strip().strip("$").strip()
+    raw = _system(raw)
     if _MATRIX_RE.search(raw):
         return _matrix_compute(raw)
     src = normalize(raw)
@@ -183,8 +194,9 @@ def compute(tex: str, mode: str = "auto") -> dict:
                 sols = [{syms[0]: sp.nsolve(eqs[0], syms[0], 1)}]
         if not sols:
             none = tr("無解")
-            return {"ok": True, "kind": "solve", "display": f"${body}$　{none}", "paste": none,
-                    "full": full_line(body, none)}
+            why = _each_alone(eqs, syms) if len(eqs) > 1 else ""
+            return {"ok": True, "kind": "solve", "display": f"${_shown(body)}$　{none}" + (f"（{why}）" if why else ""),
+                    "paste": none, "full": full_line(body, none)}
         if len(syms) == 1:
             s = syms[0]
             vals = [sol[s] for sol in sols if s in sol]
@@ -194,11 +206,67 @@ def compute(tex: str, mode: str = "auto") -> dict:
             for sol in sols:
                 parts.append(r",\; ".join(f"{sp.latex(k)} = {sp.latex(v)}" for k, v in sol.items()))
             out = r"\quad / \quad ".join(parts)
-        return {"ok": True, "kind": "solve", "display": f"${body}$　⇒　${out}$", "paste": f"${out}$",
+        return {"ok": True, "kind": "solve", "display": f"${_shown(body)}$　⇒　${out}$", "paste": f"${out}$",
                 "full": full_line(body, f"${out}$")}
     except Exception as exc:  # 解析或計算失敗：給使用者看原因，讓他改 LaTeX
         msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
         return {"ok": False, "error": tr("看不懂這個式子（{msg}）", msg=msg[:160]), "normalized": src}
+
+
+# 聯立方程式：前面可能有大括號（\{、\left\{、\lbrace），後面可能有 \right. 或 \right\}
+_SYSTEM = re.compile(r"^(?:\\left\s*)?(?:\\\{|\\lbrace|\{)?\s*"
+                     r"\\begin\{(?P<env>[bpvBV]?matrix|array|cases|aligned|gathered|align\*?)\}(?:\{[lcr| ]*\})?"
+                     r"(?P<body>.*?)\\end\{(?P=env)\}\s*(?:\\right\s*(?:\.|\\\}|\\rbrace|\})|\\\}|\\rbrace)?\s*(?P<tail>=?)\s*$",
+                     re.S)
+_RELATION = re.compile(r"=|<|>|\\(?:leq?|geq?|neq?|ne)(?![a-zA-Z])")
+
+
+def _each_alone(eqs, syms) -> str:
+    """聯立無解時，每條單獨解出來給使用者看哪裡對不上：「第 1 條 x = 4/5、第 2 條 x = 5/4，不能同時成立」。"""
+    import sympy as sp
+
+    parts = []
+    for n, eq in enumerate(eqs, 1):
+        own = [s for s in syms if s in eq.free_symbols]
+        if len(own) != 1:
+            return ""  # 一條裡有好幾個未知數：單獨解沒有意義
+        try:
+            vals = sp.solve(eq, own[0])
+        except Exception:
+            return ""
+        if not vals:
+            return ""
+        got = r",\; ".join(sp.latex(v) for v in vals)
+        parts.append(tr("第 {n} 條", n=n) + f" ${sp.latex(own[0])} = {got}$")
+    return (", " if is_english() else "、").join(parts) + tr("，不能同時成立")
+
+
+def _unwrap(row: str) -> str:
+    """{5x+2=6} → 5x+2=6（外面整個包一層大括號時，裡面的等號才看得到）。"""
+    while row.startswith("{") and row.endswith("}"):
+        depth = 0
+        for i, ch in enumerate(row):
+            depth += ch == "{"
+            depth -= ch == "}"
+            if depth == 0 and i < len(row) - 1:
+                return row
+        row = row[1:-1].strip()
+    return row
+
+
+def _system(raw: str) -> str:
+    """整條是「大括號＋一欄多列、每列都有等號／不等號」：改寫成 a\\\\b 讓下面照多條方程式解。
+
+    真的矩陣格子裡不會有等號，所以不會誤判；不是這種樣子就原樣回傳。
+    """
+    m = _SYSTEM.match(raw)
+    if not m:
+        return raw
+    rows = [r.replace("&", " ").strip() for r in re.split(r"\\\\", m.group("body"))]
+    rows = [_unwrap(r) for r in rows if r]
+    if len(rows) < 2 or not all(_RELATION.search(r) for r in rows):
+        return raw
+    return "\\\\".join(rows)
 
 
 def _inequality(body: str, mode: str) -> dict:

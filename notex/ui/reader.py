@@ -7,6 +7,7 @@
       │     ├─ PageCurlWidget：「適合頁面」大小，拖書角捲頁、點左右邊緣翻頁、滾輪翻頁
       │     │   （劃記先合成進頁面圖再交給它，見 Annotator.composite）
       │     └─ QScrollArea → PageCanvas：放大檢視與書寫，可平移；劃記即時畫在這裡
+      │     （檢視區和停靠的參考小窗上下分割：self.vsplit；參考小窗見 ui/ref_window.py）
       │     右側：計算紙 MathPanel（QSplitter 拖寬度，Ctrl+M 開關；寬度與開關記在書庫設定）
       └─ BottomBar：頁面滑桿、縮放按鈕
 
@@ -656,7 +657,13 @@ class ReaderWindow(QWidget):
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setHandleWidth(5)
         style.sheet(self.splitter, "QSplitter::handle { background: @line; }")
-        self.splitter.addWidget(self.views)
+        self.vsplit = QSplitter(Qt.Orientation.Vertical)  # 上：書頁；下：停靠的參考小窗
+        self.vsplit.setHandleWidth(5)
+        self.vsplit.setChildrenCollapsible(False)
+        style.sheet(self.vsplit, "QSplitter::handle { background: @line; }")
+        self.vsplit.addWidget(self.views)
+        self.vsplit.splitterMoved.connect(self._dock_moved)
+        self.splitter.addWidget(self.vsplit)
         self.splitter.addWidget(self.math)
         self.splitter.addWidget(self.hw)
         self.splitter.addWidget(self.ai)
@@ -1223,7 +1230,7 @@ class ReaderWindow(QWidget):
         elif info[0] == "snip":
             self._finish_snip(info, image)
         elif info[0] == "ref":
-            self._open_reference(info[1], image)
+            self._reference_rendered(info[1], image, info[4] if len(info) > 4 else None)
         elif info[0] == "ocr":
             self._ocr_rendered(info, image)
         else:
@@ -1378,23 +1385,84 @@ class ReaderWindow(QWidget):
 
     # ---- 釘選參考頁 -----------------------------------------------------------
     def pin_reference(self) -> None:
-        """把目前頁變成浮動小視窗。"""
+        """把目前頁變成參考小窗（上次停靠就停靠在書頁下方，否則浮動）。"""
         if not self.doc:
             return
-        if self.is_grid():
-            self._open_reference(self.page, ink.grid_image(self.page_size_pt(), RENDER_SCALE))
-            return
-        self._render(("ref", self.page, RENDER_SCALE), self.page, RENDER_SCALE, None, priority=-1)
+        self._render_reference(self.page, None)
 
-    def _open_reference(self, page: int, image: QImage) -> None:
+    def _render_reference(self, page: int, ref_id: int | None) -> None:
+        """渲染參考小窗要的頁；ref_id None 表示要開一個新的小窗。"""
+        if self.is_grid(page):
+            self._reference_rendered(page, ink.grid_image(self.page_size_pt(page), RENDER_SCALE), ref_id)
+            return
+        self._render(("ref", page, RENDER_SCALE, None, ref_id), page, RENDER_SCALE, None, priority=-1)
+
+    def _reference_rendered(self, page: int, image: QImage, ref_id: int | None) -> None:
+        if not 0 <= page < len(self.pages):
+            return
         w, h = self.page_size_pt(page)
-        image = self.annot.paint_snip(image, page, RENDER_SCALE, (0, 0, w, h))
-        ref = RefWindow(self, self.page_key(page), self.page_title(page), tint.apply(image, self.page_tint))
+        image = tint.apply(self.annot.paint_snip(image, page, RENDER_SCALE, (0, 0, w, h)), self.page_tint)
+        self.refs = [r for r in self.refs if isValid(r)]
+        if ref_id is not None:
+            for r in self.refs:
+                if id(r) == ref_id:
+                    r.set_page(page, image)
+            return
+        ref = RefWindow(self, _RefNav(self), page, image)
         ref.goRequested.connect(self.go_to_key)
-        self.refs = [r for r in self.refs if isValid(r)] + [ref]
+        ref.pageRequested.connect(lambda i, r=ref: self._render_reference(i, id(r)))
+        ref.dockRequested.connect(lambda on, r=ref: self.dock_reference(r, on))
+        ref.closed.connect(lambda r=ref: self._reference_closed(r))
+        self.refs.append(ref)
+        if self.library.setting("ref_docked", False) and self.docked_ref() is None:
+            self.dock_reference(ref, True)
+            return
         ref.move(self.mapToGlobal(QPoint(self.width() - ref.width() - 60 - 30 * (len(self.refs) % 5),
                                          90 + 30 * (len(self.refs) % 5))))
         ref.show()
+
+    def docked_ref(self) -> RefWindow | None:
+        for r in self.refs:
+            if isValid(r) and r.docked and r.isVisible():
+                return r
+        return None
+
+    def dock_reference(self, ref: RefWindow, on: bool) -> None:
+        """停靠到書頁下方（只停一個，原本停著的變回浮動），或變回浮動小窗。記住這次的選擇。"""
+        if not isValid(ref):
+            return
+        self.library.set_setting("ref_docked", on)
+        ref.hold_size()
+        if on:
+            old = self.docked_ref()
+            if old is not None and old is not ref:
+                self.dock_reference(old, False)
+                self.library.set_setting("ref_docked", True)
+            self.vsplit.addWidget(ref)  # 變成子元件（不再是獨立視窗）
+            ref.set_docked(True)
+            ref.show()
+            total = self.vsplit.height()
+            want = int(self.library.setting("ref_dock_height", 0) or total * 0.4)
+            want = max(150, min(want, total - 200))
+            self.vsplit.setSizes([max(200, total - want), want])
+        else:
+            ref.setParent(self, Qt.WindowType.Tool)  # 從分割區拿出來，變回獨立的小視窗
+            ref.set_docked(False)
+            ref.resize(460, 580)
+            ref.move(self.mapToGlobal(QPoint(max(0, self.width() - 520), 90)))
+            ref.show()
+        self._resize_timer.start()
+
+    def _dock_moved(self, _pos: int, _index: int) -> None:
+        ref = self.docked_ref()
+        if ref is not None:
+            self.library.set_setting("ref_dock_height", ref.height())
+        self._resize_timer.start()
+
+    def _reference_closed(self, ref: RefWindow) -> None:
+        """參考小窗關掉：從清單拿掉；停靠的那個藏起來就不佔高度，書頁拿回空間。"""
+        self.refs = [r for r in self.refs if isValid(r) and r is not ref]
+        self._resize_timer.start()
 
     def _close_references(self) -> None:
         for r in self.refs:
@@ -2097,4 +2165,40 @@ class ReaderWindow(QWidget):
         show_toast(self, tr("已複製截圖（{w}×{h}）", w=image.width(), h=image.height()) + saved, 2200)
 
 
+class _RefNav:
+    """參考小窗問閱讀器的頁碼、目錄（ref_window.RefNav）。頁是閱讀順序的索引。"""
 
+    def __init__(self, reader: ReaderWindow):
+        self.r = reader
+
+    def count(self) -> int:
+        return len(self.r.pages)
+
+    def key(self, index: int) -> str:
+        return self.r.page_key(index)
+
+    def title(self, index: int) -> str:
+        return self.r.page_title(index)
+
+    def label(self, index: int) -> str:
+        src = self.r._pdf_before(index)
+        return self.r.nums.label(src) if src is not None and self.r.nums else "?"
+
+    def last_label(self) -> str:
+        if not self.r.nums or not self.r.nums.count:
+            return "?"
+        return self.r.nums.label(self.r.nums.count - 1)
+
+    def resolve(self, text: str) -> int | None:
+        if not self.r.nums:
+            return None
+        src = self.r.nums.resolve(text)
+        return None if src is None else self.r.index_of(f"p{src}")
+
+    def toc(self) -> list[tuple[int, str, int | None]]:
+        out = []
+        for entry in (self.r.doc or {}).get("toc") or []:
+            level, title, page = entry[0], entry[1], entry[2]
+            index = self.r.index_of(f"p{page - 1}") if page and page > 0 else None
+            out.append((int(level), str(title), index))
+        return out
