@@ -10,6 +10,7 @@
     {"op": "search",  "id", "doc", "page", "text"}        → 回 {"ok", "result": {"rects": [[x0,y0,x1,y1], …], "snippet"}}
     {"op": "links",   "id", "doc", "page"}                → 回 {"ok", "result": [{"rect", "page" 或 None, "y", "uri"}, …]}
     {"op": "words",   "id", "doc", "page"}                → 回 {"ok", "result": [[x0,y0,x1,y1, 字, block, line, word], …]}
+                                                            （中日韓一個字一筆、英文一個單字一筆，見 text_units）
                                                             （閱讀順序；座標轉成看到的頁面，旋轉過的頁也對）
     {"op": "cancel",  "ids": [...]}                       取消還沒開始的 render（不回覆）
     {"op": "release", "shm": name}                        主行程複製完畫素後歸還共享記憶體（不回覆）
@@ -29,6 +30,7 @@ render 依 priority（小的先）再依新舊（新的先）挑一個做。所�
 from __future__ import annotations
 
 import queue
+import re
 import time
 import traceback
 from multiprocessing import shared_memory
@@ -45,6 +47,47 @@ def _doc_info(doc) -> dict:
     meta = doc.metadata or {}
     return {"page_count": doc.page_count, "sizes": sizes, "labels": labels, "toc": doc.get_toc(simple=True),
             "metadata": {"title": (meta.get("title") or "").strip(), "author": (meta.get("author") or "").strip()}}
+
+
+_CJK = re.compile(r"[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef\u3000-\u303f]")
+
+
+def text_units(page) -> list:
+    """選字工具用的「字」：[[x0,y0,x1,y1, 字, block, line, word], …]，閱讀順序，座標是看到的頁面 point。
+
+    PyMuPDF 的 words 用空白切，中文句子中間沒有空白，整句會變成一個字，只能一段一段選。
+    所以改用 rawdict 一個字元一個字元看：中日韓的字（含全形標點）一個一筆，其他連續的字元（英文單字、H(s)）一筆。
+    word 是這一行第幾個空白隔開的詞：同一個詞裡的幾筆接起來不加空白（H(s)轉移函數）。
+    """
+    import pymupdf
+
+    out: list = []
+    m = page.rotation_matrix
+    for b, block in enumerate(page.get_text("rawdict", sort=True)["blocks"]):
+        for li, line in enumerate(block.get("lines", [])):
+            units: list = []   # [外框, 字, 第幾個詞, 還能接下去嗎]
+            word = 0
+            for span in line["spans"]:
+                for ch in span["chars"]:
+                    c = ch["c"]
+                    if not c or c.isspace():
+                        word += 1
+                        if units:
+                            units[-1][3] = False
+                        continue
+                    rect = pymupdf.Rect(ch["bbox"])
+                    cjk = bool(_CJK.match(c))
+                    if units and units[-1][3] and not cjk:
+                        units[-1][0] |= rect
+                        units[-1][1] += c
+                    else:
+                        if units:
+                            units[-1][3] = False
+                        units.append([rect, c, word, not cjk])
+            for rect, text, w, _ in units:
+                r = rect * m
+                out.append([r.x0, r.y0, r.x1, r.y1, text, b, li, w])
+    return out
 
 
 def _snippet(page_text: str, query: str, before: int = 14, after: int = 40) -> str:
@@ -113,12 +156,7 @@ def worker_main(req_q, resp_q) -> None:
                     resp_q.put({"id": req["id"], "ok": True, "result": {"rects": rects, "snippet": snippet}})
                 elif op == "words":
                     page = docs[req["doc"]][req["page"]]
-                    m = page.rotation_matrix
-                    out = []
-                    for w in page.get_text("words", sort=True):
-                        r = pymupdf.Rect(w[:4]) * m
-                        out.append([r.x0, r.y0, r.x1, r.y1, w[4], int(w[5]), int(w[6]), int(w[7])])
-                    resp_q.put({"id": req["id"], "ok": True, "result": out})
+                    resp_q.put({"id": req["id"], "ok": True, "result": text_units(page)})
                 elif op == "links":
                     doc = docs[req["doc"]]
                     resp_q.put({"id": req["id"], "ok": True, "result": _links(doc, doc[req["page"]])})

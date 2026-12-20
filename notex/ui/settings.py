@@ -576,7 +576,6 @@ class SettingsDialog(QDialog):
         lay.addWidget(self.chk_handwriting)
         lay.addWidget(_note(tr("打開後，鋼筆寫的字會在背景用 Windows 內建的手寫辨識認成文字，在此頁搜尋（Ctrl+F）和"
                                "整本書搜尋都找得到手寫。之前寫的字也會補認。")))
-        lay.addWidget(_note(tr("套索右鍵的「手寫轉成文字方塊」「複製手寫的文字」是按了才認，關著也能用。")))
         lay.addWidget(_note(tr("限制：潦草或很小的字可能認不到或認錯；只畫一個方框會被當成圖。開書時和寫完字停一下後，"
                                "會在背景多跑一下辨識（每次約 1 秒）。")))
         self.ink_status = QLabel()

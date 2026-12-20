@@ -70,6 +70,5 @@
   "✓ 這台電腦的手寫辨識：{names}": "✓ Handwriting recognition on this PC: {names}",
   "✗ 這台電腦沒有手寫辨識，認不到字。請到 Windows 設定 → 時間與語言 → 語言，在中文或英文的「語言選項」裡加入「手寫」。": "✗ This PC has no handwriting recognition, so nothing can be read. In Windows Settings → Time & language → Language, open the language options for English or Chinese and add Handwriting.",
   "搜尋手寫（背景把手寫認成文字）": "Search handwriting (read handwriting as text in the background)",
-  "打開後，鋼筆寫的字會在背景用 Windows 內建的手寫辨識認成文字，在此頁搜尋（Ctrl+F）和整本書搜尋都找得到手寫。之前寫的字也會補認。": "When on, pen writing is read in the background with Windows handwriting recognition, so Find on this page (Ctrl+F) and whole-book search find your handwriting. Earlier writing is read too.",
-  "套索右鍵的「手寫轉成文字方塊」「複製手寫的文字」是按了才認，關著也能用。": "The lasso's right-click items “Handwriting to text box” and “Copy handwriting as text” only run when you click them, so they work even when this is off."
+  "打開後，鋼筆寫的字會在背景用 Windows 內建的手寫辨識認成文字，在此頁搜尋（Ctrl+F）和整本書搜尋都找得到手寫。之前寫的字也會補認。": "When on, pen writing is read in the background with Windows handwriting recognition, so Find on this page (Ctrl+F) and whole-book search find your handwriting. Earlier writing is read too."
 }

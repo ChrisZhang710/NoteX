@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from notex import translate
 from notex.core.library import Library
-from notex.ui.text_select import join_words, nearest
+from notex.ui.text_select import join_words, nearest, word_span
 
 # 端點的真實回覆格式（2026-12 抓的樣本，單字含詞性與音標）
 WORD_REPLY = [[["卷積", "convolution", None, None, 11], [None, None, "Juàn jī", "ˌkänvəˈlo͞oSH(ə)n"]],
@@ -101,6 +101,29 @@ def test_join_words_and_nearest():
     assert nearest(words, 15, 5) == 1                    # 在字上
     assert nearest(words, 40, 24) == 2                   # 不在字上：找最近的那一行
     assert nearest([], 0, 0) is None
+    same_word = [[0, 0, 20, 10, "H(s)", 0, 0, 3], [20, 0, 30, 10, "轉", 0, 0, 3], [30, 0, 40, 10, "移", 0, 0, 3]]
+    assert join_words(same_word) == "H(s)轉移"             # 同一個詞裡的幾筆直接接
+
+
+def test_text_units_split_chinese_by_character():
+    """中文一個字一筆（才能一個字一個字選）、英文一個單字一筆；雙擊中文選到標點為止。"""
+    from notex.render.worker import text_units
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((72, 100), "拉普拉斯轉換，H(s)轉移函數 Laplace。", fontsize=14, fontname="china-t")
+    units = text_units(page)
+    doc.close()
+    assert [u[4] for u in units] == ["拉", "普", "拉", "斯", "轉", "換", "，", "H(s)", "轉", "移", "函", "數",
+                                     "Laplace", "。"]
+    assert all(u[2] > u[0] and u[3] > u[1] for u in units)
+    assert all(units[i][0] < units[i + 1][0] for i in range(len(units) - 1))   # 由左而右
+    assert join_words(units) == "拉普拉斯轉換，H(s)轉移函數 Laplace。"
+    assert join_words(units[2:5]) == "拉斯轉"
+    assert word_span(units, 1) == (0, 5)       # 雙擊中文：到標點為止
+    assert word_span(units, 9) == (8, 11)      # 轉移函數（前面的 H(s) 是英文，不算）
+    assert word_span(units, 12) == (12, 12)    # 英文：那個單字
+    assert word_span(units, 6) == (6, 6)       # 標點本身
 
 
 # ---- 閱讀器裡選字 -------------------------------------------------------------------
@@ -382,3 +405,44 @@ def test_popup_lists_pairs_and_opens_settings(reader):
         assert opened and box.currentText() == "繁體中文 → 日文"      # 選單回到原本的組合
     finally:
         prefs.set("translate_pairs", None)
+
+
+def test_drag_selects_chinese_character_by_character(env, tmp_path, monkeypatch):
+    """中文句子中間沒有空白：拖過去要能只選其中幾個字，不是整句。"""
+    from notex.ui.reader import ReaderWindow
+
+    monkeypatch.setattr(translate, "translate", lambda text, target=None, timeout=0, source="auto":
+                        translate.Result(text, "zh-TW", target or "en"))
+    _, client, _ = env
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((72, 100), "拉普拉斯轉換將微分方程式變成代數方程式", fontsize=16, fontname="china-t")
+    pdf = tmp_path / "中文.pdf"
+    doc.save(pdf)
+    doc.close()
+    lib = Library(tmp_path / "lib")
+    book = lib.add_file(pdf)
+    lib.finish_import(book.id, 1)
+    r = ReaderWindow(lib, client)
+    r.resize(1100, 820)
+    r.show()
+    try:
+        assert r.open_book(lib.get(book.id))
+        assert wait_until(lambda: r.page in r.fit_images)
+        r.pencil.set_tool("select")
+        assert wait_until(lambda: r.textsel.words())
+        w = r.textsel.words()
+        assert len(w) == 19 and w[2][4] == "拉"
+        drag(r, point(r, (w[2][0] + w[2][2]) / 2, (w[2][1] + w[2][3]) / 2),
+             point(r, (w[5][0] + w[5][2]) / 2, (w[5][1] + w[5][3]) / 2))
+        assert r.textsel.text() == "拉斯轉換"
+        QTest.mouseDClick(r.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                          point(r, (w[8][0] + w[8][2]) / 2, (w[8][1] + w[8][3]) / 2))
+        assert wait_until(lambda: r.textsel.text() == "拉普拉斯轉換將微分方程式變成代數方程式")  # 雙擊：整串
+    finally:
+        r.pencil.set_tool("hand")
+        r.close_book()
+        r.close()
+        r.deleteLater()
+        lib.close()
+

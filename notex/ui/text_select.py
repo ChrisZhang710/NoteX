@@ -1,7 +1,8 @@
 """選取 PDF 裡的文字（選字工具）並翻譯。
 
 - 字的位置一頁一頁向渲染行程要（client.words，閱讀順序，座標是看到的頁面 point），跟 links.py 同一套做法。
-- 拖曳：從按下處最近的字選到放開處最近的字（照閱讀順序，跟一般 PDF 閱讀器一樣）；雙擊選一個字。
+- 拖曳：從按下處最近的字選到放開處最近的字（照閱讀順序，跟一般 PDF 閱讀器一樣）。中文一個字一個字選、
+  英文一個單字一個單字選（渲染行程的 text_units 已經切好）。雙擊：英文選那個單字，中文選到標點為止的那一串。
 - 放開滑鼠就翻譯（TranslatePopup）；Ctrl＋C 複製選到的文字。換頁、換工具時清掉選取。
 - 框選（圖片、圖表、掃描版的字選不到）：從字以外的地方（空白處、圖片上）開始拖就變成拉一個框，
   放開後閱讀器把那塊渲染成圖、用 Windows 的文字辨識認出字再翻譯（notex/ocr.py）。
@@ -24,21 +25,35 @@ if TYPE_CHECKING:
 
 _CJK_END = re.compile(r"[\u3000-\u9fff\uff00-\uffef]$")
 _CJK_START = re.compile(r"^[\u3000-\u9fff\uff00-\uffef]")
+_CJK_CHAR = re.compile(r"[\u2e80-\u2fff\u3040-\u9fff\uac00-\ud7af\uf900-\ufaff]")  # 字（不含 \u3000–\u303f、全形標點）
 
 
 def join_words(words: list) -> str:
-    """選到的字接成文字：同一行用空白（中文字之間不加），換行處用換行。"""
+    """選到的字接成文字：同一個詞裡直接接、同一行不同詞用空白（中文字之間不加），換行處用換行。"""
     out, prev = [], None
     for w in words:
         if prev is not None:
             same_line = (w[5], w[6]) == (prev[5], prev[6])
             if not same_line:
                 out.append("\n")
-            elif not (_CJK_END.search(prev[4]) and _CJK_START.search(w[4])):
+            elif w[7] != prev[7] and not (_CJK_END.search(prev[4]) and _CJK_START.search(w[4])):
                 out.append(" ")
         out.append(w[4])
         prev = w
     return "".join(out)
+
+
+def word_span(words: list, i: int) -> tuple[int, int]:
+    """雙擊選的範圍：英文是那個單字；中文是前後連著的字，碰到標點、空白、英文就停。"""
+    if not _CJK_CHAR.fullmatch(words[i][4]):
+        return i, i
+    key = tuple(words[i][5:8])
+    a = b = i
+    while a > 0 and tuple(words[a - 1][5:8]) == key and _CJK_CHAR.fullmatch(words[a - 1][4]):
+        a -= 1
+    while b + 1 < len(words) and tuple(words[b + 1][5:8]) == key and _CJK_CHAR.fullmatch(words[b + 1][4]):
+        b += 1
+    return a, b
 
 
 def near_text(words: list, x: float, y: float) -> bool:
@@ -211,7 +226,7 @@ class TextSelection(QObject):
         return "text" if self.text() else ""
 
     def select_word(self, pos: QPointF, origin: QPointF, zoom: float) -> str:
-        """雙擊：選一個字。"""
+        """雙擊：英文選一個單字，中文選到標點為止的那一串。"""
         words = self.words()
         if not words:
             return ""
@@ -220,7 +235,7 @@ class TextSelection(QObject):
         x0, y0, x1, y1 = words[i][:4]
         if not (x0 - 4 <= x <= x1 + 4 and y0 - 4 <= y <= y1 + 4):
             return ""
-        self.span, self.anchor, self.page_key = (i, i), None, self.reader.page_key()
+        self.span, self.anchor, self.page_key = word_span(words, i), None, self.reader.page_key()
         self.area, self._area_start, self.area_text = None, None, ""
         self.selectionChanged.emit()
         return self.text()

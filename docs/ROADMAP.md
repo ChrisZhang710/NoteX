@@ -75,7 +75,7 @@
 - [x] v1 錯題本：截圖自動收進抽屜「錯題」頁，點一下回原頁；右鍵複製、標記已複習、刪除（tests/test_annotate_ui.py）
 - [x] v1 內建 AI 問答面板（Ctrl+J）：Claude／Gemini／本機 Llama（Ollama）可選，金鑰存在 Windows 認證管理員；截圖並問（Ctrl+Shift+A）、附上整頁、回答貼到書頁或存成便利貼（ui/ai_panel.py、ai/providers.py；tests/test_ai_formula.py）
 - [x] v1 便利貼一鍵全部展開／收起（Ctrl+Shift+N），左側抽屜「筆記」頁列出所有便利貼與文字方塊
-- [x] 選字翻譯（鉛筆盒「選字翻譯」R）：拖過 PDF 文字放開就翻、雙擊翻一個字；中↔英，Google 翻譯免金鑰，英文單字附詞性、音標與劍橋字典按鈕（D39；tests/test_translate.py）。之後可加更多語言（translate.TARGETS）
+- [x] 選字翻譯（鉛筆盒「選字翻譯」R）：拖過 PDF 文字放開就翻（中文一個字一個字選，D47）、雙擊翻一個字；中↔英，Google 翻譯免金鑰，英文單字附詞性、音標與劍橋字典按鈕（D39；tests/test_translate.py）。之後可加更多語言（translate.TARGETS）
 - [x] 圖片、圖表、掃描版的字也能翻：從圖片或空白處拖一個框（或選項「框選」），用 Windows 內建文字辨識認出字再翻譯（D40；tests/test_ocr.py）
 - [x] 框選：中英混雜的行不再丟中文、直的框轉 90 度重認；設定 → 翻譯 排語言組合（日翻中、中翻日…），檢查 Windows 語言包並引導安裝（D41）
 - [x] 設定視窗（書櫃上方「⚙ 設定」、閱讀器右鍵最下面）：淺色／深色、繁體中文／English、匯入打字字型、Python 套件（D38；tests/test_settings.py、test_i18n.py）
