@@ -185,5 +185,18 @@
   "Ollama 裡沒有模型「{model}」：在終端機執行 `ollama pull {model}`，或到「AI 設定」換一個已下載的模型。": "Ollama has no model “{model}”: run `ollama pull {model}` in a terminal, or choose a downloaded model in “AI settings”.",
   "Ollama 錯誤：{msg}": "Ollama error: {msg}",
   "連不到 Ollama：請先安裝並開啟 Ollama（ollama.com），或檢查「AI 設定」裡的位址。": "Cannot reach Ollama: install and start Ollama (ollama.com) first, or check the address in “AI settings”.",
-  "{name} 發生錯誤：{error}": "{name} error: {error}"
+  "{name} 發生錯誤：{error}": "{name} error: {error}",
+  "手寫辨識太久沒有回應": "Handwriting recognition stopped responding",
+  "沒辦法啟動 Windows 的手寫辨識（找不到 PowerShell）": "Couldn't start Windows handwriting recognition (PowerShell not found)",
+  "Windows 的手寫辨識失敗：{reason}": "Windows handwriting recognition failed: {reason}",
+  "正在認手寫…": "Reading handwriting…",
+  "已複製：{text}": "Copied: {text}",
+  "手寫轉成文字方塊": "Handwriting to text box",
+  "手寫轉成文字方塊…": "Handwriting to text box…",
+  "複製手寫的文字": "Copy handwriting as text",
+  "認出來的字（可以先修改，按確定後取代手寫）：": "Recognized text (edit if needed; OK replaces the handwriting):",
+  "已換成文字方塊（Ctrl+Z 可以復原）": "Replaced with a text box (Ctrl+Z to undo)",
+  "這台電腦沒有手寫辨識。到 Windows 設定 → 時間與語言 → 語言，在中文或英文的「語言選項」裡加入「手寫」。": "This PC has no handwriting recognition. In Windows Settings → Time & language → Language, open the language options for English or Chinese and add Handwriting.",
+  "用套索圈起手寫的字，再按右鍵": "Circle the handwriting with the lasso, then right-click",
+  "認不出字": "No text recognized"
 }

@@ -59,5 +59,8 @@
   "沒辦法檢查：{reason}": "Couldn't check: {reason}",
   "安裝方法：按「開啟 Windows 語言設定」→「新增語言」加入{langs}（語言選項裡要有「光學字元辨識」），裝好後按「重新檢查」。也可以用系統管理員身分開 PowerShell，執行下面的指令：": "To install: click \"Open Windows language settings\" → \"Add a language\" and add {langs} (its language options must include \"Optical character recognition\"), then click \"Check again\". Or run the command below in PowerShell as administrator:",
   "已加入。不過這台 Windows 沒有{langs}的文字辨識：選 PDF 文字翻譯沒問題，框選圖片時認不出{langs}。安裝方法在下面。": "Added. However, Windows on this computer has no text recognition for {langs}: translating selected PDF text works, but box selection on images can't read {langs}. See below for how to install it.",
-  "：沒有文字辨識，框選圖片時認不出來": ": no text recognition, so box selection on images can't read it"
+  "：沒有文字辨識，框選圖片時認不出來": ": no text recognition, so box selection on images can't read it",
+  "製作人：{name}": "Made by {name}",
+  "問題或 BUG 請聯絡：": "Questions or bugs: ",
+  "點信箱會打開郵件程式；回報 BUG 時附上版本 {version} 與發生的步驟": "Click the address to open your mail app. When reporting a bug, include version {version} and the steps."
 }

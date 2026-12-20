@@ -79,6 +79,10 @@
 - [x] 圖片、圖表、掃描版的字也能翻：從圖片或空白處拖一個框（或選項「框選」），用 Windows 內建文字辨識認出字再翻譯（D40；tests/test_ocr.py）
 - [x] 框選：中英混雜的行不再丟中文、直的框轉 90 度重認；設定 → 翻譯 排語言組合（日翻中、中翻日…），檢查 Windows 語言包並引導安裝（D41）
 - [x] 設定視窗（書櫃上方「⚙ 設定」、閱讀器右鍵最下面）：淺色／深色、繁體中文／English、匯入打字字型、Python 套件（D38；tests/test_settings.py、test_i18n.py）
+- [x] 套索複製、剪下、貼上（Ctrl+C／X／V，可貼到別頁、也能貼成圖片到別的程式）（D45；tests/test_annotate_ui.py）
+- [x] 手寫轉文字：手寫筆記也搜尋得到（全書搜尋 ✍）、套索「手寫轉成文字方塊」「複製手寫的文字」，用 Windows 內建手寫辨識（D45；tests/test_inkocr.py、test_drawer_search.py）
+- [x] 在此頁搜尋（Ctrl+F）：內文、手寫、文字方塊，上一個／下一個，再按 Ctrl+F 改找整本書（D45）
+- [x] 設定最下面的軟體資訊：版本、製作人、問題回報信箱（D45）
 
 ### 計算紙
 - [x] MVP Python 儲存格：預載 SymPy、NumPy、SciPy、Matplotlib，常用符號已宣告（M4；tests/test_math_panel.py）

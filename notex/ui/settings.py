@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 import shutil
 import subprocess
@@ -28,7 +29,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QF
                                QInputDialog, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QPushButton, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import ocr, prefs, translate
+from .. import APP_NAME, AUTHOR, CONTACT, __version__, ocr, prefs, translate
 from ..i18n import LANGUAGES, language, tr
 from ..paths import is_frozen
 from . import style
@@ -222,11 +223,27 @@ class SettingsDialog(QDialog):
         close.setDefault(True)
         close.clicked.connect(self.accept)
         bottom = QHBoxLayout()
-        bottom.addStretch(1)
+        bottom.addWidget(self._about(), 1)
         bottom.addWidget(close)
         lay = QVBoxLayout(self)
         lay.addLayout(body, 1)
         lay.addLayout(bottom)
+
+    def _about(self) -> QLabel:
+        """最下面的軟體資訊：版本、製作人、問題回報信箱（點了開郵件程式）。"""
+        link = style.c("accent").name()
+        label = QLabel(
+            f"{html.escape(APP_NAME)} {html.escape(__version__)}　·　"
+            f"{html.escape(tr('製作人：{name}', name=AUTHOR))}　·　{html.escape(tr('問題或 BUG 請聯絡：'))}"
+            f'<a href="mailto:{CONTACT}" style="color: {link}; text-decoration: none;">{CONTACT}</a>')
+        label.setObjectName("about")
+        label.setTextFormat(Qt.TextFormat.RichText)
+        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        label.setOpenExternalLinks(True)
+        label.setWordWrap(True)
+        label.setToolTip(tr("點信箱會打開郵件程式；回報 BUG 時附上版本 {version} 與發生的步驟", version=__version__))
+        style.sheet(label, "QLabel { color: @text2; }")
+        return label
 
     def show_page(self, key: str) -> None:
         self.nav.setCurrentRow(self._keys.index(key))

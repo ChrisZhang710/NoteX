@@ -26,6 +26,7 @@ class BookSearch(QObject):
         super().__init__(parent)
         self.client = client
         self._run = 0
+        self._active = False
         self._doc, self._pages, self._text, self._hits = 0, 0, "", 0
         self._reply.connect(self._got, Qt.ConnectionType.QueuedConnection)
 
@@ -33,6 +34,7 @@ class BookSearch(QObject):
         self.stop()
         self._doc, self._pages, self._text, self._hits = doc_id, page_count, text, 0
         if page_count > 0 and text:
+            self._active = True
             self._ask(0)
         else:
             self.finished.emit(0, False)
@@ -40,6 +42,10 @@ class BookSearch(QObject):
     def stop(self) -> None:
         """放棄目前的搜尋；已經送出的那一頁回來時會被忽略。"""
         self._run += 1
+        self._active = False
+
+    def running(self) -> bool:
+        return self._active
 
     def _ask(self, page: int) -> None:
         run = self._run
@@ -63,6 +69,7 @@ class BookSearch(QObject):
                 return
         self.progress.emit(page + 1, self._pages)
         if page + 1 >= self._pages or self._hits >= MAX_HIT_PAGES:
+            self._active = False
             self.finished.emit(self._hits, page + 1 < self._pages)
         else:
             self._ask(page + 1)

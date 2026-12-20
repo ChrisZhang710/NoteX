@@ -26,6 +26,14 @@ def pytest_configure(config):
 
 
 @pytest.fixture(autouse=True)
+def _no_ink_index(monkeypatch):
+    """手寫索引會在背景跑 PowerShell 認手寫：測試裡預設關掉，要測的測試自己打開並換掉辨識。"""
+    from notex.ui import ink_index
+
+    monkeypatch.setattr(ink_index, "ENABLED", False)
+
+
+@pytest.fixture(autouse=True)
 def _no_blocking_dialogs(monkeypatch):
     """測試裡沒有人會按按鈕：意外打開的對話框要馬上失敗，而不是讓整個測試永遠卡住。"""
     from PySide6.QtWidgets import QDialog, QMenu

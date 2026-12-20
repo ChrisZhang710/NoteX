@@ -130,7 +130,7 @@ def test_upgrade_v7_keeps_notes_and_adds_ink(tmp_path, sample_pdf):
     AnnotationStore(lib, book.id).save_note(Note.new("p0", "sticky", 10, 20, "舊的"))
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
-    db.executescript("ALTER TABLE notes DROP COLUMN ink; DROP TABLE ocr_memory; DROP TABLE shelves; "
+    db.executescript("DROP TABLE ink_text; ALTER TABLE notes DROP COLUMN ink; DROP TABLE ocr_memory; DROP TABLE shelves; "
                      "ALTER TABLE books DROP COLUMN color; PRAGMA user_version=7;")
     db.close()
     lib = Library(tmp_path / "lib")
@@ -151,7 +151,7 @@ def test_upgrade_from_schema_v1(tmp_path, sample_pdf):
     book = lib.add_file(sample_pdf)
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
-    db.executescript("DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; DROP TABLE cells; DROP TABLE settings; DROP TABLE snips; "
+    db.executescript("DROP TABLE ink_text; DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; DROP TABLE cells; DROP TABLE settings; DROP TABLE snips; "
                      "DROP TABLE ocr_memory; DROP TABLE shelves; ALTER TABLE books DROP COLUMN color; "
                      "ALTER TABLE pages DROP COLUMN ext_right; ALTER TABLE pages DROP COLUMN ext_bottom; PRAGMA user_version=1;")
     db.close()
@@ -336,7 +336,7 @@ def test_upgrade_v9_keeps_shelves(tmp_path, sample_pdf):
     lib.move_to_shelf(book.id, "大二上")
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
-    db.executescript("DROP TABLE shelves; ALTER TABLE books DROP COLUMN color; PRAGMA user_version=9;")
+    db.executescript("DROP TABLE ink_text; DROP TABLE shelves; ALTER TABLE books DROP COLUMN color; PRAGMA user_version=9;")
     db.close()
     lib = Library(tmp_path / "lib")
     assert lib.shelves() == ["我的書櫃", "大二上"] and lib.get(book.id).color == ""
@@ -393,3 +393,29 @@ def test_shelf_add_rename_delete(tmp_path):
     again = Library(tmp_path / "lib")
     assert again.shelves() == ["我的書櫃", "生物", "化學"]
     again.close()
+
+
+def test_ink_text_roundtrip_and_upgrade_from_v10(tmp_path, sample_pdf):
+    """手寫轉文字的結果存在書庫（每頁一筆，再存會蓋掉）；v10 的書庫打開時自動加表。"""
+    import sqlite3
+
+    lib = Library(tmp_path / "lib")
+    book = lib.add_file(sample_pdf)
+    words = [{"t": ["拉氏", "拉式"], "b": [1, 2, 30, 20], "l": 0}]
+    lib.set_ink_text(book.id, "p3", "sig1", words)
+    lib.set_ink_text(book.id, "p3", "sig2", words + words)
+    lib.set_ink_text(book.id, "g1", "s", [])
+    got = lib.ink_texts(book.id)
+    assert got["p3"] == ("sig2", words + words) and got["g1"] == ("s", [])
+    lib.delete_ink_text(book.id, "g1")
+    assert set(lib.ink_texts(book.id)) == {"p3"}
+    lib.close()
+    db = sqlite3.connect(tmp_path / "lib" / "library.db")
+    db.executescript("DROP TABLE ink_text; PRAGMA user_version=10;")
+    db.close()
+    lib = Library(tmp_path / "lib")
+    assert lib.ink_texts(book.id) == {}
+    lib.set_ink_text(book.id, "p0", "x", words)
+    assert lib.ink_texts(book.id)["p0"][1] == words
+    lib.close()
+

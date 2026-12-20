@@ -67,6 +67,9 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ui/ref_window.py` | ✅ | RefWindow：參考小窗（D43）；浮動或停靠在書頁下方（reader.vsplit），自己換頁（頁碼、目錄）、縮放、整頁、回到這頁，拖動平移、Ctrl＋滾輪縮放 |
 | `notex/translate.py` | ✅ | 選字翻譯（D39）：Google 翻譯免金鑰端點、解析回覆（譯文、單字的詞性與音標）、劍橋字典網址 |
 | `notex/ui/text_select.py`、`notex/ui/translate_popup.py` | ✅ | 選字工具（字的位置來自渲染行程 `words`；字以外的地方拉框）與翻譯小窗 |
+| `notex/inkocr.py`、`notex/resources/ocr/winink.ps1` | ✅ | 手寫轉文字（D45）：PowerShell 跑 Windows InkAnalyzer，筆畫座標 → 一行一行的詞（多個候選）；find（每個候選都比對、同一行跨詞）、as_text、筆跡指紋 |
+| `notex/ui/ink_index.py` | ✅ | InkIndex：手寫索引，背景認有變動的頁、存書庫 ink_text（schema v11），搜尋用 |
+| `notex/ui/find_bar.py` | ✅ | FindBar／PageFinder：在此頁搜尋（Ctrl+F），內文＋手寫＋文字方塊，上一個／下一個，改找整本書 |
 | `notex/ocr.py`、`notex/resources/ocr/winocr.ps1` | ✅ | 框選圖片的文字辨識（D40、D41）：PowerShell 跑 Windows 內建 Windows.Media.Ocr，逐字合併中日韓與英文結果、直的框轉 90 度、語言包檢查 |
 | `notex/ui/settings.py` | ✅ | 設定視窗（D38）：外觀、語言、打字字型（匯入字型檔）、Python 套件資料夾與 pip 安裝、核心啟動程式碼 |
 | `notex/prefs.py` | ✅ | 這台電腦的偏好設定（%LOCALAPPDATA%\NoteX\prefs.json）：主題、語言、字型、啟動程式碼；子行程也讀它 |
@@ -132,6 +135,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | snips | id、book_id、page_key、title、done、created_at | **已實作（schema v6）**。錯題本；圖檔在書的資料夾 snips/<id>.png |
 | settings | key、value（JSON） | **已實作（schema v5）**。介面設定：math_open、math_width、math_paper |
 | shelves | name、created_at | **已實作（schema v10，D42）**。使用者建的書櫃（可以是空的）；預設書櫃「我的書櫃」不在表裡 |
+| ink_text | book_id、page_key、sig、words（JSON）、updated_at | **已實作（schema v11，D45）**。每頁鋼筆手寫認出來的詞（候選字＋外框＋行），sig 是筆跡指紋；搜尋手寫用。刪書、刪插入頁、打包還原都跟著 |
 | ocr_memory | created_at、vector（float16 特徵）、top（模型原本第一名）、tex（使用者最後用的）、png、ink（筆跡 JSON） | **已實作（schema v9，D36）**。辨識修正的記憶，最多 1000 筆；設定 ocr_learn=false 時不記 |
 
 ## 座標慣例

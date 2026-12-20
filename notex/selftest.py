@@ -183,6 +183,33 @@ def run_selftest() -> int:
             raise RuntimeError(f"辨識結果不對：{text!r}")
         return {"languages": languages, "text": text}
 
+    def handwriting():
+        """手寫轉文字（搜尋手寫）：winink.ps1 打包進去了（UTF-8 含 BOM），這台有手寫辨識的話認一次「中口」。"""
+        from . import inkocr
+
+        script = inkocr.script_path()
+        if script.read_bytes()[:3] != b"\xef\xbb\xbf":
+            raise RuntimeError("winink.ps1 不是 UTF-8 含 BOM（PowerShell 5.1 會讀壞）")
+        names = inkocr.recognizers()
+        if not names:   # 看電腦裝了哪些手寫辨識，不算打包錯誤
+            return {"script": str(script), "recognizers": [], "note": "這台 Windows 沒有手寫辨識"}
+
+        def line(a, b):
+            n = 20
+            return [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]
+
+        def kou(x, y, w, h):  # 口：左直、橫折、底橫
+            return [line((x, y), (x, y + h)), line((x, y), (x + w, y)) + line((x + w, y), (x + w, y + h))[1:],
+                    line((x, y + h), (x + w, y + h))]
+
+        # 寫「中口」：只有一個「口」會被當成畫的方框（圖），不是字
+        strokes = kou(20, 28, 28, 16) + [line((34, 20), (34, 54))] + kou(70, 26, 22, 22)
+        words = inkocr.recognize({"p": strokes}).get("p", [])
+        candidates = [t for w in words for t in w["t"]]
+        if "口" not in candidates and "中" not in candidates:
+            raise RuntimeError(f"辨識結果不對：{candidates[:5]}")
+        return {"recognizers": names, "top": candidates[0]}
+
     def ai_clients():
         """三家 AI 的套件與 Windows 認證管理員（keyring）在打包後都載得到（不連網）。"""
         import anthropic
@@ -218,6 +245,7 @@ def run_selftest() -> int:
     _check(results, "kernel", kernel)
     _check(results, "formula_ocr", formula_ocr)
     _check(results, "text_ocr", text_ocr)
+    _check(results, "handwriting", handwriting)
     _check(results, "ai_clients", ai_clients)
     _check(results, "icons", icons)
     _check(results, "qt_translations", qt_translations)

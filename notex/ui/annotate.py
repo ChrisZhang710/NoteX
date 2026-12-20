@@ -26,6 +26,7 @@ from ..core.shape_fit import correct as correct_shape
 from ..i18n import tr
 from . import ink, tint
 from .chrome import show_toast
+from .ink_index import InkIndex
 from .lasso import Lasso
 from .notes import NoteCard, NoteEditor
 
@@ -47,6 +48,7 @@ class Annotator(QObject):
         self.reader = reader
         self.store = AnnotationStore(reader.library, book_id)
         self.undo = UndoStack(self.store, on_change=self._changed)
+        self.ink_index = InkIndex(self.store, self)  # 手寫轉文字（搜尋手寫用）
         self._page_cache: dict[str, tuple[int, list[Stroke], list[Note]]] = {}
         self._composites: dict[int, tuple[tuple, QImage]] = {}
         self._layer_ink: tuple[tuple, list[Stroke], list[Note]] | None = None   # layer_ink 的結果
@@ -74,6 +76,7 @@ class Annotator(QObject):
         self._tab_click_timer.timeout.connect(self._tab_single_click)
 
     def dispose(self) -> None:
+        self.ink_index.stop()
         self.hover_card.deleteLater()
         for c in self.pinned_cards.values():
             c.deleteLater()
@@ -105,6 +108,7 @@ class Annotator(QObject):
         if page is None:
             page = -1
         self._composites.pop(page, None)
+        self.ink_index.page_changed(page_key)
         self.reader.annotations_changed(page)
 
     def find_note(self, note_id: str) -> Note | None:
@@ -187,7 +191,8 @@ class Annotator(QObject):
     def paint_canvas_overlay(self, p: QPainter, origin: QPointF, zoom: float) -> None:
         """介面元素：便利貼標籤、拖曳外框、橡皮擦游標（不染色）。"""
         _, notes = self.page_data(self.reader.page)
-        ink.paint_highlights(p, self.reader.search_rects(self.reader.page), origin, zoom)
+        ink.paint_highlights(p, self.reader.search_rects(self.reader.page), origin, zoom,
+                             self.reader.search_current(self.reader.page))
         self.reader.textsel.paint(p, origin, zoom)
         ink.paint_sticky_tabs(p, notes, origin, *self.reader.page_size_pt(), zoom, hovered=self.hover_id)
         if self.drag is not None:
@@ -211,7 +216,8 @@ class Annotator(QObject):
         found = self.reader.search_rects(page)
         if not strokes and not notes and not found and mode == "white":
             return image
-        key = (scale, self.revision(page), image.cacheKey(), mode, str(found))
+        current = self.reader.search_current(page)
+        key = (scale, self.revision(page), image.cacheKey(), mode, str(found), str(current))
         cached = self._composites.get(page)
         if cached is not None and cached[0] == key:
             return cached[1]
@@ -222,7 +228,7 @@ class Annotator(QObject):
         size = self.reader.page_size_pt(page)
         ink.paint_page_ink(p, strokes, notes, QPointF(0, 0), size, scale, dpr, night=mode == "night")
         tint.paint(p, QRectF(img.rect()), mode)
-        ink.paint_highlights(p, found, QPointF(0, 0), scale)
+        ink.paint_highlights(p, found, QPointF(0, 0), scale, current)
         ink.paint_sticky_tabs(p, notes, QPointF(0, 0), *size, scale, dpr, out=0)
         p.end()
         self._composites[page] = (key, img)

@@ -4,4 +4,6 @@
 """
 
 APP_NAME = "NoteX"
-__version__ = "0.0.1"
+__version__ = "0.1.0"          # 跟安裝檔（packaging/notex.iss 的 AppVersion 預設值）一致，tests/test_packaging 會檢查
+AUTHOR = "Chris Zhang"
+CONTACT = "chris@chriszhang.net"  # 設定視窗最下面：有問題或 BUG 寄到這裡

@@ -26,28 +26,32 @@
 
 from __future__ import annotations
 
+import json
 import math
 
-from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QGuiApplication, QIcon, QImage, QImageReader, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut)
 from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QScrollArea, QSlider,
                                QSplitter, QStackedWidget, QVBoxLayout, QWidget)
 from shiboken6 import isValid
 
-from .. import APP_NAME
+from .. import APP_NAME, inkocr
 from ..i18n import tr
+from ..core.annotations import AddItems, Note
 from ..core.library import Book, Library, LibraryError, PageEntry
 from ..core.pagenum import PageNumbers
 from ..core.snips import SnipStore
 from ..mathx.worker import KernelWorker
 from ..render.client import RenderClient
-from . import ink, skin, style, tint
+from . import ink, ink_index, skin, style, tint
 from .ai_panel import AiPanel, image_png
 from .ai_settings import AiSettingsDialog
 from .annotate import Annotator
+from .lasso import MIME as LASSO_MIME
 from .book_search import BookSearch
 from .chrome import MetalBar, MetalButton, show_toast
 from .drawer import NOTES, SNIPS, Drawer
+from .find_bar import PageFinder
 from .formula_dialog import FormulaDialog
 from .hw_panel import HandwritingPanel
 from .links import LinkLayer
@@ -56,6 +60,7 @@ from .page_curl import PageCurlWidget
 from .pencil_case import PencilCase
 from .ref_window import RENDER_SCALE, RefWindow
 from .settings import open_settings
+from .tasks import run_in_background
 from .text_select import TextSelection
 from .translate_popup import TranslatePopup
 from .snip import SnipOverlay, add_caption
@@ -608,12 +613,17 @@ class ReaderWindow(QWidget):
         self.snips: SnipStore | None = None
         self._thumbs: dict[str, QIcon] = {}  # 截圖 id → 縮圖
         self.refs: list[RefWindow] = []
+        self._paste_state: tuple | None = None  # (剪貼簿內容 id, 頁, 第幾次)：同一份連貼幾次要一直錯開
         self._ref_dirty: set[int] | None = set()  # 要重疊劃記的參考小窗頁（None = 全部）
         self._ref_timer = QTimer(self, singleShot=True, interval=80)
         self._ref_timer.timeout.connect(self._apply_ref_refresh)
         self.trim = False  # 裁掉白邊：換頁時自動放大到內容寬度
         self.drawer.escaped.connect(lambda: self.views.currentWidget().setFocus())
         self.found: dict[str, list] = {}  # 搜尋結果：page_key → [[x0,y0,x1,y1], …]，畫在頁面上
+        self.found_ink: dict[str, list] = {}  # 全書搜尋找到的手寫（手寫索引認好會再補）
+        self._query = ""
+        self._last_finish = (0, False)
+        self.finder = PageFinder(self)  # 在此頁搜尋（Ctrl+F）
         self.searcher = BookSearch(client, self)
         self.searcher.hit.connect(self._search_hit)
         self.searcher.progress.connect(lambda i, n: self.drawer.status.setText(tr("搜尋中… {i} / {n} 頁", i=i, n=n)))
@@ -714,7 +724,7 @@ class ReaderWindow(QWidget):
 
         shortcuts = [
             ("Ctrl+G", self.ask_go_to), ("Ctrl+D", self.toggle_bookmark), ("Ctrl+T", self.toggle_drawer),
-            ("Ctrl+F", self.open_search), ("Alt+Left", self.go_back),
+            ("Ctrl+F", self.finder.open), ("Alt+Left", self.go_back),
             ("Ctrl+=", lambda: self.zoom_by(ZOOM_STEP)), ("Ctrl++", lambda: self.zoom_by(ZOOM_STEP)),
             ("Ctrl+-", lambda: self.zoom_by(1 / ZOOM_STEP)), ("Ctrl+0", self.zoom_fit_page),
             ("Ctrl+2", self.zoom_fit_width), ("Ctrl+3", self.toggle_trim), ("Home", lambda: self.go_to(0)),
@@ -729,7 +739,7 @@ class ReaderWindow(QWidget):
             ("Ctrl+Shift+G", self.insert_grid_page), ("Ctrl+M", self.toggle_math), ("Ctrl+.", self.math.interrupt),
             ("Ctrl+J", self.toggle_ai), ("Ctrl+K", self.toggle_hw), ("Ctrl+Shift+A", lambda: self._start_snip("ask")),
             ("Ctrl+Shift+F", lambda: self._start_snip("formula")), ("Ctrl+Shift+R", self.recognize_handwriting),
-            ("Ctrl+Shift+P", self.pin_reference),
+            ("Ctrl+Shift+P", self.pin_reference), ("Ctrl+X", self.cut_ink), ("Ctrl+V", self.paste_ink),
         ]
         for keys, fn in shortcuts:
             sc = QShortcut(QKeySequence(keys), self)
@@ -755,6 +765,8 @@ class ReaderWindow(QWidget):
         self.book, self.doc = book, doc
         self._dispose_annotator()
         self.annot = Annotator(self, book.id)
+        self.annot.ink_index.updated.connect(self._ink_updated)
+        self.annot.ink_index.start()
         self.snips, self._thumbs = SnipStore(self.library, book.id), {}
         self.nums = PageNumbers(doc["labels"], book.page_offset)
         self.fit_images, self.hires, self.pending = {}, None, {}
@@ -814,6 +826,7 @@ class ReaderWindow(QWidget):
         self.book, self.doc = None, None
         self.canvas.drop_layer()
         self._clear_search()
+        self.finder.bar.close_bar()
         self.links.reset()
         self.textsel.reset()
         self.translator.dismiss()
@@ -1141,6 +1154,7 @@ class ReaderWindow(QWidget):
         self._update_ribbon()
         self._relayout_cards()
         self.links.page_changed()
+        self.finder.page_changed()
         self.translator.dismiss()
         if self.pencil.tool == "select":
             self.textsel.page_changed()
@@ -1540,12 +1554,25 @@ class ReaderWindow(QWidget):
             self.toggle_drawer()
         self.drawer.focus_search()
 
+    def search_book(self, text: str) -> None:
+        """在此頁搜尋改成找整本書：打開側欄的搜尋、帶字過去。"""
+        if not self.drawer.isVisible():
+            self.toggle_drawer()
+        self.drawer.search_for(text)
+
     def search_rects(self, page: int) -> list:
-        return self.found.get(self.page_key(page), []) if self.found and 0 <= page < len(self.pages) else []
+        if not 0 <= page < len(self.pages):
+            return []
+        key = self.page_key(page)
+        return [*self.found.get(key, []), *self.found_ink.get(key, []), *self.finder.rects(key)]
+
+    def search_current(self, page: int):
+        """在此頁搜尋目前這一個（標得比較深）。"""
+        return self.finder.current_rect(self.page_key(page)) if 0 <= page < len(self.pages) else None
 
     def _search(self, text: str) -> None:
         self.searcher.stop()
-        had, self.found = bool(self.found), {}
+        had, self.found, self.found_ink, self._query = bool(self.found or self.found_ink), {}, {}, text
         if had:
             self._refresh_page()
         if not text or not self.doc or self.annot is None:
@@ -1553,7 +1580,39 @@ class ReaderWindow(QWidget):
         for n in sorted(self.annot.store.notes(images=False), key=lambda n: self._index.get(n.page_key, 0)):
             if text.lower() in n.body.lower() and n.page_key in self._index:
                 self.drawer.add_hit(n.page_key, f"{self.page_tag(n.page_key)}　📝 {n.title}")
+        index = self.annot.ink_index
+        for key in sorted(index.keys(), key=lambda k: self._index.get(k, 0)):
+            self._add_ink_hits(key)
+        if index.busy():
+            index.flush()  # 還沒認的手寫現在就認，認好由 _ink_updated 補上
         self.searcher.start(self.doc["doc"], self.doc["page_count"], text)
+
+    def _add_ink_hits(self, key: str) -> None:
+        """全書搜尋：這頁手寫裡找得到的話列出來、標在頁面上。"""
+        if key not in self._index or self.annot is None:
+            return
+        hits = self.annot.ink_index.find(key, self._query)
+        if not hits:
+            return
+        self.found_ink[key] = [box for box, _ in hits]
+        snippet = "、".join(dict.fromkeys(text for _, text in hits))
+        self.drawer.add_hit(key, f"{self.page_tag(key)}　✍ {snippet}", "ink")
+
+    def _ink_updated(self, keys: list) -> None:
+        """手寫索引認好了幾頁：搜尋中的話補上（或拿掉）那幾頁的手寫結果。"""
+        self.finder.ink_updated(keys)
+        if not self._query:
+            return
+        changed = False
+        for key in keys:
+            self.drawer.remove_hits(key, "ink")
+            changed |= self.found_ink.pop(key, None) is not None
+            self._add_ink_hits(key)
+            changed |= key in self.found_ink
+        if changed:
+            self._refresh_page()
+        if not self.searcher.running():
+            self._search_finished(*self._last_finish)
 
     def _search_hit(self, pdf_page: int, rects: list, snippet: str) -> None:
         key = f"p{pdf_page}"
@@ -1565,12 +1624,20 @@ class ReaderWindow(QWidget):
             self._refresh_page()
 
     def _search_finished(self, pages: int, stopped: bool) -> None:
+        self._last_finish = (pages, stopped)
+        if not self._query:
+            return
+        index = self.annot.ink_index if self.annot is not None else None
         if stopped:
             text = tr("符合的地方太多，只列前 {pages} 頁。多打幾個字縮小範圍。", pages=pages)
         elif self.drawer.hits.count():
             text = tr("找到 {n} 筆", n=self.drawer.hits.count())
         else:
             text = tr("找不到。掃描版的書沒有文字可以搜尋。")
+        if index is not None and index.busy():
+            text += tr("（手寫還在辨識，認好會再補上）")
+        elif index is not None and index.available is False and index.has_ink and ink_index.ENABLED:
+            text += tr("（這台電腦沒有手寫辨識，搜尋不到手寫）")
         self.drawer.status.setText(text)
 
     def _clear_search(self) -> None:
@@ -1754,13 +1821,80 @@ class ReaderWindow(QWidget):
         return QRect(self.canvas.mapTo(self, area.topLeft().toPoint()), area.size().toSize())
 
     def copy_selected_text(self) -> None:
-        """Ctrl+C：焦點在可選字的標籤（翻譯小窗的譯文）上而且有選字時，複製那段；否則複製選到的 PDF 文字。"""
+        """Ctrl+C：焦點在可選字的標籤（翻譯小窗的譯文）上而且有選字時，複製那段；套索選了東西就複製筆跡；
+        否則複製選到的 PDF 文字。"""
         focus = QApplication.focusWidget()
         if isinstance(focus, QLabel) and focus.hasSelectedText():
             QApplication.clipboard().setText(focus.selectedText())
             return
+        if self.copy_ink():
+            return
         if self.textsel.copy():
             show_toast(self, tr("已複製選取的文字"), 1500)
+
+    # ---- 套索複製／貼上 ---------------------------------------------------------
+    def copy_ink(self, cut: bool = False) -> bool:
+        """套索選到的筆跡與文字方塊放進剪貼簿（NoteX 自己的格式＋一張圖）。cut=True 時同時刪掉。"""
+        if self.annot is None or self.annot.lasso.box is None:
+            return False
+        lasso = self.annot.lasso
+        data = lasso.payload()
+        mime = QMimeData()
+        mime.setData(LASSO_MIME, json.dumps(data).encode("utf-8"))
+        mime.setImageData(lasso.image())
+        QApplication.clipboard().setMimeData(mime)
+        n = len(data["strokes"]) + len(data["notes"])
+        if cut:
+            lasso.delete()
+            show_toast(self, tr("已剪下 {n} 個（Ctrl+V 貼上）", n=n), 1500)
+        else:
+            show_toast(self, tr("已複製 {n} 個（Ctrl+V 貼上，也可以貼成圖片到別的程式）", n=n), 1800)
+        return True
+
+    def cut_ink(self) -> None:
+        self.copy_ink(cut=True)
+
+    def clipboard_ink(self) -> dict | None:
+        mime = QApplication.clipboard().mimeData()
+        if mime is None or not mime.hasFormat(LASSO_MIME):
+            return None
+        try:
+            data = json.loads(bytes(mime.data(LASSO_MIME)).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def paste_ink(self, at: QPointF | None = None) -> bool:
+        """Ctrl+V：剪貼簿裡的筆跡貼到這頁。滑鼠在頁面上就貼在滑鼠那裡，否則貼在原本的位置。"""
+        data = self.clipboard_ink() if self.annot is not None and self.doc else None
+        if data is None:
+            return False
+        if at is None:
+            at = self._cursor_page_point()
+        key = self.page_key()
+        last = self._paste_state
+        repeat = last[2] + 1 if last and last[0] == data.get("id") and last[1] == key and at is None else 0
+        if not self.annot.lasso.paste(data, at, repeat):
+            return False
+        self._paste_state = (data.get("id"), key, repeat)
+        if self.pencil.tool != "lasso":
+            self.pencil.set_tool("lasso")  # 貼上後可以直接拖去放好
+            self.annot.lasso._select(self.annot.lasso.strokes, self.annot.lasso.notes)
+        show_toast(self, tr("已貼上，可以直接拖動"), 1200)
+        return True
+
+    def _cursor_page_point(self) -> QPointF | None:
+        """滑鼠在目前頁面上的位置（頁面 point）；不在頁面上是 None。"""
+        geo = self.view_geometry()
+        if geo is None:
+            return None
+        pos = QPointF(self.views.mapFromGlobal(QCursor.pos()))
+        origin, zoom = geo
+        pt = QPointF((pos.x() - origin.x()) / zoom, (pos.y() - origin.y()) / zoom)
+        w, h = self.page_size_pt()
+        if 0 <= pt.x() <= w and 0 <= pt.y() <= h and self.views.rect().contains(pos.toPoint()):
+            return pt
+        return None
 
     def add_sticky_to_page(self, text: str) -> None:
         if self.annot is None or not self.pages:
@@ -1791,6 +1925,69 @@ class ReaderWindow(QWidget):
             anchor = QPointF(box.left(), box.bottom() + 6)
         place = lambda text: (self.annot.add_textbox(text, anchor, size), lasso.clear())  # noqa: E731
         FormulaDialog(image_png(image), image, True, self.kernel, self.library, place, self).exec()
+
+    # ---- 手寫轉文字 ---------------------------------------------------------
+    def ink_to_textbox(self) -> None:
+        """套索選起來的鋼筆字認成文字，確認（可以改）後換成文字方塊；一個復原步驟。"""
+        self._read_lasso_ink(self._replace_with_textbox)
+
+    def copy_ink_text(self) -> None:
+        self._read_lasso_ink(self._copy_read_text)
+
+    def _read_lasso_ink(self, then) -> None:
+        """在背景認套索選起來的鋼筆字，認好呼叫 then(詞, 筆跡, 頁)。"""
+        if self.annot is None:
+            return
+        strokes = [s for s in self.annot.lasso.strokes if s.tool == "pen"]
+        if not strokes:
+            show_toast(self, tr("用套索圈起手寫的字，再按右鍵"), 2200)
+            return
+        key = self.page_key()
+        show_toast(self, tr("正在認手寫…"), 1500)
+        task = run_in_background(_read_ink, inkocr.pen_points(strokes))
+        task.finished.connect(lambda words: then(words, strokes, key))
+        task.failed.connect(lambda msg: show_toast(self, msg, 5000))
+
+    def _copy_read_text(self, words: list, strokes: list, key: str) -> None:
+        text = inkocr.as_text(words)
+        if not text:
+            show_toast(self, tr("認不出字"), 1800)
+            return
+        QApplication.clipboard().setText(text)
+        show_toast(self, tr("已複製：{text}", text=text if len(text) <= 30 else text[:30] + "…"), 2200)
+
+    def _replace_with_textbox(self, words: list, strokes: list, key: str) -> None:
+        text = inkocr.as_text(words)
+        if not text:
+            show_toast(self, tr("認不出字"), 1800)
+            return
+        if self.annot is None or key != self.page_key():
+            return  # 認的時候換頁或關書了
+        body = self._ask_text(tr("手寫轉成文字方塊"), tr("認出來的字（可以先修改，按確定後取代手寫）："), text)
+        if not body or not body.strip():
+            return
+        boxes = [s.bbox() for s in strokes]
+        x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+        x1 = max(b[2] for b in boxes)
+        heights = sorted(w["b"][3] - w["b"][1] for w in words)
+        size = round(max(8.0, min(36.0, heights[len(heights) // 2] * 0.75)), 1)  # 字跟手寫差不多大
+        colors = [s.color for s in strokes]
+        page_w, _ = self.page_size_pt()
+        note = Note.new(key, "textbox", x0, y0, body.strip(), color=max(set(colors), key=colors.count), font_pt=size)
+        note.w = max(40.0, min(max(x1 - x0 + size * 2, 60.0), page_w - x0 - 4))
+        self.annot.lasso.clear()
+        self.annot.undo.push(AddItems(key, [], [note], remove=strokes))
+        show_toast(self, tr("已換成文字方塊（Ctrl+Z 可以復原）"), 2000)
+
+    def _ask_text(self, title: str, label: str, text: str) -> str | None:
+        """多行文字確認框（測試會換掉這個）。"""
+        dlg = QInputDialog(self)
+        dlg.setWindowTitle(title)
+        dlg.setLabelText(label)
+        dlg.setOption(QInputDialog.InputDialogOption.UsePlainTextEditForTextInput)
+        dlg.setTextValue(text)
+        dlg.resize(440, 260)
+        return dlg.textValue() if dlg.exec() else None
 
     def _formula_from_snip(self, image: QImage, page: int, clip: tuple) -> None:
         """框選課本上的公式 → LaTeX（可計算），結果放在框的下面。"""
@@ -2003,8 +2200,20 @@ class ReaderWindow(QWidget):
             menu.addAction(tr("翻譯選取的文字"), self.translate_selection)
             menu.addAction(tr("複製文字（Ctrl+C）"), self.copy_selected_text)
             menu.addSeparator()
+        if self.annot is not None and self.annot.lasso.box is not None:
+            menu.addAction(tr("複製（Ctrl+C）"), self.copy_ink)
+            menu.addAction(tr("剪下（Ctrl+X）"), self.cut_ink)
+            menu.addAction(tr("刪除（Delete）"), self.annot.lasso.delete)
+            menu.addSeparator()
+        elif self.clipboard_ink() is not None and self.annot is not None:
+            at = self._menu_page_point(global_pos)
+            menu.addAction(tr("貼上（Ctrl+V）"), lambda: self.paste_ink(at))
+            menu.addSeparator()
         if self.annot is not None and any(s.tool in ("pen", "shape") for s in self.annot.lasso.strokes):
             menu.addAction(tr("辨識圈起來的手寫算式（＝／解）　Ctrl+Shift+R"), self.recognize_handwriting)
+            if any(s.tool == "pen" for s in self.annot.lasso.strokes):
+                menu.addAction(tr("手寫轉成文字方塊…"), self.ink_to_textbox)
+                menu.addAction(tr("複製手寫的文字"), self.copy_ink_text)
             menu.addSeparator()
         menu.addAction(tr("在這頁後插入方格紙"), self.insert_grid_page)
         if self.is_grid():
@@ -2068,6 +2277,8 @@ class ReaderWindow(QWidget):
 
     def annotations_changed(self, page: int) -> None:
         self._reload_notes()
+        if 0 <= page < len(self.pages):
+            self.finder.annotations_changed(self.page_key(page))
         if any(isValid(r) and r.index == page for r in self.refs):
             self._refresh_references({page})  # 參考小窗開著同一頁：筆跡跟著更新
         if page == self.page:
@@ -2105,6 +2316,17 @@ class ReaderWindow(QWidget):
         page = self.index_of(page_key)
         if page is not None and page != self.page:
             self.go_to(page)
+
+    def _menu_page_point(self, global_pos) -> QPointF | None:
+        """右鍵選單的位置換成頁面 point（貼上就貼在按右鍵的地方）。"""
+        geo = self.view_geometry()
+        if geo is None:
+            return None
+        pos = QPointF(self.views.mapFromGlobal(QPoint(int(global_pos.x()), int(global_pos.y()))))
+        origin, zoom = geo
+        pt = QPointF((pos.x() - origin.x()) / zoom, (pos.y() - origin.y()) / zoom)
+        w, h = self.page_size_pt()
+        return pt if 0 <= pt.x() <= w and 0 <= pt.y() <= h else None
 
     def new_sticky_at_cursor(self) -> None:
         """N：滑鼠在頁面上就直接在那裡新增便利貼，否則切到便利貼工具。"""
@@ -2232,3 +2454,11 @@ class _RefNav:
             index = self.r.index_of(f"p{page - 1}") if page and page > 0 else None
             out.append((int(level), str(title), index))
         return out
+
+
+def _read_ink(points: list) -> list:
+    """背景執行緒：認一段手寫（套索選起來的）。"""
+    if not inkocr.recognizers():
+        raise inkocr.InkOcrError(tr("這台電腦沒有手寫辨識。到 Windows 設定 → 時間與語言 → 語言，"
+                                    "在中文或英文的「語言選項」裡加入「手寫」。"))
+    return inkocr.recognize({"sel": points}).get("sel", [])

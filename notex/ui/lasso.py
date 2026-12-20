@@ -2,18 +2,23 @@
 
 兩種選法（鉛筆盒套索下面切換）：自由圈（手畫一圈）、方形（拖一個矩形）。方形也是存成四個角的圈，之後的判定完全一樣。
 
+複製／剪下／貼上（Ctrl+C／X／V）：payload() 把選到的東西換成相對於選取框左上角的座標（JSON），閱讀器放進剪貼簿
+（另附一張圖，可以貼到 Word、OneNote）；paste() 換新 id 貼到目前這頁，一次貼上＝一個復原步驟，貼完直接選取它們。
+
 由 Annotator 擁有並轉交滑鼠事件（座標慣例相同：pos 是畫布像素，pt 是頁面 point）。
 拖曳中只改 self.moved（副本），放開才寫進書庫，一次動作＝一個復原步驟。便利貼標籤不參與（它的位置由頁緣決定）。
 """
 
 from __future__ import annotations
 
+import uuid
+from dataclasses import asdict
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF
 
-from ..core.annotations import EditItems, Note, Stroke
+from ..core.annotations import AddItems, EditItems, Note, Stroke
 from ..core.geometry import in_polygon, lasso_hits, transform_note, transform_stroke
 from . import ink
 
@@ -22,6 +27,9 @@ if TYPE_CHECKING:
 
 HANDLE_PX = 12
 CLICK_PX = 4
+MIME = "application/x-notex-ink"   # 剪貼簿裡的筆跡（JSON）
+PASTE_OFFSET = 12.0                # 貼回原本那頁、原位置時錯開幾 point，才看得出貼了一份
+_NOTE_SKIP = ("id", "page_key", "created_at", "updated_at")
 BLUE = QColor(45, 106, 214)
 
 
@@ -132,6 +140,75 @@ class Lasso:
         edit = EditItems(self.annot.key(self.annot.reader.page), self.strokes, [], [(n, None) for n in self.notes])
         self.clear()
         self.annot.undo.push(edit)
+        return True
+
+    # ---- 複製／貼上 -------------------------------------------------------
+    def payload(self) -> dict | None:
+        """選到的東西（座標相對於選取框左上角）。沒有選取時是 None。"""
+        if self.box is None:
+            return None
+        x0, y0 = self.box.left(), self.box.top()
+        notes = []
+        for n in self.notes:
+            d = {k: v for k, v in asdict(n).items() if k not in _NOTE_SKIP}
+            d["x"], d["y"] = n.x - x0, n.y - y0
+            notes.append(d)
+        return {"v": 1, "id": uuid.uuid4().hex, "page": self.annot.key(self.annot.reader.page),
+                "x": x0, "y": y0, "w": self.box.width(), "h": self.box.height(),
+                "strokes": [{"tool": s.tool, "color": s.color, "width": s.width,
+                             "points": [[px - x0, py - y0] for px, py in s.points]} for s in self.strokes],
+                "notes": notes}
+
+    def image(self, scale: float = 3.0) -> QImage:
+        """選到的東西畫成一張白底的圖（給其他程式貼上用）。"""
+        b = self.box.adjusted(-4, -4, 4, 4)
+        img = QImage(max(1, round(b.width() * scale)), max(1, round(b.height() * scale)), QImage.Format.Format_RGB32)
+        img.fill(QColor("white"))
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        ink.paint_page_ink(p, self.strokes, self.notes, QPointF(-b.left() * scale, -b.top() * scale),
+                           self.annot.reader.page_size_pt(), scale)
+        p.end()
+        return img
+
+    def paste(self, data: dict, at: QPointF | None = None, repeat: int = 0) -> bool:
+        """貼到目前這頁：at 是選取框中心要放的位置（頁面 point）；None 表示原位置（同一頁就錯開 repeat+1 次）。"""
+        try:
+            w, h = float(data["w"]), float(data["h"])
+            strokes_in = [(str(s["tool"]), str(s["color"]), float(s["width"]),
+                           [(float(px), float(py)) for px, py in s["points"]]) for s in data.get("strokes", [])]
+            notes_in = [dict(n) for n in data.get("notes", [])]
+        except (KeyError, TypeError, ValueError):
+            return False
+        if not strokes_in and not notes_in:
+            return False
+        reader = self.annot.reader
+        key = self.annot.key(reader.page)
+        pw, ph = reader.page_size_pt()
+        if at is not None:
+            x, y = at.x() - w / 2, at.y() - h / 2
+        else:
+            x, y = float(data.get("x", 0)), float(data.get("y", 0))
+            if data.get("page") == key:
+                x += PASTE_OFFSET * (repeat + 1)
+                y += PASTE_OFFSET * (repeat + 1)
+        x = min(max(0.0, x), max(0.0, pw - w))  # 留在頁面裡
+        y = min(max(0.0, y), max(0.0, ph - h))
+        strokes = [Stroke.new(key, tool, color, width, [(px + x, py + y) for px, py in pts])
+                   for tool, color, width, pts in strokes_in if pts]
+        fields = set(Note.__dataclass_fields__) - set(_NOTE_SKIP)
+        notes = []
+        for n in notes_in:
+            try:
+                extra = {k: v for k, v in n.items() if k in fields and k not in ("kind", "x", "y", "body")}
+                notes.append(Note.new(key, str(n["kind"]), float(n["x"]) + x, float(n["y"]) + y, str(n.get("body", "")),
+                                      **extra))
+            except (KeyError, TypeError, ValueError):
+                continue
+        self.clear()
+        self.annot.undo.push(AddItems(key, strokes, notes))
+        self._select(strokes, notes)
+        reader.canvas.update()
         return True
 
     # ---- 畫 -------------------------------------------------------------

@@ -30,7 +30,7 @@ from pathlib import Path
 from ..i18n import tr
 from ..paths import default_library_dir
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 SUPPORTED_SUFFIXES = (".pdf", ".epub")
 DEFAULT_SHELF = "我的書櫃"   # 存在資料庫裡的名稱，永遠是中文；顯示時用 display_shelf()
 COLORS = ("yellow", "blue", "green", "red", "purple")  # 書本顏色標籤（books.color），空字串 = 沒有
@@ -148,6 +148,18 @@ CREATE TABLE shelves(
 );
 INSERT OR IGNORE INTO shelves(name, created_at)
     SELECT shelf, MIN(added_at) FROM books WHERE shelf != '我的書櫃' GROUP BY shelf;
+"""
+
+# v11：手寫轉文字的結果（notex/inkocr.py），讓手寫筆記也搜尋得到。sig 是這頁鋼筆筆跡的指紋，不一樣就要重認
+_SCHEMA_V11 = """
+CREATE TABLE ink_text(
+    book_id    TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page_key   TEXT NOT NULL,
+    sig        TEXT NOT NULL,
+    words      TEXT NOT NULL,     -- JSON [{"t": [候選字…], "b": [x0,y0,x1,y1], "l": 行}]（頁面 point）
+    updated_at REAL NOT NULL,
+    PRIMARY KEY(book_id, page_key)
+);
 """
 
 _SCHEMA_V2 = """
@@ -302,7 +314,33 @@ class Library:
                 self._db.executescript("BEGIN;" + _SCHEMA_V9 + "PRAGMA user_version=9; COMMIT;")
             if version < 10:  # 顏色標籤、書櫃表
                 self._db.executescript("BEGIN;" + _SCHEMA_V10 + "PRAGMA user_version=10; COMMIT;")
-            # 之後：if version < 11: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
+            if version < 11:  # 手寫轉文字（搜尋手寫）
+                self._db.executescript("BEGIN;" + _SCHEMA_V11 + "PRAGMA user_version=11; COMMIT;")
+            # 之後：if version < 12: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
+
+    # ---- 手寫轉文字（搜尋手寫用）------------------------------------------------
+    def ink_texts(self, book_id: str) -> dict[str, tuple[str, list]]:
+        """這本書每頁認過的手寫：{page_key: (筆跡指紋, 詞)}。"""
+        with self._lock:
+            rows = self._db.execute("SELECT page_key, sig, words FROM ink_text WHERE book_id=?", (book_id,)).fetchall()
+        out = {}
+        for key, sig, words in rows:
+            try:
+                out[key] = (sig, json.loads(words))
+            except ValueError:
+                continue
+        return out
+
+    def set_ink_text(self, book_id: str, page_key: str, sig: str, words: list) -> None:
+        with self._lock:
+            self._db.execute("INSERT INTO ink_text(book_id, page_key, sig, words, updated_at) VALUES (?,?,?,?,?) "
+                             "ON CONFLICT(book_id, page_key) DO UPDATE SET sig=excluded.sig, words=excluded.words, "
+                             "updated_at=excluded.updated_at",
+                             (book_id, page_key, sig, json.dumps(words, ensure_ascii=False), time.time()))
+
+    def delete_ink_text(self, book_id: str, page_key: str) -> None:
+        with self._lock:
+            self._db.execute("DELETE FROM ink_text WHERE book_id=? AND page_key=?", (book_id, page_key))
 
     # ---- 介面設定 ---------------------------------------------------------
     def setting(self, key: str, default=None):
@@ -486,7 +524,7 @@ class Library:
                 return
             if row[0] == "pdf":
                 raise LibraryError(tr("原書的頁面不能刪除"))
-            for table in ("pages", "strokes", "notes", "bookmarks"):
+            for table in ("pages", "strokes", "notes", "bookmarks", "ink_text"):
                 self._db.execute(f"DELETE FROM {table} WHERE book_id=? AND page_key=?", (book_id, page_key))
 
     # ---- 匯入 -----------------------------------------------------------
@@ -647,7 +685,7 @@ class Library:
             self._db.execute("DELETE FROM books WHERE id=?", (book_id,))
         return dest
 
-    _BOOK_TABLES = ("pages", "bookmarks", "strokes", "notes", "cells", "snips")
+    _BOOK_TABLES = ("pages", "bookmarks", "strokes", "notes", "cells", "snips", "ink_text")
 
     def dump_book(self, book_id: str) -> dict:
         """一本書在資料庫裡的全部內容（bytes 以 {"b64": …} 表示）。"""

@@ -21,6 +21,7 @@ TOC, MARKS, NOTES, SNIPS, SEARCH = range(5)
 SEARCH_DELAY_MS = 350
 MIN_AUTO_CHARS = 2  # 打字時自動搜尋至少要幾個字；按 Enter 不受限
 _KEY = Qt.ItemDataRole.UserRole
+_KIND = Qt.ItemDataRole.UserRole + 1   # 搜尋結果的種類（"ink"＝手寫）
 _SNIP = Qt.ItemDataRole.UserRole + 1
 
 
@@ -254,10 +255,27 @@ class Drawer(QFrame):
         self.hits.clear()
         self.status.setText("")
 
-    def add_hit(self, page_key: str, text: str) -> None:
+    def add_hit(self, page_key: str, text: str, kind: str = "") -> None:
         it = QListWidgetItem(text)
         it.setData(_KEY, page_key)
+        it.setData(_KIND, kind)
         self.hits.addItem(it)
+
+    def remove_hits(self, page_key: str, kind: str) -> None:
+        """拿掉某頁某一類的結果（手寫重新認過）。"""
+        for i in reversed(range(self.hits.count())):
+            it = self.hits.item(i)
+            if it.data(_KEY) == page_key and it.data(_KIND) == kind:
+                self.hits.takeItem(i)
+
+    def search_for(self, text: str) -> None:
+        """從別的地方（在此頁搜尋）改成搜尋整本書：帶字過來、立刻找。"""
+        self.show_tab(SEARCH)
+        self.query.blockSignals(True)
+        self.query.setText(text)
+        self.query.blockSignals(False)
+        self.query.setFocus()
+        self._search_now()
 
     # ---- 事件 -----------------------------------------------------------
     def keyPressEvent(self, ev) -> None:

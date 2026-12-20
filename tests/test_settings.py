@@ -20,6 +20,7 @@ def dlg():
     yield d
     if d.proc is not None:
         d.proc.waitForFinished(30_000)
+    d.close()
     d.deleteLater()
     QApplication.processEvents()
 
@@ -226,3 +227,26 @@ def test_translate_pairs_and_ocr_language_check(dlg, _fake_ocr_languages):
     dlg.remove_pair()
     assert translate.pairs() == [("en", "zh-TW")] and "至少" in dlg.pair_warn.text()
     prefs.set("translate_pairs", None)
+
+
+def test_about_line_at_bottom(dlg):
+    """最下面的軟體資訊：版本、製作人、問題回報信箱（mailto 連結）；版本跟安裝檔一致。"""
+    import re
+
+    from PySide6.QtWidgets import QLabel
+
+    from notex import AUTHOR, CONTACT, __version__
+
+    about = dlg.findChild(QLabel, "about")
+    assert about is not None and about.openExternalLinks()
+    text = about.text()
+    assert __version__ in text and AUTHOR == "Chris Zhang" and AUTHOR in text
+    assert f'href="mailto:{CONTACT}"' in text and CONTACT == "chris@chriszhang.net"
+    dlg.show()
+    QApplication.processEvents()
+    try:
+        assert about.geometry().top() > dlg.pages.geometry().bottom()  # 在設定內容的下面
+    finally:
+        dlg.close()  # 開著會蓋住之後測試的視窗（滑鼠事件跑到它身上）
+    iss = (Path(__file__).resolve().parents[1] / "packaging" / "notex.iss").read_text(encoding="utf-8")
+    assert re.search(r'#define AppVersion "([^"]+)"', iss).group(1) == __version__

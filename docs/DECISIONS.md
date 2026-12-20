@@ -179,6 +179,28 @@
 - 開關兩支筆共用（鋼筆、螢光筆），便利貼手寫板也跟著；手寫計算板不套用（會害辨識）。開關畫成 iOS 撥動開關，
   視窗矮時改成亮起來的單字小籤。設定存在書庫 settings 的 pen_snap。
 
+## D45 2026-12-21 手寫轉文字（Windows InkAnalyzer）、手寫也搜尋得到、在此頁搜尋、套索複製貼上
+- 手寫辨識用 Windows 內建的 InkAnalyzer（Windows.UI.Input.Inking.Analysis），經 PowerShell 跑 resources/ocr/winink.ps1
+  （跟 winocr.ps1 一樣要 UTF-8 含 BOM）。吃筆畫座標不是圖片，所以比拿截圖去認準；它會先分行、分詞，箭頭和框不當成字。
+  沒有 InkAnalyzer 的舊 Windows 退回 InkRecognizerContainer（整頁當一行）。語言看 Windows 裝了哪個手寫辨識器
+  （這台只有「中文(繁體)」，英文字母和數字也認得）。實測合成的「中」「口」都認對，一次 PowerShell 約 0.5–1 秒。
+  否決：我們的公式模型（只學過數學式）、拿截圖給文字辨識（手寫認得很差）、另外裝模型（要下載）。
+- 每個詞存好幾個候選字（第一個最可能），搜尋時每個候選都比對：潦草的字第一名常錯，正確的多半在候選裡。
+  中文一個字是一個詞，所以同一行的第一名也接起來找（「拉氏」跨兩個詞）。
+- 手寫索引（ui/ink_index.py）：書庫 ink_text 表（schema v11）存每頁的詞與鋼筆筆跡指紋（id、點數、頭尾座標的 sha1）。
+  開書 4 秒後找出指紋不一樣的頁，寫字後停手 2.5 秒才認，一次最多 12 頁，都在背景。搜尋時 flush() 立刻認，認好由 updated 補進結果。
+  只認鋼筆（螢光筆、圖形不是字）。測試預設關掉（conftest 的 _no_ink_index），要測的測試換掉 ink_index._recognize。
+- 全書搜尋：結果分三類，📝 筆記、✍ 手寫、內文；手寫的框存在 reader.found_ink（跟 found 分開，認好重算時只換那頁）。
+- 在此頁搜尋（ui/find_bar.py）：Ctrl+F 開書頁右上角的搜尋列，找這頁的內文（渲染行程 search）、手寫、文字方塊，
+  由上而下排，目前這個標得比較深（paint_highlights 的 current）。放大時自動捲到目前這個。在搜尋列裡再按一次 Ctrl+F 或「整本書」
+  才改成側欄的全書搜尋（以前 Ctrl+F 直接開側欄）。Ctrl+Shift+F 已經是框選公式，所以不拿來當全書搜尋。
+- 套索右鍵「手寫轉成文字方塊…」：認完讓使用者先改（多行文字框），確定後用 AddItems(remove=筆跡) 換成文字方塊，
+  一個復原步驟；字級取詞高的中位數 × 0.75、顏色取筆跡最多的顏色。「複製手寫的文字」直接放剪貼簿。
+- 套索複製貼上：剪貼簿放自己的格式（application/x-notex-ink，JSON，座標相對選取框）＋一張圖（貼到別的程式）。
+  別頁貼在原位置，同頁再貼每次錯開 12 pt，右鍵貼上貼在按右鍵的地方；貼完是選取狀態可以直接拖。
+- 設定視窗最下面的軟體資訊：版本（notex.__version__，改成跟安裝檔一樣的 0.1.0，tests/test_settings.py 檢查兩邊一致）、
+  製作人 Chris Zhang、問題回報信箱 chris@chriszhang.net（mailto 連結）。
+
 ## D44 2026-12-21 參考小窗即時跟著筆跡；Qt 內建按鈕中文化；窄面板不擠扁按鈕
 - 參考小窗留著沒有劃記的底圖（RefWindow.base）。主視窗的劃記變了（annotations_changed）而小窗正好看著那頁，
   或紙色換了，就把劃記重疊到底圖上換圖（refresh：位置、縮放不動）。等 80 ms 才做，連續寫字不會每筆重畫；

@@ -151,6 +151,17 @@ class AnnotationStore:
                 "WHERE book_id=? AND page_key=? ORDER BY created_at", (self.book_id, page_key)).fetchall()
         return [Stroke(r[0], r[1], r[2], r[3], r[4], _unpack(r[5]), r[6]) for r in rows]
 
+    def pen_pages(self) -> dict[str, list[Stroke]]:
+        """這本書每頁的鋼筆筆跡（手寫轉文字用；螢光筆、圖形不算）。"""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id, page_key, tool, color, width, points, created_at FROM strokes "
+                "WHERE book_id=? AND tool='pen' ORDER BY created_at", (self.book_id,)).fetchall()
+        out: dict[str, list[Stroke]] = {}
+        for r in rows:
+            out.setdefault(r[1], []).append(Stroke(r[0], r[1], r[2], r[3], r[4], _unpack(r[5]), r[6]))
+        return out
+
     def add_stroke(self, s: Stroke) -> None:
         x0, y0, x1, y1 = s.bbox()
         with self._lock:
@@ -292,6 +303,31 @@ class EditItems(Command):
         for s in old:
             store.delete_stroke(s)
         for s in new:
+            store.add_stroke(s)
+
+
+class AddItems(Command):
+    """同一頁一次加進好幾筆筆跡與文字方塊（套索貼上、手寫轉文字）；remove 是同時拿掉的筆跡。一個復原步驟。"""
+
+    def __init__(self, page_key: str, strokes: list[Stroke], notes: list[Note] = (), remove: list[Stroke] = ()):
+        self.page_key = page_key
+        self.strokes, self.remove = list(strokes), list(remove)
+        self.notes = [replace(n) for n in notes]
+
+    def do(self, store):
+        for s in self.remove:
+            store.delete_stroke(s)
+        for s in self.strokes:
+            store.add_stroke(s)
+        for n in self.notes:
+            store.save_note(replace(n))
+
+    def undo(self, store):
+        for n in self.notes:
+            store.delete_note(n)
+        for s in self.strokes:
+            store.delete_stroke(s)
+        for s in self.remove:
             store.add_stroke(s)
 
 

@@ -382,6 +382,84 @@ def test_lasso_move_scale_delete(reader):
     assert abs(s.points[0][0] - 100) < 2 and abs(n.x - 110) < 1 and n.font_pt == 10
 
 
+def test_lasso_copy_cut_paste(reader):
+    """套索選取 → Ctrl+C（剪貼簿有筆跡格式＋圖）→ 別頁 Ctrl+V 貼在原位置；同頁再貼會錯開；貼在指定位置；
+    Ctrl+X 剪下；每次貼上是一個復原步驟。"""
+    from notex.ui.lasso import MIME
+
+    reader.pencil.set_tool("pen")
+    drag(reader, (100, 600), (200, 600), mods=Qt.KeyboardModifier.ShiftModifier)
+    reader.annot.undo.push(SaveNote(Note.new(f"p{reader.page}", "textbox", 110, 620, "WWW", font_pt=10)))
+    reader.pencil.set_tool("lasso")
+    lasso = reader.annot.lasso
+    drag(reader, (80, 580), (260, 580), (260, 680), (80, 680))
+    assert len(lasso.strokes) == 1 and len(lasso.notes) == 1
+    reader.activateWindow()
+    reader.scroll.setFocus()
+    QTest.keyClick(reader.scroll, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    mime = QApplication.clipboard().mimeData()
+    assert mime.hasFormat(MIME) and not mime.imageData().isNull()           # 也能貼成圖片到別的程式
+    src = reader.page
+    reader.go_to(src + 1)
+    reader.scroll.setFocus()
+    QTest.keyClick(reader.scroll, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+    s = strokes_of(reader)
+    notes = reader.annot.store.notes(f"p{reader.page}")
+    assert len(s) == 1 and len(notes) == 1 and notes[0].body == "WWW" and notes[0].font_pt == 10
+    assert abs(s[0].points[0][0] - 100) < 2 and abs(s[0].points[0][1] - 600) < 2  # 別頁：原位置
+    assert reader.pencil.tool == "lasso" and len(lasso.strokes) == 1           # 貼完就選好，可以直接拖
+    reader.undo()
+    assert not strokes_of(reader) and not reader.annot.store.notes(f"p{reader.page}")
+    reader.go_to(src)
+    assert reader.paste_ink() and reader.paste_ink()                          # 同頁連貼兩次：一次比一次錯開
+    xs = sorted(st.points[0][0] for st in strokes_of(reader))
+    assert len(xs) == 3 and abs(xs[1] - xs[0] - 12) < 0.5 and abs(xs[2] - xs[1] - 12) < 0.5
+    assert reader.paste_ink(QPointF(400, 300))                                 # 貼在指定位置（選取框中心）
+    box = lasso.box
+    assert abs(box.center().x() - 400) < 3 and abs(box.center().y() - 300) < 3
+    lasso._select([strokes_of(reader)[0]], [])
+    reader.cut_ink()
+    assert len(strokes_of(reader)) == 3 and not lasso.active()
+    QApplication.clipboard().setText("plain text")
+    assert not reader.paste_ink()                                              # 剪貼簿不是筆跡：不動
+
+
+def test_lasso_handwriting_to_textbox(reader, monkeypatch):
+    """套索選起手寫 → 右鍵「手寫轉成文字方塊」→ 確認（可以改）→ 手寫換成文字方塊；Ctrl+Z 一次復原。"""
+    from notex import inkocr
+    from notex.ui import reader as reader_module
+
+    words = [{"t": ["拉式"], "b": [100, 590, 150, 612], "l": 0}, {"t": ["轉換"], "b": [155, 590, 200, 612], "l": 0}]
+    monkeypatch.setattr(inkocr, "recognizers", lambda refresh=False: ["中文"])
+    monkeypatch.setattr(inkocr, "recognize", lambda pages, timeout=0: {k: words for k in pages})
+    asked = []
+    monkeypatch.setattr(reader, "_ask_text", lambda title, label, text: (asked.append(text), "拉氏轉換")[1])
+    reader.pencil.set_tool("pen")
+    drag(reader, (100, 600), (200, 600), mods=Qt.KeyboardModifier.ShiftModifier)
+    key = f"p{reader.page}"
+    before = strokes_of(reader)
+    reader.pencil.set_tool("lasso")
+    drag(reader, (80, 580), (260, 580), (260, 680), (80, 680))
+    assert len(reader.annot.lasso.strokes) == 1
+    reader.copy_ink_text()
+    assert wait_until(lambda: QApplication.clipboard().text() == "拉式轉換")
+    reader.ink_to_textbox()
+    assert wait_until(lambda: not strokes_of(reader))
+    assert asked == ["拉式轉換"]
+    note, = reader.annot.store.notes(key)
+    assert note.kind == "textbox" and note.body == "拉氏轉換" and note.color == before[0].color
+    assert 8 <= note.font_pt <= 36 and abs(note.x - before[0].bbox()[0]) < 1
+    reader.undo()
+    assert len(strokes_of(reader)) == 1 and not reader.annot.store.notes(key)
+    monkeypatch.setattr(reader_module, "_read_ink", lambda pts: [])  # 認不出字：什麼都不改
+    reader.annot.lasso._select(strokes_of(reader), [])
+    reader.ink_to_textbox()
+    for _ in range(20):
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert len(strokes_of(reader)) == 1 and not reader.annot.store.notes(key)
+
+
 def test_lasso_stays_on_page_and_clears(reader):
     reader.pencil.set_tool("pen")
     drag(reader, (100, 600), (200, 600), mods=Qt.KeyboardModifier.ShiftModifier)

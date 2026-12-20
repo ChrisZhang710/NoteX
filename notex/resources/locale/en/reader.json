@@ -128,5 +128,21 @@
   "{title}（檔案第 {i} / {n} 頁）": "{title} (page {i} of {n} in the file)",
   "這本書沒有目錄": "This book has no table of contents",
   "顯示參考小窗（Ctrl+Shift+P）": "Show reference window (Ctrl+Shift+P)",
-  "紙張顏色、翻頁動畫、參考小窗、截圖標註": "Paper colour, page-turn animation, reference window, snip captions"
+  "紙張顏色、翻頁動畫、參考小窗、截圖標註": "Paper colour, page-turn animation, reference window, snip captions",
+  "在這頁搜尋": "Find on this page",
+  "上一個（Shift+Enter）": "Previous (Shift+Enter)",
+  "下一個（Enter）": "Next (Enter)",
+  "整本書": "Whole book",
+  "改成搜尋整本書（Ctrl+F）": "Search the whole book instead (Ctrl+F)",
+  "手寫還在辨識，認好會再補上": "Still reading handwriting; more results may appear",
+  "（手寫還在辨識，認好會再補上）": " (still reading handwriting; more results may appear)",
+  "（這台電腦沒有手寫辨識，搜尋不到手寫）": " (handwriting can't be searched: this PC has no handwriting recognition)",
+  "已貼上，可以直接拖動": "Pasted. Drag to move it",
+  "已複製 {n} 個（Ctrl+V 貼上，也可以貼成圖片到別的程式）": "Copied {n} item(s). Ctrl+V to paste, or paste as a picture into other apps",
+  "已剪下 {n} 個（Ctrl+V 貼上）": "Cut {n} item(s). Ctrl+V to paste",
+  "複製（Ctrl+C）": "Copy (Ctrl+C)",
+  "剪下（Ctrl+X）": "Cut (Ctrl+X)",
+  "刪除（Delete）": "Delete (Delete)",
+  "貼上（Ctrl+V）": "Paste (Ctrl+V)",
+  "這頁沒有": "No match"
 }

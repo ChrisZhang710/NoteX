@@ -464,14 +464,23 @@ def paint_sticky_tabs(p: QPainter, notes: list[Note], origin: QPointF, page_w_pt
     p.restore()
 
 
-def paint_highlights(p: QPainter, rects, origin: QPointF, zoom: float) -> None:
-    """搜尋結果的標記（畫在染色之後，各種紙色都看得清楚）。"""
+def paint_highlights(p: QPainter, rects, origin: QPointF, zoom: float, current=None) -> None:
+    """搜尋結果的標記（畫在染色之後，各種紙色都看得清楚）。current：在此頁搜尋目前這一個，標得比較深。"""
+    def box(r) -> QRectF:
+        x0, y0, x1, y1 = r
+        return QRectF(origin.x() + x0 * zoom, origin.y() + y0 * zoom, (x1 - x0) * zoom, (y1 - y0) * zoom) \
+            .adjusted(-1, -1, 1, 1)
+
     p.save()
     p.setPen(QPen(QColor(214, 120, 0, 200), 1))
     p.setBrush(QColor(255, 176, 32, 80))
-    for x0, y0, x1, y1 in rects:
-        p.drawRect(QRectF(origin.x() + x0 * zoom, origin.y() + y0 * zoom, (x1 - x0) * zoom, (y1 - y0) * zoom)
-                   .adjusted(-1, -1, 1, 1))
+    for r in rects:
+        if r != current:
+            p.drawRect(box(r))
+    if current is not None:
+        p.setPen(QPen(QColor(222, 90, 0, 255), 2))
+        p.setBrush(QColor(255, 140, 0, 120))
+        p.drawRect(box(current).adjusted(-1, -1, 1, 1))
     p.restore()
 
 
