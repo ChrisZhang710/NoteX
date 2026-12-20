@@ -30,9 +30,12 @@ from pathlib import Path
 from ..i18n import tr
 from ..paths import default_library_dir
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 SUPPORTED_SUFFIXES = (".pdf", ".epub")
 DEFAULT_SHELF = "我的書櫃"   # 存在資料庫裡的名稱，永遠是中文；顯示時用 display_shelf()
+COLORS = ("yellow", "blue", "green", "red", "purple")  # 書本顏色標籤（books.color），空字串 = 沒有
+ORDERS = ("recent", "title", "added")
+SHELF_NAME_MAX = 40
 
 
 def display_shelf(name: str) -> str:
@@ -136,6 +139,17 @@ CREATE TABLE ocr_memory(
 CREATE INDEX ocr_memory_time ON ocr_memory(created_at);
 """
 
+# v10：書本顏色標籤；書櫃自己一張表，才能先建好空的書櫃（「生物」「論文」）再把書放進去
+_SCHEMA_V10 = """
+ALTER TABLE books ADD COLUMN color TEXT NOT NULL DEFAULT '';
+CREATE TABLE shelves(
+    name       TEXT PRIMARY KEY,
+    created_at REAL NOT NULL
+);
+INSERT OR IGNORE INTO shelves(name, created_at)
+    SELECT shelf, MIN(added_at) FROM books WHERE shelf != '我的書櫃' GROUP BY shelf;
+"""
+
 _SCHEMA_V2 = """
 CREATE TABLE bookmarks(
     book_id    TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -224,6 +238,7 @@ class Book:
     cover_kind: str
     cover_meta: dict = field(default_factory=dict)
     cover_rev: int = 0
+    color: str = ""           # COLORS 之一或空字串
     # 以下由 Library 填入，不在資料表裡
     folder: Path = field(default=Path(), repr=False)
 
@@ -285,7 +300,9 @@ class Library:
                 self._db.executescript("BEGIN;" + _SCHEMA_V8 + "PRAGMA user_version=8; COMMIT;")
             if version < 9:  # 手寫辨識的修正記憶
                 self._db.executescript("BEGIN;" + _SCHEMA_V9 + "PRAGMA user_version=9; COMMIT;")
-            # 之後：if version < 10: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
+            if version < 10:  # 顏色標籤、書櫃表
+                self._db.executescript("BEGIN;" + _SCHEMA_V10 + "PRAGMA user_version=10; COMMIT;")
+            # 之後：if version < 11: ...（每一版只加東西，不改舊資料表，舊書庫才能直接升級）
 
     # ---- 介面設定 ---------------------------------------------------------
     def setting(self, key: str, default=None):
@@ -317,27 +334,108 @@ class Library:
             raise LibraryError(f"找不到書 {book_id}")
         return self._book(row)
 
-    def books(self, shelf: str | None = None, order: str = "recent") -> list[Book]:
-        """order：recent（最近讀過的在前，沒讀過的依加入時間）、title、added。"""
-        order_sql = {
-            "recent": "COALESCE(last_opened_at, added_at) DESC",
-            "title": "title COLLATE NOCASE ASC",
-            "added": "added_at DESC",
-        }[order]
+    def books(self, shelf: str | None = None, order: str = "recent", descending: bool | None = None,
+              colors=None) -> list[Book]:
+        """shelf=None：全部書櫃。order：recent（最後開啟，沒開過的用加入時間）、title、added。
+
+        descending=None 用各自的習慣方向：日期新的在前、書名 A→Z。colors：只要這些顏色標籤的書（空的 = 不篩）。
+        書名用「自然排序」：第 2 冊排在第 10 冊前面。
+        """
+        if order not in ORDERS:
+            raise LibraryError(f"未知的排序 {order}")
         sql = "SELECT * FROM books"
-        args: tuple = ()
+        args: list = []
+        where = []
         if shelf is not None:
-            sql += " WHERE shelf=?"
-            args = (shelf,)
+            where.append("shelf=?")
+            args.append(shelf)
+        if colors:
+            where.append(f"color IN ({','.join('?' * len(colors))})")
+            args.extend(colors)
+        if where:
+            sql += " WHERE " + " AND ".join(where)
         with self._lock:
-            rows = self._db.execute(f"{sql} ORDER BY {order_sql}", args).fetchall()
-        return [self._book(r) for r in rows]
+            rows = self._db.execute(sql, args).fetchall()
+        out = [self._book(r) for r in rows]
+        if descending is None:
+            descending = order != "title"
+        if order == "title":
+            out.sort(key=lambda b: (natural_key(b.title), b.added_at), reverse=descending)
+        else:
+            out.sort(key=lambda b: ((b.last_opened_at or b.added_at) if order == "recent" else b.added_at, b.title),
+                     reverse=descending)
+        return out
 
     def shelves(self) -> list[str]:
+        """預設書櫃在最前面，其他照建立的先後；書裡出現但表裡沒有的（舊打包檔帶來的）接在最後。"""
         with self._lock:
-            rows = self._db.execute("SELECT DISTINCT shelf FROM books ORDER BY shelf").fetchall()
-        names = [r[0] for r in rows]
-        return names if DEFAULT_SHELF in names else [DEFAULT_SHELF, *names]
+            listed = [r[0] for r in self._db.execute("SELECT name FROM shelves ORDER BY created_at, rowid")]
+            used = [r[0] for r in self._db.execute("SELECT DISTINCT shelf FROM books ORDER BY shelf")]
+        names = [DEFAULT_SHELF, *listed, *(n for n in used if n not in listed)]
+        return list(dict.fromkeys(names))
+
+    def shelf_counts(self) -> dict[str, int]:
+        with self._lock:
+            return {r[0]: r[1] for r in self._db.execute("SELECT shelf, COUNT(*) FROM books GROUP BY shelf")}
+
+    def _clean_shelf_name(self, name: str) -> str:
+        name = " ".join((name or "").split())
+        if not name:
+            raise LibraryError(tr("書櫃名稱不能是空的"))
+        if len(name) > SHELF_NAME_MAX:
+            raise LibraryError(tr("書櫃名稱最多 {n} 個字", n=SHELF_NAME_MAX))
+        return name
+
+    def _ensure_shelf(self, name: str) -> None:
+        if name != DEFAULT_SHELF:
+            with self._lock:
+                self._db.execute("INSERT OR IGNORE INTO shelves(name, created_at) VALUES (?,?)", (name, time.time()))
+
+    def add_shelf(self, name: str) -> str:
+        """新增一個空書櫃，回傳整理過的名稱（去掉多餘空白）。名稱重複丟 LibraryError。"""
+        name = self._clean_shelf_name(name)
+        if name in self.shelves() or name == display_shelf(DEFAULT_SHELF):
+            raise LibraryError(tr("已經有「{name}」這個書櫃", name=name))
+        self._ensure_shelf(name)
+        return name
+
+    def rename_shelf(self, old: str, new: str) -> str:
+        """書櫃改名，裡面的書跟著過去。預設書櫃不能改名。"""
+        new = self._clean_shelf_name(new)
+        if old == DEFAULT_SHELF:
+            raise LibraryError(tr("預設書櫃不能改名"))
+        if new == old:
+            return new
+        if new in self.shelves() or new == display_shelf(DEFAULT_SHELF):
+            raise LibraryError(tr("已經有「{name}」這個書櫃", name=new))
+        with self._lock:
+            self._db.execute("BEGIN")
+            try:
+                created = self._db.execute("SELECT created_at FROM shelves WHERE name=?", (old,)).fetchone()
+                self._db.execute("DELETE FROM shelves WHERE name=?", (old,))
+                self._db.execute("INSERT INTO shelves(name, created_at) VALUES (?,?)",
+                                 (new, created[0] if created else time.time()))
+                self._db.execute("UPDATE books SET shelf=? WHERE shelf=?", (new, old))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+        return new
+
+    def delete_shelf(self, name: str) -> int:
+        """刪掉書櫃；裡面的書搬回預設書櫃（不刪書）。回傳搬了幾本。"""
+        if name == DEFAULT_SHELF:
+            raise LibraryError(tr("預設書櫃不能刪除"))
+        with self._lock:
+            self._db.execute("BEGIN")
+            try:
+                moved = self._db.execute("UPDATE books SET shelf=? WHERE shelf=?", (DEFAULT_SHELF, name)).rowcount
+                self._db.execute("DELETE FROM shelves WHERE name=?", (name,))
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                raise
+        return moved
 
     def find_by_sha1(self, sha1: str) -> Book | None:
         with self._lock:
@@ -420,6 +518,7 @@ class Library:
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)
             raise
+        self._ensure_shelf(shelf)
         with self._lock:
             self._db.execute(
                 "INSERT INTO books(id, title, shelf, file_name, source_path, file_size, sha1, added_at) "
@@ -476,7 +575,15 @@ class Library:
         self._update(book_id, author=author.strip())
 
     def move_to_shelf(self, book_id: str, shelf: str) -> None:
-        self._update(book_id, shelf=shelf.strip() or DEFAULT_SHELF)
+        shelf = " ".join(shelf.split()) or DEFAULT_SHELF
+        self._ensure_shelf(shelf)
+        self._update(book_id, shelf=shelf)
+
+    def set_color(self, book_id: str, color: str) -> None:
+        """書本顏色標籤：COLORS 之一，空字串 = 拿掉。"""
+        if color and color not in COLORS:
+            raise LibraryError(f"未知的顏色 {color}")
+        self._update(book_id, color=color)
 
     def set_page_offset(self, book_id: str, offset: int) -> None:
         self._update(book_id, page_offset=int(offset))
@@ -599,7 +706,15 @@ class Library:
                 raise
         (home / "notex-data.json").unlink()
         (home / "title.txt").unlink()
-        return self.get(book["id"])
+        restored = self.get(book["id"])
+        self._ensure_shelf(restored.shelf)  # 書櫃之前被刪了也會回來，排在最後
+        return restored
+
+
+def natural_key(text: str) -> list:
+    """自然排序用的鍵：數字照大小比（第 2 冊 < 第 10 冊），英文不分大小寫。"""
+    return [(0, int(part), "") if part.isdigit() else (1, 0, part.casefold())
+            for part in re.split(r"(\d+)", text) if part]
 
 
 def _plausible_title(title: str) -> bool:

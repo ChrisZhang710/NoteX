@@ -248,3 +248,121 @@ def test_bundle_from_menu(window, lib, monkeypatch, tmp_path):
     window.export_bundle(next(b for b in lib.books() if b.title == "書1").id)
     window._bundle_thread.join(10)
     assert dest.exists()
+
+
+def _act(menu, text):
+    """選單裡文字開頭是 text 的項目（書櫃項目後面有 \\t 本數）。"""
+    for a in menu.actions():
+        if a.text().split("\t")[0].removesuffix("  ✓") == text:
+            return a
+        if a.menu():
+            found = _act(a.menu(), text)
+            if found:
+                return found
+    raise AssertionError(f"選單沒有「{text}」：{[a.text() for a in menu.actions()]}")
+
+
+def test_color_tags_and_filter(window, lib):
+    ids = {b.title: b.id for b in lib.books()}
+    _act(window.build_context_menu(ids["書1"]), "紅色").trigger()  # 右鍵 → 顏色標籤 → 紅色
+    assert _act(window.build_context_menu(ids["書1"]), "紅色").text().endswith("✓")
+    window._set_color(ids["書3"], "blue")
+    window._set_color(ids["書0"], "red")
+    assert lib.get(ids["書1"]).color == "red"
+    window.color_filter.set_selected({"red"})
+    assert shown(window) == ["書0", "書1"]
+    window.view.grab()  # 書背色帶、書名前的圓點畫得出來
+    window.color_filter.set_selected({"red", "blue"})
+    assert shown(window) == ["書0", "書1", "書3"]
+    window.color_filter.set_selected({"green"})
+    assert shown(window) == [] and "綠色" in window.view.empty_hint
+    window.search.setText("書")  # 搜尋也套用顏色篩選
+    assert shown(window) == []
+    window.search.clear()
+    _act(window.build_view_menu(), "顯示全部顏色").trigger()
+    assert window.colors == set() and len(shown(window)) == 5
+    _act(window.build_context_menu(ids["書1"]), "沒有顏色").trigger()
+    assert lib.get(ids["書1"]).color == ""
+    # 點圓點：第一顆是黃色
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    window.color_filter.resize(window.color_filter.sizeHint())
+    QTest.mouseClick(window.color_filter, Qt.MouseButton.LeftButton, pos=QPoint(14, 16))
+    assert window.colors == {"yellow"}
+    QTest.mouseClick(window.color_filter, Qt.MouseButton.LeftButton, pos=QPoint(14, 16))
+    assert window.colors == set()
+
+
+def test_sort_menu_and_list(window, lib):
+    ids = {b.title: b.id for b in lib.books()}
+    lib.record_reading(ids["書2"], "p0", 0.3)
+    window.reload()
+    assert [s.book.title for s in window.view.slots][0] == "書2"  # 預設：最後開啟的在最前面
+    _act(window.build_view_menu(), "書名").trigger()
+    assert [s.book.title for s in window.view.slots] == [f"書{i}" for i in range(5)]
+    _act(window.build_view_menu(), "降冪（Z → A）").trigger()
+    assert [s.book.title for s in window.view.slots] == [f"書{i}" for i in range(4, -1, -1)]
+    assert (lib.setting("shelf_order"), lib.setting("shelf_desc")) == ("title", True)
+    window._toggle_list(True)
+    rows = window.list
+    assert [rows.topLevelItem(i).text(0) for i in range(5)] == [f"書{i}" for i in range(4, -1, -1)]
+    _act(window.build_view_menu(), "加入時間").trigger()  # 換排序方式：方向回到新的在前
+    assert window.descending is True and rows.sortColumn() == 5
+    window._toggle_list(False)
+
+
+def test_shelves_menu_add_rename_delete(window, lib, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+
+    answers = []
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (answers.pop(0), True))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(QMessageBox, "clickedButton",
+                        lambda self: next(b for b in self.buttons() if b.text() == "刪除書櫃"))
+    assert not _act(window.build_shelves_menu(), "刪除這個書櫃…").isEnabled()  # 預設書櫃不能刪
+    answers.append("生物")
+    _act(window.build_shelves_menu(), "＋ 新增書櫃…").trigger()
+    assert window.shelf == "生物" and shown(window) == [] and "生物" in window.view.empty_hint
+    assert "生物" in window.btn_title.text()
+    answers.append("生物")  # 重複的名稱：不建、留在原地
+    window.new_shelf()
+    assert lib.shelves() == ["我的書櫃", "生物"]
+    book = next(b for b in lib.books() if b.title == "書1")
+    window._move(book.id, "生物")
+    assert shown(window) == ["書1"]
+    assert _act(window.build_shelves_menu(), "生物").text().endswith("\t1")
+    answers.append("生物學")
+    _act(window.build_shelves_menu(), "重新命名這個書櫃…").trigger()
+    assert window.shelf == "生物學" and lib.get(book.id).shelf == "生物學"
+    _act(window.build_shelves_menu(), "全部書櫃").trigger()
+    assert window.shelf is None and len(shown(window)) == 5 and window.bar.title == "全部書櫃"
+    window._switch_shelf("生物學")
+    window.delete_shelf()
+    assert window.shelf == "我的書櫃" and lib.get(book.id).shelf == "我的書櫃" and lib.shelves() == ["我的書櫃"]
+    window._switch_shelf("我的書櫃")
+
+
+def test_shelf_settings_remembered(app, lib):
+    from PySide6.QtCore import QObject, Signal
+
+    from notex.ui.shelf import ShelfWindow
+
+    class FakeImporter(QObject):
+        started = Signal(str)
+        finished = Signal(str)
+        failed = Signal(str, str)
+        duplicate = Signal(str, str)
+
+    lib.add_shelf("論文")
+    w = ShelfWindow(lib, FakeImporter(), None)
+    w._switch_shelf("論文")
+    w._set_order("title")
+    w._set_descending(True)
+    w.color_filter.set_selected({"red"})
+    w.deleteLater()
+    again = ShelfWindow(lib, FakeImporter(), None)
+    assert (again.shelf, again.order, again.descending, again.colors) == ("論文", "title", True, set())
+    lib.delete_shelf("論文")
+    again.reload()  # 記住的書櫃被刪了：回到預設書櫃
+    assert again.shelf == "我的書櫃"
+    again.deleteLater()

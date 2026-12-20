@@ -2,8 +2,11 @@
 
 結構：
     ShelfWindow（QWidget）
-      ├─ MetalBar：左「編輯」、中間書架名稱、右「排序」「＋ 匯入」
+      ├─ MetalBar：左「編輯」＋顏色篩選圓點、中間書櫃名稱（點了下拉切換／新增書櫃）、
+      │            右 搜尋、「檢視」（排序、升降冪、顏色篩選、清單）、「＋ 匯入」、設定
       └─ QScrollArea → ShelfView（自己用 QPainter 畫全部內容，書不是子元件）
+
+書櫃（shelf）：self.shelf 是名稱，None = 全部書櫃。顏色標籤見 shelf_tags.py。
 
 ShelfView 只負責畫與滑鼠命中判斷；要改資料時發 signal，由 ShelfWindow 經 Library 處理後再 reload()。
 這樣畫面元件不直接碰資料庫（見 docs/ARCHITECTURE.md 的規則）。
@@ -30,9 +33,10 @@ from PySide6.QtWidgets import (QFileDialog, QFrame, QInputDialog, QLineEdit, QMe
 
 from ..core import bundle
 from ..core.importer import BookImporter
-from ..core.library import DEFAULT_SHELF, Book, DuplicateBookError, Library, LibraryError, display_shelf
+from ..core.library import (COLORS, DEFAULT_SHELF, ORDERS, Book, DuplicateBookError, Library, LibraryError,
+                            display_shelf)
 from ..i18n import tr
-from . import style
+from . import shelf_tags, style
 from .chrome import MetalBar, MetalButton, show_toast
 from .export import PdfExporter, build_job
 from .settings import open_settings
@@ -48,7 +52,15 @@ ROW_H = ROW_TOP_GAP + BOOK_H + CAPTION_H
 TOP_PAD = 8
 COVER_RADIUS = 6
 BADGE_R = 13          # 編輯模式刪除徽章半徑
-SORT_LABELS = {"recent": tr("最近閱讀"), "title": tr("書名"), "added": tr("加入時間")}  # 鍵存在書庫設定裡，不翻
+SORT_LABELS = {"recent": tr("最後開啟"), "title": tr("書名"), "added": tr("加入時間")}  # 鍵存在書庫設定裡，不翻
+TITLE_MAX_W = 280     # 中間書櫃名稱按鈕最寬多少，太長截斷
+
+
+def direction_labels(order: str) -> tuple[str, str]:
+    """（降冪, 升冪）的選單文字：日期說新舊，書名說 A–Z。"""
+    if order == "title":
+        return tr("降冪（Z → A）"), tr("升冪（A → Z）")
+    return tr("降冪（新 → 舊）"), tr("升冪（舊 → 新）")
 
 
 def empty_hint() -> str:
@@ -237,6 +249,8 @@ class ShelfView(QWidget):
         sg.setColorAt(0, QColor(0, 0, 0, 55))
         sg.setColorAt(1, QColor(0, 0, 0, 0))
         p.fillRect(QRectF(r.left(), r.top(), 10, r.height()), sg)
+        if book.color in shelf_tags.HEX:  # 顏色標籤：書背貼一條色帶
+            p.fillRect(QRectF(r.left(), r.top(), 6, r.height()), shelf_tags.color(book.color))
         if book.is_new and book.status == "ready":
             self._paint_new_ribbon(p, r)
         p.restore()
@@ -247,8 +261,19 @@ class ShelfView(QWidget):
         cap = QRectF(r.left() - 12, r.bottom() + 8, r.width() + 24, 18)
         p.setFont(style.font(9.5, "medium"))
         p.setPen(style.c("text"))
-        title = p.fontMetrics().elidedText(book.title, Qt.TextElideMode.ElideRight, int(cap.width()))
-        p.drawText(cap, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, title)
+        dot = 12 if book.color in shelf_tags.HEX else 0  # 書名前的顏色圓點（含間距）
+        title = p.fontMetrics().elidedText(book.title, Qt.TextElideMode.ElideRight, int(cap.width()) - dot)
+        if dot:
+            w = p.fontMetrics().horizontalAdvance(title) + dot
+            x0 = cap.center().x() - w / 2
+            p.save()
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(shelf_tags.color(book.color))
+            p.drawEllipse(QPointF(x0 + 4, cap.top() + p.fontMetrics().ascent() / 2 + 2), 4, 4)
+            p.restore()
+            p.drawText(QRectF(x0 + dot, cap.top(), w, cap.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, title)
+        else:
+            p.drawText(cap, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, title)
         sub = QRectF(cap.left(), cap.bottom() + 1, cap.width(), 16)
         if book.status == "ready" and book.progress > 0:
             bar = QRectF(r.left() + 8, sub.top() + 7, r.width() - 56, 4)
@@ -427,18 +452,33 @@ class ShelfWindow(QWidget):
         self.library = library
         self.importer = importer
         self.render_client = render_client
-        self.shelf = DEFAULT_SHELF
-        self.order = "recent"
+        shelf = library.setting("shelf_current", DEFAULT_SHELF)
+        self.shelf: str | None = shelf if shelf is None or shelf in library.shelves() else DEFAULT_SHELF
+        order = library.setting("shelf_order", "recent")
+        self.order = order if order in ORDERS else "recent"
+        desc = library.setting("shelf_desc")
+        self.descending = desc if isinstance(desc, bool) else self.order != "title"
+        self.colors: set[str] = set()   # 顏色篩選（不記住：重開程式看到的是全部的書）
         self.setAcceptDrops(True)
 
-        self.bar = MetalBar(display_shelf(self.shelf), self)
+        self.bar = MetalBar(display_shelf(self.shelf or DEFAULT_SHELF), self)
         self.btn_edit = MetalButton(tr("編輯"))
         self.btn_edit.clicked.connect(lambda: self.set_editing(not self.view.editing))
         self.bar.add_left(self.btn_edit)
-        self.btn_shelf = MetalButton(tr("書架") + " ▾")
+        self.color_filter = shelf_tags.ColorFilter()
+        self.color_filter.changed.connect(self._colors_changed)
+        self.bar.add_left(self.color_filter)
+        self.btn_title = MetalButton("")
+        self.btn_title.setFont(style.font(11, "bold"))
+        self.btn_title.setToolTip(tr("切換書櫃、新增書櫃"))
+        self.btn_title.clicked.connect(self._shelves_menu)
+        self.bar.center.addWidget(self.btn_title)
+        self.btn_shelf = MetalButton(tr("檢視") + " ▾")
+        self.btn_shelf.setToolTip(tr("排序、顏色篩選、清單檢視"))
         self.btn_shelf.clicked.connect(self._shelf_menu)
         self.search = QLineEdit()
         self.search.setPlaceholderText(tr("搜尋書名或作者"))
+        self.search.setToolTip(tr("搜尋全部書櫃（Ctrl+F）"))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(180)
         style.sheet(self.search, "QLineEdit { background: @hover; color: @text; border-radius: 9px;"
@@ -501,21 +541,43 @@ class ShelfWindow(QWidget):
 
     # ---- 資料 -----------------------------------------------------------
     def reload(self) -> None:
-        """有搜尋字時找全部書架，否則只列目前書架。"""
-        query = self.search.text().strip().lower()
-        books = self.library.books(shelf=None if query else self.shelf, order=self.order)
+        """有搜尋字時找全部書櫃，否則只列目前書櫃（None = 全部）；顏色篩選兩種都套用。"""
+        query = self.search.text().strip().casefold()
+        if self.shelf is not None and self.shelf not in self.library.shelves():
+            self.shelf = DEFAULT_SHELF  # 書櫃被刪掉了
+        books = self.library.books(shelf=None if query else self.shelf, order=self.order,
+                                   descending=self.descending, colors=sorted(self.colors))
         if query:
-            books = [b for b in books if query in b.title.lower() or query in b.author.lower()]
-        self.view.empty_hint = tr("找不到「{query}」", query=self.search.text().strip()) if query else empty_hint()
+            books = [b for b in books if query in b.title.casefold() or query in b.author.casefold()]
+        if query:
+            hint = tr("找不到「{query}」", query=self.search.text().strip())
+        elif self.colors:
+            hint = tr("這裡沒有{colors}標籤的書", colors=shelf_tags.names(self.colors))
+        elif self.shelf not in (None, DEFAULT_SHELF):
+            hint = tr("「{shelf}」還是空的：把 PDF 拖到這裡，或在書上按右鍵「移到書櫃」", shelf=self.shelf)
+        else:
+            hint = empty_hint()
+        self.view.empty_hint = hint
         self.view.set_books(books)
-        self.list.empty_hint = self.view.empty_hint
-        self.list.set_books(books)
-        self.bar.set_title(tr("搜尋全部書架") if query else display_shelf(self.shelf))
+        self.list.empty_hint = hint
+        self.list.set_books(books, self.order, self.descending)
+        if query:
+            title = tr("搜尋全部書櫃")
+        elif self.shelf is None:
+            title = tr("全部書櫃")
+        else:
+            title = display_shelf(self.shelf)
+        self.bar.set_title(title)
+        self.btn_title.setText(self.btn_title.fontMetrics().elidedText(
+            title, Qt.TextElideMode.ElideRight, TITLE_MAX_W) + " ▾")
+        self.btn_title.updateGeometry()
 
     def _duplicate(self, _path: str, book_id: str) -> None:
-        """重複匯入：切到那本書所在的書架再閃，不然看不到是哪一本。"""
+        """重複匯入：切到那本書所在的書櫃再閃，不然看不到是哪一本。"""
         self.search.clear()
-        self._switch_shelf(self.library.get(book_id).shelf)
+        self.color_filter.set_selected(set())
+        if self.shelf is not None:
+            self._switch_shelf(self.library.get(book_id).shelf)
         self.view.flash(book_id)
 
     def _import_finished(self, book_id: str) -> None:
@@ -526,6 +588,10 @@ class ShelfWindow(QWidget):
     def resizeEvent(self, ev) -> None:
         super().resizeEvent(ev)
         self.view._layout()
+        narrow = self.width() < 900  # 最小視窗（640）時上方列放不下：搜尋框縮短、設定只留齒輪
+        self.search.setFixedWidth(120 if narrow else 180)
+        self.btn_settings.setText("⚙" if narrow else "⚙ " + tr("設定"))
+        self.btn_settings.updateGeometry()
 
     # ---- 匯入 -----------------------------------------------------------
     def choose_files(self) -> None:
@@ -535,7 +601,7 @@ class ShelfWindow(QWidget):
             self.import_paths(paths)
 
     def import_paths(self, paths) -> None:
-        n = self.importer.import_files(paths, shelf=self.shelf)
+        n = self.importer.import_files(paths, shelf=self.shelf or DEFAULT_SHELF)
         skipped = len(paths) - n
         if n:
             show_toast(self, tr("正在匯入 {n} 本書…", n=n) + (tr("（略過 {skipped} 個不支援的檔案）", skipped=skipped) if skipped else ""))
@@ -570,6 +636,9 @@ class ShelfWindow(QWidget):
     def keyPressEvent(self, ev) -> None:
         if ev.key() == Qt.Key.Key_Escape and self.view.editing:
             self.set_editing(False)
+        elif ev.key() == Qt.Key.Key_F and ev.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.search.setFocus()
+            self.search.selectAll()
         else:
             super().keyPressEvent(ev)
 
@@ -580,7 +649,7 @@ class ShelfWindow(QWidget):
             return
         box = QMessageBox(QMessageBox.Icon.Question, tr("刪除書本"),
                           tr("要從書櫃移除「{title}」嗎？\n\n"
-                             "之後可以從「書架」選單的「還原移除的書」整本救回，劃記與計算紙也會一起回來。", title=book.title),
+                             "之後可以從「檢視」選單的「還原移除的書」整本救回，劃記與計算紙也會一起回來。", title=book.title),
                           QMessageBox.StandardButton.Cancel, self)
         delete_btn = box.addButton(tr("移除"), QMessageBox.ButtonRole.DestructiveRole)
         box.exec()
@@ -600,6 +669,9 @@ class ShelfWindow(QWidget):
 
     # ---- 選單 -----------------------------------------------------------
     def _context_menu(self, book_id: str, global_pos: QPointF) -> None:
+        self.build_context_menu(book_id).exec(global_pos.toPoint())
+
+    def build_context_menu(self, book_id: str) -> QMenu:
         book = self.library.get(book_id)
         menu = QMenu(self)
         ready = book.status == "ready"
@@ -611,13 +683,20 @@ class ShelfWindow(QWidget):
         act.setEnabled(ready)
         act.triggered.connect(lambda: self.edit_cover(book_id))
         menu.addAction(tr("重新命名…")).triggered.connect(lambda: self._rename(book_id))
-        move = menu.addMenu(tr("移到書架"))
+        tag = menu.addMenu(shelf_tags.icon(book.color) if book.color else shelf_tags.icon(""), tr("顏色標籤"))
+        for key in (*COLORS, ""):
+            if not key:
+                tag.addSeparator()
+            # 有圖示的項目勾選記號會被圓點蓋掉（Windows 樣式），所以目前的顏色在字後面打勾
+            a = tag.addAction(shelf_tags.icon(key), shelf_tags.name(key) + ("  ✓" if book.color == key else ""))
+            a.triggered.connect(lambda _=False, k=key: self._set_color(book_id, k))
+        move = menu.addMenu(tr("移到書櫃"))
         for name in self.library.shelves():
             a = move.addAction(display_shelf(name))
             a.setEnabled(name != book.shelf)
             a.triggered.connect(lambda _=False, n=name: self._move(book_id, n))
         move.addSeparator()
-        move.addAction(tr("新書架…")).triggered.connect(lambda: self._move_new(book_id))
+        move.addAction(tr("新書櫃…")).triggered.connect(lambda: self._move_new(book_id))
         act = menu.addAction(tr("設定印刷頁碼…"))
         act.setEnabled(ready)
         act.triggered.connect(lambda: self._page_offset(book_id))
@@ -630,7 +709,7 @@ class ShelfWindow(QWidget):
         menu.addAction(tr("在檔案總管中顯示")).triggered.connect(lambda: _reveal(book.file_path))
         menu.addSeparator()
         menu.addAction(tr("移除…")).triggered.connect(lambda: self.confirm_delete(book_id))
-        menu.exec(global_pos.toPoint())
+        return menu
 
     def edit_cover(self, book_id: str) -> None:
         from .cover_editor import CoverEditor
@@ -704,9 +783,55 @@ class ShelfWindow(QWidget):
         show_toast(self, tr("已移到「{shelf}」", shelf=display_shelf(shelf)))
 
     def _move_new(self, book_id: str) -> None:
-        name, ok = QInputDialog.getText(self, tr("新書架"), tr("書架名稱（例如：大二上）："))
-        if ok and name.strip():
-            self._move(book_id, name.strip())
+        name = self._ask_shelf_name(tr("新書櫃"))
+        if name:
+            self._move(book_id, name)
+
+    def _set_color(self, book_id: str, color: str) -> None:
+        self.library.set_color(book_id, color)
+        self.reload()
+
+    def _ask_shelf_name(self, caption: str, current: str = "") -> str | None:
+        """問書櫃名稱並先建好；取消或名稱不行（提示原因）回傳 None。改名時 current 是原名。"""
+        name, ok = QInputDialog.getText(self, caption, tr("書櫃名稱（例如：生物、數學、論文）："), text=current)
+        if not ok or not name.strip():
+            return None
+        try:
+            if current:
+                return self.library.rename_shelf(current, name)
+            return self.library.add_shelf(name)
+        except LibraryError as exc:
+            show_toast(self, str(exc), 3000)
+            return None
+
+    def new_shelf(self) -> None:
+        name = self._ask_shelf_name(tr("新增書櫃"))
+        if name:
+            self._switch_shelf(name)
+            show_toast(self, tr("已新增「{shelf}」：把 PDF 拖進來，或在書上按右鍵「移到書櫃」", shelf=name), 3500)
+
+    def rename_shelf(self) -> None:
+        if self.shelf in (None, DEFAULT_SHELF):
+            return
+        name = self._ask_shelf_name(tr("重新命名書櫃"), self.shelf)
+        if name:
+            self._switch_shelf(name)
+
+    def delete_shelf(self) -> None:
+        if self.shelf in (None, DEFAULT_SHELF):
+            return
+        n = self.library.shelf_counts().get(self.shelf, 0)
+        text = tr("要刪除書櫃「{shelf}」嗎？", shelf=self.shelf)
+        if n:
+            text += "\n\n" + tr("裡面的 {n} 本書不會刪掉，會搬回「{home}」。", n=n, home=display_shelf(DEFAULT_SHELF))
+        box = QMessageBox(QMessageBox.Icon.Question, tr("刪除書櫃"), text, QMessageBox.StandardButton.Cancel, self)
+        btn = box.addButton(tr("刪除書櫃"), QMessageBox.ButtonRole.DestructiveRole)
+        box.exec()
+        if box.clickedButton() is btn:
+            name = self.shelf
+            self.library.delete_shelf(name)
+            self._switch_shelf(DEFAULT_SHELF)
+            show_toast(self, tr("已刪除書櫃「{shelf}」", shelf=name))
 
     def _page_offset(self, book_id: str) -> None:
         book = self.library.get(book_id)
@@ -719,20 +844,61 @@ class ShelfWindow(QWidget):
             self.library.set_page_offset(book_id, value - 1)
             show_toast(self, tr("已設定：檔案第 {value} 頁是課本第 1 頁", value=value))
 
-    def _shelf_menu(self) -> None:
+    def build_shelves_menu(self) -> QMenu:
+        """中間書櫃名稱的下拉選單：全部書櫃、每個書櫃（附本數）、新增／改名／刪除。"""
         menu = QMenu(self)
+        counts = self.library.shelf_counts()
+        a = menu.addAction(tr("全部書櫃") + f"\t{sum(counts.values())}")
+        a.setCheckable(True)
+        a.setChecked(self.shelf is None)
+        a.triggered.connect(lambda: self._switch_shelf(None))
+        menu.addSeparator()
         for name in self.library.shelves():
-            a = menu.addAction(display_shelf(name))
+            a = menu.addAction(f"{display_shelf(name)}\t{counts.get(name, 0)}")
             a.setCheckable(True)
             a.setChecked(name == self.shelf)
             a.triggered.connect(lambda _=False, n=name: self._switch_shelf(n))
         menu.addSeparator()
-        sort = menu.addMenu(tr("排序"))
+        menu.addAction(tr("＋ 新增書櫃…")).triggered.connect(self.new_shelf)
+        custom = self.shelf not in (None, DEFAULT_SHELF)
+        a = menu.addAction(tr("重新命名這個書櫃…"))
+        a.setEnabled(custom)
+        a.triggered.connect(self.rename_shelf)
+        a = menu.addAction(tr("刪除這個書櫃…"))
+        a.setEnabled(custom)
+        a.triggered.connect(self.delete_shelf)
+        return menu
+
+    def _shelves_menu(self) -> None:
+        menu = self.build_shelves_menu()
+        pos = self.btn_title.mapToGlobal(self.btn_title.rect().bottomLeft())
+        menu.exec(pos)
+
+    def build_view_menu(self) -> QMenu:
+        """「檢視」選單：排序、升降冪、顏色篩選、清單檢視、還原移除的書。"""
+        menu = QMenu(self)
+        menu.addAction(tr("排序")).setEnabled(False)  # 當小標題（addSection 在 Windows 樣式不顯示文字）
         for key, label in SORT_LABELS.items():
-            a = sort.addAction(label)
+            a = menu.addAction(label)
             a.setCheckable(True)
             a.setChecked(key == self.order)
             a.triggered.connect(lambda _=False, k=key: self._set_order(k))
+        menu.addSeparator()
+        desc_label, asc_label = direction_labels(self.order)
+        for desc, label in ((True, desc_label), (False, asc_label)):
+            a = menu.addAction(label)
+            a.setCheckable(True)
+            a.setChecked(self.descending == desc)
+            a.triggered.connect(lambda _=False, d=desc: self._set_descending(d))
+        menu.addSeparator()
+        colors = menu.addMenu(tr("顏色篩選"))
+        for key in COLORS:
+            a = colors.addAction(shelf_tags.icon(key), shelf_tags.name(key) + ("  ✓" if key in self.colors else ""))
+            a.triggered.connect(lambda _=False, k=key: self.color_filter.set_selected(self.colors ^ {k}))
+        colors.addSeparator()
+        a = colors.addAction(tr("顯示全部顏色"))
+        a.setEnabled(bool(self.colors))
+        a.triggered.connect(lambda: self.color_filter.set_selected(set()))
         a = menu.addAction(tr("清單檢視"))
         a.setCheckable(True)
         a.setChecked(self.pages.currentWidget() is self.list)
@@ -742,7 +908,10 @@ class ShelfWindow(QWidget):
         trash.setEnabled(bool(items))
         for folder, title in items:
             trash.addAction(title).triggered.connect(lambda _=False, f=folder: self._restore(f))
-        menu.exec(self.btn_shelf.mapToGlobal(self.btn_shelf.rect().bottomLeft()))
+        return menu
+
+    def _shelf_menu(self) -> None:
+        self.build_view_menu().exec(self.btn_shelf.mapToGlobal(self.btn_shelf.rect().bottomLeft()))
 
     def _restore(self, folder: Path) -> None:
         try:
@@ -753,15 +922,32 @@ class ShelfWindow(QWidget):
         except (LibraryError, OSError, ValueError, KeyError) as exc:
             show_toast(self, tr("還原失敗：{error}", error=exc), 4000)
             return
-        self._switch_shelf(book.shelf)
+        if self.shelf is not None:
+            self._switch_shelf(book.shelf)
+        else:
+            self.reload()
         show_toast(self, tr("已還原「{title}」", title=book.title))
 
-    def _switch_shelf(self, name: str) -> None:
+    def _switch_shelf(self, name: str | None) -> None:
         self.shelf = name
+        self.library.set_setting("shelf_current", name)
         self.reload()
 
     def _set_order(self, key: str) -> None:
+        """換排序方式時方向回到習慣的：日期新的在前、書名 A→Z。"""
         self.order = key
+        self.descending = key != "title"
+        self.library.set_setting("shelf_order", key)
+        self.library.set_setting("shelf_desc", self.descending)
+        self.reload()
+
+    def _set_descending(self, on: bool) -> None:
+        self.descending = on
+        self.library.set_setting("shelf_desc", on)
+        self.reload()
+
+    def _colors_changed(self, keys: set) -> None:
+        self.colors = set(keys)
         self.reload()
 
 

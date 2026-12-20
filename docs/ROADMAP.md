@@ -37,6 +37,7 @@
 - [x] MVP 自訂封面：選圖片裁切、指定書中某頁、或產生布面燙金書皮（M1；tests/test_shelf.py、spikes/shelf_preview.py 截圖）
 - [x] MVP 閱讀進度（封面底部金線）、未讀「新」緞帶，依最近閱讀／書名／加入時間排序（M1）
 - [x] v1 多個書架（依學期或科目）與書名搜尋（右鍵「移到書架」、書架選單、書名／作者搜尋全部書架、還原移除的書、清單檢視；tests/test_shelf.py、test_library.py）
+- [x] 書櫃清單下拉切換、自己新增／改名／刪除書櫃（生物、數學、論文…）；書本顏色標籤（黃藍綠紅紫）與顏色篩選；最後開啟／書名／加入時間升降冪排序（D42；tests/test_shelf.py、test_library.py）
 - [x] v1 打包匯出：PDF + 劃記 + 計算紙 + 錯題本合成一個 .notex 檔，拖回書櫃即可匯入（tests/test_bundle.py）
 
 ### 閱讀

@@ -54,7 +54,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 444 項（443 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 451 項（450 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -67,6 +67,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 
 - **UI 美化完成（2026-12-18）**：亞麻桌面與書頁厚度（skin.paint_desk）、木紋皮紋重做、固定淺色主題（ui/theme.py）。
 - **M5（2026-12-18）**：驗收情境 8 步全過、EXE 自檢通過；安裝檔只有腳本。
+- **書櫃整理（2026-12-20，D42）**：書櫃下拉清單（全部書櫃、新增／改名／刪除，空書櫃也能先建）、顏色標籤（黃藍綠紅紫，右鍵）與上方顏色篩選圓點、最後開啟／書名（自然排序）／加入時間升降冪；schema v10（books.color、shelves 表）。
 - **v1 第一批（2026-12-18）**：書櫃搜尋與還原移除的書、書內搜尋（Ctrl+F）、筆記清單、紙張顏色、翻頁速度、Shift 直線、匯出含劃記的 PDF、書內連結與返回。
 - **v1 第二到四批（2026-12-18）**：圖形工具、套索、局部擦除；截圖標註書名頁碼、錯題本、圖表貼到書頁；
   清單檢視、.notex 打包檔、參考小窗、裁掉白邊、便利貼「+N」、頁邊延伸計算區。截圖：`spikes\batch4_preview.py`。

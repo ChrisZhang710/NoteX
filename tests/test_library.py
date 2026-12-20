@@ -130,7 +130,8 @@ def test_upgrade_v7_keeps_notes_and_adds_ink(tmp_path, sample_pdf):
     AnnotationStore(lib, book.id).save_note(Note.new("p0", "sticky", 10, 20, "舊的"))
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
-    db.executescript("ALTER TABLE notes DROP COLUMN ink; DROP TABLE ocr_memory; PRAGMA user_version=7;")
+    db.executescript("ALTER TABLE notes DROP COLUMN ink; DROP TABLE ocr_memory; DROP TABLE shelves; "
+                     "ALTER TABLE books DROP COLUMN color; PRAGMA user_version=7;")
     db.close()
     lib = Library(tmp_path / "lib")
     store = AnnotationStore(lib, book.id)
@@ -151,7 +152,7 @@ def test_upgrade_from_schema_v1(tmp_path, sample_pdf):
     lib.close()
     db = sqlite3.connect(tmp_path / "lib" / "library.db")
     db.executescript("DROP TABLE bookmarks; DROP TABLE strokes; DROP TABLE notes; DROP TABLE cells; DROP TABLE settings; DROP TABLE snips; "
-                     "DROP TABLE ocr_memory; "
+                     "DROP TABLE ocr_memory; DROP TABLE shelves; ALTER TABLE books DROP COLUMN color; "
                      "ALTER TABLE pages DROP COLUMN ext_right; ALTER TABLE pages DROP COLUMN ext_bottom; PRAGMA user_version=1;")
     db.close()
     lib = Library(tmp_path / "lib")
@@ -314,3 +315,81 @@ def test_restore_covers_every_book_table(lib):
     names = [r[0] for r in lib._db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
     owned = {t for t in names if any(c[1] == "book_id" for c in lib._db.execute(f"PRAGMA table_info({t})"))}
     assert owned == set(lib._BOOK_TABLES)
+
+
+def _fake_books(lib, tmp_path, titles):
+    out = []
+    for title in titles:
+        p = tmp_path / f"{title}.pdf"
+        p.write_bytes(b"%PDF fake " + title.encode())
+        out.append(lib.add_file(p))
+        time.sleep(0.002)  # 加入時間要分得出先後
+    return out
+
+
+def test_upgrade_v9_keeps_shelves(tmp_path, sample_pdf):
+    """v9 → v10：書已經用到的書櫃搬進書櫃表，書都沒有顏色。"""
+    import sqlite3
+
+    lib = Library(tmp_path / "lib")
+    book = lib.add_file(sample_pdf)
+    lib.move_to_shelf(book.id, "大二上")
+    lib.close()
+    db = sqlite3.connect(tmp_path / "lib" / "library.db")
+    db.executescript("DROP TABLE shelves; ALTER TABLE books DROP COLUMN color; PRAGMA user_version=9;")
+    db.close()
+    lib = Library(tmp_path / "lib")
+    assert lib.shelves() == ["我的書櫃", "大二上"] and lib.get(book.id).color == ""
+    lib.close()
+
+
+def test_sort_orders_and_colors(tmp_path):
+    lib = Library(tmp_path / "lib")
+    b2, b10, ba, bb = _fake_books(lib, tmp_path, ["第2冊", "第10冊", "apple", "Banana"])
+    titles = lambda **kw: [b.title for b in lib.books(**kw)]  # noqa: E731
+    assert titles(order="title") == ["apple", "Banana", "第2冊", "第10冊"]  # 自然排序、不分大小寫
+    assert titles(order="title", descending=True) == ["第10冊", "第2冊", "Banana", "apple"]
+    assert titles(order="added") == ["Banana", "apple", "第10冊", "第2冊"]
+    assert titles(order="added", descending=False) == ["第2冊", "第10冊", "apple", "Banana"]
+    lib.record_reading(b10.id, "p0", 0.1)
+    assert titles()[0] == "第10冊"  # 預設：最後開啟的在最前面
+    assert titles(descending=False)[-1] == "第10冊"
+    lib.set_color(ba.id, "red")
+    lib.set_color(b2.id, "blue")
+    assert titles(order="title", colors=["red", "blue"]) == ["apple", "第2冊"]
+    assert titles(order="title", colors=["green"]) == []
+    lib.set_color(ba.id, "")
+    assert lib.get(ba.id).color == ""
+    with pytest.raises(LibraryError):
+        lib.set_color(ba.id, "pink")
+    with pytest.raises(LibraryError):
+        lib.books(order="size")
+    lib.close()
+
+
+def test_shelf_add_rename_delete(tmp_path):
+    lib = Library(tmp_path / "lib")
+    (book,) = _fake_books(lib, tmp_path, ["電磁學"])
+    assert lib.add_shelf("  生物  ") == "生物"
+    lib.add_shelf("數學")
+    assert lib.shelves() == ["我的書櫃", "生物", "數學"]  # 空的書櫃也在，照建立先後
+    for bad in ("生物", "我的書櫃", "   ", "長" * 41):
+        with pytest.raises(LibraryError):
+            lib.add_shelf(bad)
+    lib.move_to_shelf(book.id, "數學")
+    assert lib.shelf_counts() == {"數學": 1}
+    assert lib.rename_shelf("數學", "物理") == "物理"
+    assert lib.get(book.id).shelf == "物理" and lib.shelves() == ["我的書櫃", "生物", "物理"]
+    with pytest.raises(LibraryError):
+        lib.rename_shelf("物理", "生物")
+    with pytest.raises(LibraryError):
+        lib.rename_shelf("我的書櫃", "主書櫃")
+    assert lib.delete_shelf("物理") == 1
+    assert lib.get(book.id).shelf == "我的書櫃" and lib.shelves() == ["我的書櫃", "生物"]
+    with pytest.raises(LibraryError):
+        lib.delete_shelf("我的書櫃")
+    lib.move_to_shelf(book.id, "化學")  # 右鍵「新書櫃…」：沒有的書櫃順便建起來
+    lib.close()
+    again = Library(tmp_path / "lib")
+    assert again.shelves() == ["我的書櫃", "生物", "化學"]
+    again.close()

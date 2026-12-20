@@ -44,7 +44,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/mathx/latex.py` | ✅ | LaTeX → SVG → QImage；`split_text_math` 切文字與公式 |
 | `notex/mathx/kernel.py` | ✅ | KernelSession：啟動、執行、中斷、重啟；bootstrap 預載 SymPy 等 |
 | `notex/mathx/kernel_entry.py` | ✅ | `--kernel` 子行程進入點 |
-| `notex/core/library.py` | ✅ | 書庫：SQLite（WAL、user_version 做 schema 版本）、複製檔案、重複偵測（sha1）、改名、移書架、進度、刪除到 trash |
+| `notex/core/library.py` | ✅ | 書庫：SQLite（WAL、user_version 做 schema 版本）、複製檔案、重複偵測（sha1）、改名、書櫃（新增／改名／刪除）、顏色標籤、排序（自然排序、升降冪）、進度、刪除到 trash |
 | `notex/core/importer.py` | ✅ | BookImporter：背景執行緒依序匯入（複製 → 渲染行程讀頁數 → 渲染第一頁當封面）；render_page_image、save_cover |
 | `notex/ui/shelf.py` | ✅ | ShelfWindow（工具列、拖放、右鍵選單、刪除確認）＋ ShelfView（QPainter 畫整面書櫃） |
 | `notex/ui/chrome.py` | ✅ | MetalBar 金屬工具列、MetalButton（一般／返回箭頭／完成）、Toast 提示 |
@@ -63,6 +63,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/core/shape_fit.py` | ✅ | 手繪圖形校正（純函式）：依弧長重新取樣，認直線、圓、橢圓、方形／長方形，誤差都除以圖形大小 |
 | `notex/core/bundle.py` | ✅ | .notex 打包檔匯出／匯入（zip；匯入走 Library.restore，只收認得的檔名） |
 | `notex/ui/shelf_list.py` | ✅ | ShelfList：書櫃的清單檢視 |
+| `notex/ui/shelf_tags.py` | ✅ | 書本顏色標籤（D42）：五個顏色與名稱、上方的顏色篩選圓點、選單用的圓點圖示 |
 | `notex/ui/ref_window.py` | ✅ | RefWindow：釘選參考頁的浮動小窗；上方一排縮放、符合寬度、整頁、回到這頁，拖動平移、Ctrl＋滾輪縮放 |
 | `notex/translate.py` | ✅ | 選字翻譯（D39）：Google 翻譯免金鑰端點、解析回覆（譯文、單字的詞性與音標）、劍橋字典網址 |
 | `notex/ui/text_select.py`、`notex/ui/translate_popup.py` | ✅ | 選字工具（字的位置來自渲染行程 `words`；字以外的地方拉框）與翻譯小窗 |
@@ -121,7 +122,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 
 | 資料表 | 主要欄位 | 說明 |
 | --- | --- | --- |
-| books | id、title、author、shelf、file_name、sha1、page_count、status（importing/ready/error）、error、added_at、last_opened_at、last_page_key、zoom、progress、page_offset、cover_kind、cover_meta、cover_rev | **已實作（schema v1，見 notex/core/library.py）**。page_offset：PDF 沒有頁碼標籤時，印刷頁碼 = 實體頁序 + 1 − page_offset |
+| books | id、title、author、shelf、file_name、sha1、page_count、status（importing/ready/error）、error、added_at、last_opened_at、last_page_key、zoom、progress、page_offset、cover_kind、cover_meta、cover_rev、color | **已實作（schema v1，見 notex/core/library.py；color 是 v10 的顏色標籤）**。page_offset：PDF 沒有頁碼標籤時，印刷頁碼 = 實體頁序 + 1 − page_offset |
 | pages | book_id、page_key、ord（REAL，方便插入）、kind（pdf / grid / blank）、source_page、ext_right、ext_bottom（頁邊延伸，schema v7） | **已實作**。閱讀順序；插入的方格紙頁也是一頁。page_key 是固定字串（原書頁用 `p<index>`，插入頁用 uuid），插頁後舊劃記不會錯位 |
 | strokes | id、page_key、tool、color、width、points（blob）、bbox、created_at | points = 每點 (x, y, pressure) 的 float32 little-endian；座標是 PDF 頁面單位（point） |
 | notes | id、page_key、kind（sticky / textbox）、x、y、w、body、color、edge、pinned、ink | body 是含 LaTeX 的原始文字，標題取第一行；edge = 標籤貼在哪一側頁緣；ink（schema v8）＝便利貼手寫 JSON，卡片像素座標（見 ui/notes.py） |
@@ -130,6 +131,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | cells | id、book_id、page_key、ord、kind（python / latex）、source、output（json）、status | **已實作（schema v4）**。計算紙 |
 | snips | id、book_id、page_key、title、done、created_at | **已實作（schema v6）**。錯題本；圖檔在書的資料夾 snips/<id>.png |
 | settings | key、value（JSON） | **已實作（schema v5）**。介面設定：math_open、math_width、math_paper |
+| shelves | name、created_at | **已實作（schema v10，D42）**。使用者建的書櫃（可以是空的）；預設書櫃「我的書櫃」不在表裡 |
 | ocr_memory | created_at、vector（float16 特徵）、top（模型原本第一名）、tex（使用者最後用的）、png、ink（筆跡 JSON） | **已實作（schema v9，D36）**。辨識修正的記憶，最多 1000 筆；設定 ocr_learn=false 時不記 |
 
 ## 座標慣例
