@@ -71,6 +71,26 @@ def test_tr_switches_language(monkeypatch):
         i18n.set_language("zh_TW")
 
 
+def test_qt_buttons_follow_chinese_ui():
+    """中文介面：Qt 自己的按鈕（QMessageBox、QInputDialog 的取消、是／否）也是中文，不會冒出 Cancel。"""
+    from PySide6.QtCore import QCoreApplication
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    try:
+        i18n.set_language("en")
+        assert not i18n.install_qt_translations(app)  # 英文介面不用裝
+        i18n.set_language("zh_TW")
+        assert i18n.install_qt_translations(app)
+        assert QCoreApplication.translate("QPlatformTheme", "Cancel") == "取消"
+        assert QCoreApplication.translate("QPlatformTheme", "&Yes") != "&Yes"
+    finally:
+        for t in i18n._qt_translators:
+            app.removeTranslator(t)
+        i18n._qt_translators.clear()
+        i18n.set_language("zh_TW")
+
+
 @pytest.mark.parametrize("lang", ["zh_TW", "en"])
 def test_main_windows_build_in_both_languages(lang, tmp_path):
     """兩種語言都能建出書櫃與設定視窗（翻譯裡的 {參數} 打錯會在這裡炸）。"""
@@ -99,3 +119,34 @@ def test_main_windows_build_in_both_languages(lang, tmp_path):
         lib.close()
     finally:
         i18n.set_language("zh_TW")
+
+
+@pytest.mark.parametrize("lang", ["zh_TW", "en"])
+def test_side_panel_headers_fit_at_minimum_width(lang, tmp_path):
+    """手寫計算、計算紙、問 AI 拉到最窄時，標頭的標題和面板裡的按鈕都不會被擠扁（英文字比較長）。"""
+    from PySide6.QtWidgets import QApplication, QLabel, QPushButton
+
+    from notex.core.library import Library
+    from notex.mathx.worker import KernelWorker
+    from notex.ui.ai_panel import AiPanel
+    from notex.ui.hw_panel import HandwritingPanel
+    from notex.ui.math_panel import MathPanel
+
+    try:
+        i18n.set_language(lang)
+        lib = Library(tmp_path / "lib")
+        kernel = KernelWorker()
+        for panel in (HandwritingPanel(lib, kernel), MathPanel(lib, kernel), AiPanel(lib)):
+            panel.resize(panel.minimumWidth(), 700)
+            panel.show()
+            for _ in range(5):
+                QApplication.processEvents()
+            head = panel.layout().itemAt(0).widget()
+            for w in head.findChildren(QLabel) + panel.findChildren(QPushButton):
+                if w.sizePolicy().horizontalPolicy().name in ("Ignored", "Expanding") or not w.isVisible():
+                    continue
+                assert w.width() >= w.sizeHint().width() - 1, (lang, type(panel).__name__, w.text(), w.width())
+            panel.close()
+    finally:
+        i18n.set_language("zh_TW")
+

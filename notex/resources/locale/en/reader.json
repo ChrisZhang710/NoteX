@@ -19,7 +19,6 @@
   "計算紙": "Scratch paper",
   "Python／SymPy 計算紙（Ctrl+M）": "Python/SymPy scratchpad (Ctrl+M)",
   "顯示 ▾": "View ▾",
-  "紙張顏色、翻頁動畫、截圖標註": "Paper colour, page-turn animation, snip captions",
   "問 AI": "Ask AI",
   "內建 AI 問答（Ctrl+J）；截圖並問 Ctrl+Shift+A": "Built-in AI chat (Ctrl+J); snip and ask: Ctrl+Shift+A",
   "手寫計算": "Handwriting",
@@ -48,7 +47,6 @@
   "截圖並問 AI（Ctrl+Shift+A）": "Snip and ask AI (Ctrl+Shift+A)",
   "框選公式轉 LaTeX／計算（Ctrl+Shift+F）": "Select a formula → LaTeX / compute (Ctrl+Shift+F)",
   "手寫算式辨識（套索圈起後 Ctrl+Shift+R）": "Recognize handwritten math (lasso it, then Ctrl+Shift+R)",
-  "釘成參考小窗": "Pin as reference window",
   "匯出含劃記的 PDF…": "Export PDF with annotations…",
   "手形": "Hand",
   "鋼筆": "Pen",
@@ -128,5 +126,7 @@
   "浮動": "Float",
   "停靠": "Dock",
   "{title}（檔案第 {i} / {n} 頁）": "{title} (page {i} of {n} in the file)",
-  "這本書沒有目錄": "This book has no table of contents"
+  "這本書沒有目錄": "This book has no table of contents",
+  "顯示參考小窗（Ctrl+Shift+P）": "Show reference window (Ctrl+Shift+P)",
+  "紙張顏色、翻頁動畫、參考小窗、截圖標註": "Paper colour, page-turn animation, reference window, snip captions"
 }

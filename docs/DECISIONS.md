@@ -179,6 +179,20 @@
 - 開關兩支筆共用（鋼筆、螢光筆），便利貼手寫板也跟著；手寫計算板不套用（會害辨識）。開關畫成 iOS 撥動開關，
   視窗矮時改成亮起來的單字小籤。設定存在書庫 settings 的 pen_snap。
 
+## D44 2026-12-21 參考小窗即時跟著筆跡；Qt 內建按鈕中文化；窄面板不擠扁按鈕
+- 參考小窗留著沒有劃記的底圖（RefWindow.base）。主視窗的劃記變了（annotations_changed）而小窗正好看著那頁，
+  或紙色換了，就把劃記重疊到底圖上換圖（refresh：位置、縮放不動）。等 80 ms 才做，連續寫字不會每筆重畫；
+  別頁的劃記不碰。疊劃記用 annot.paint_snip（與截圖相同），一張 3 倍的頁約幾十 ms。
+- 「釘成參考小窗」改名「顯示參考小窗」，頁面右鍵與「顯示 ▾」都有，快捷鍵 Ctrl+Shift+P。
+- 中文介面裡 QMessageBox.question、QInputDialog 的按鈕原本是英文（Yes／Cancel）：Qt 預設沒有中文翻譯。
+  啟動時裝 PySide6 內附的 qtbase_zh_TW.qm（i18n.install_qt_translations；英文介面不裝）。selftest 多一項
+  qt_translations 確認打包後那個檔案在、翻得出「取消」。
+- 右側三個面板原本固定最窄 300：英文的標頭按鈕比較長，被擠到字切掉。改成最窄＝max(300, 標頭與按鈕列的最小寬度)
+  （math_panel.fit_to_header；說明文字是 Ignored，不算）。手寫板下面的按鈕放不下一列時分兩列（hw_panel._ButtonBar），
+  兩列時綠色按鈕內距縮小。按鈕文字有 & 時要寫成 &&（不然 Qt 當成快捷鍵記號，「Snip & ask」會變「Snip _ask」）。
+- 檢查翻譯：tests/test_i18n.py 看 tr("字面字串")；spikes/i18n_sweep.py 打開每個視窗、選單、對話框看實際顯示的字
+  （英文介面列出還有中文的、中文介面列出整段英文的）；自己畫的元件要截圖看。
+
 ## D43 2026-12-20 手寫聯立方程式；參考小窗可以換頁、看目錄、停靠在書頁下方
 - 聯立方程式：手寫的大括號，模型實際輸出是 \{\begin{matrix}5 x+2=6 \\ 4 x-3=2 \end{matrix}（有時後面多一個 \}），
   含 \begin{matrix} 就走矩陣計算，矩陣格子裡有等號所以「看不懂」。hw_compute._system 先檢查：整條是

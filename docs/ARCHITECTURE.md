@@ -70,7 +70,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/ocr.py`、`notex/resources/ocr/winocr.ps1` | ✅ | 框選圖片的文字辨識（D40、D41）：PowerShell 跑 Windows 內建 Windows.Media.Ocr，逐字合併中日韓與英文結果、直的框轉 90 度、語言包檢查 |
 | `notex/ui/settings.py` | ✅ | 設定視窗（D38）：外觀、語言、打字字型（匯入字型檔）、Python 套件資料夾與 pip 安裝、核心啟動程式碼 |
 | `notex/prefs.py` | ✅ | 這台電腦的偏好設定（%LOCALAPPDATA%\NoteX\prefs.json）：主題、語言、字型、啟動程式碼；子行程也讀它 |
-| `notex/i18n.py`、`notex/resources/locale/en/*.json` | ✅ | 介面語言：`tr("中文原文")` 查英文翻譯，原文就是鍵；tests/test_i18n.py 檢查每個 tr 都有翻譯 |
+| `notex/i18n.py`、`notex/resources/locale/en/*.json` | ✅ | 介面語言：`tr("中文原文")` 查英文翻譯，原文就是鍵；tests/test_i18n.py 檢查每個 tr 都有翻譯；install_qt_translations 裝 Qt 自己的中文（是／否、取消）；spikes/i18n_sweep.py 掃實際畫面 |
 | `notex/ui/lasso.py` | ✅ | Lasso：選取狀態、移動、縮放、刪除（由 Annotator 轉交事件） |
 | `notex/ui/links.py` | ✅ | LinkLayer：書頁連結的命中、停留預覽、點擊；外部網址只收 http／https／mailto 且先詢問 |
 | `notex/ui/tint.py` | ✅ | 紙張顏色（米白、護眼綠、夜間）與夜間筆跡換色 |

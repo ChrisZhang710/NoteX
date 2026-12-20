@@ -51,6 +51,19 @@ def run_selftest() -> int:
         finally:
             client.shutdown()
 
+    def qt_translations():
+        # 打包後 Qt 自己的中文翻譯（是／否、取消）要在：不然中文介面的對話框按鈕是英文
+        from PySide6.QtCore import QLibraryInfo, QTranslator
+
+        path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+        t = QTranslator()
+        if not t.load("qtbase_zh_TW", path):
+            raise RuntimeError(f"找不到 qtbase_zh_TW.qm：{path}")
+        cancel = t.translate("QPlatformTheme", "Cancel")
+        if cancel != "取消":
+            raise RuntimeError(f"翻譯不對：{cancel!r}")
+        return cancel
+
     def latex():
         from .mathx.latex import render_latex
 
@@ -207,6 +220,7 @@ def run_selftest() -> int:
     _check(results, "text_ocr", text_ocr)
     _check(results, "ai_clients", ai_clients)
     _check(results, "icons", icons)
+    _check(results, "qt_translations", qt_translations)
 
     ok = all(r["ok"] for r in results.values())
     results["all_ok"] = ok

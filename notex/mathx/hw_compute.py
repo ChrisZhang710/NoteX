@@ -195,7 +195,7 @@ def compute(tex: str, mode: str = "auto") -> dict:
         if not sols:
             none = tr("無解")
             why = _each_alone(eqs, syms) if len(eqs) > 1 else ""
-            return {"ok": True, "kind": "solve", "display": f"${_shown(body)}$　{none}" + (f"（{why}）" if why else ""),
+            return {"ok": True, "kind": "solve", "display": f"${_shown(body)}$　{none}" + (_paren(why) if why else ""),
                     "paste": none, "full": full_line(body, none)}
         if len(syms) == 1:
             s = syms[0]
@@ -219,6 +219,10 @@ _SYSTEM = re.compile(r"^(?:\\left\s*)?(?:\\\{|\\lbrace|\{)?\s*"
                      r"(?P<body>.*?)\\end\{(?P=env)\}\s*(?:\\right\s*(?:\.|\\\}|\\rbrace|\})|\\\}|\\rbrace)?\s*(?P<tail>=?)\s*$",
                      re.S)
 _RELATION = re.compile(r"=|<|>|\\(?:leq?|geq?|neq?|ne)(?![a-zA-Z])")
+
+
+def _paren(text: str) -> str:
+    return f" ({text})" if is_english() else f"（{text}）"
 
 
 def _each_alone(eqs, syms) -> str:

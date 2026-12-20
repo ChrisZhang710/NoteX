@@ -26,6 +26,7 @@ from .ui.reader import ReaderWindow
 from .ui.shelf import ShelfWindow
 from .paths import self_command
 from .ui.settings import load_fonts
+from .i18n import install_qt_translations
 from .ui.theme import apply_theme
 
 OPEN_ANIM_MS = 420
@@ -159,6 +160,7 @@ def run(argv: list[str]) -> int:
     if icon.exists():
         app.setWindowIcon(QIcon(str(icon)))
     apply_theme(app)
+    install_qt_translations(app)  # Qt 內建按鈕（是／否、取消）跟著介面語言
     load_fonts()  # 設定視窗匯入的字型
     win = MainWindow()
     win.show()

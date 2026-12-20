@@ -59,6 +59,19 @@ class PaperArea(QWidget):
             p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
 
 
+PANEL_MIN_WIDTH = 300
+
+
+def fit_to_header(panel: QWidget, *rows: QWidget) -> None:
+    """右側面板最窄 300，但不能窄到標頭（與其他按鈕列）的按鈕被擠扁（英文字比較長）；說明文字（Ignored）不算。"""
+    need = PANEL_MIN_WIDTH
+    for row in rows:
+        for w in [row] + row.findChildren(QWidget):
+            w.ensurePolished()
+        need = max(need, row.minimumSizeHint().width())
+    panel.setMinimumWidth(need)
+
+
 class _Header(QWidget):
     """右側面板的標頭（計算紙、手寫計算、問 AI 共用）：素色底＋下緣細線，按鈕是扁平的。"""
 
@@ -128,7 +141,9 @@ class MathPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        lay.addWidget(self._build_header())
+        head = self._build_header()
+        lay.addWidget(head)
+        fit_to_header(self, head)
         lay.addWidget(self.undo_bar)
         lay.addWidget(self.scroll, 1)
         add = QShortcut(QKeySequence("Ctrl+Shift+Return"), self)

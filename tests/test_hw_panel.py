@@ -344,3 +344,35 @@ def test_learn_menu(lib):
     assert lib.setting("ocr_learn") is False
     panel.close()
     mem.clear()
+
+
+@pytest.mark.parametrize("lang", ["zh_TW", "en"])
+def test_buttons_fit_narrow_panel(lib, lang):
+    """面板窄或英文字長時，按鈕分兩列，不會被擠到字被切掉；寬的時候一列。"""
+    from notex import i18n
+
+    try:
+        i18n.set_language(lang)
+        panel = HandwritingPanel(lib, FakeKernel(), lambda key: key, lambda: "P1")
+        buttons = [panel.btn_undo, panel.btn_clear, panel.btn_recognize, panel.btn_eval, panel.btn_solve,
+                   panel.btn_truth]
+        for width in (300, 360, 480, 760):
+            panel.resize(width, 760)
+            panel.show()
+            for _ in range(5):
+                QApplication.processEvents()
+            for b in buttons:
+                go = b in (panel.btn_eval, panel.btn_solve, panel.btn_truth)
+                pad = (6 if b.property("compact") else 16) if go else 12   # 樣式表的左右內距
+                text = b.fontMetrics().horizontalAdvance(b.text())
+                border = 0 if go else 2   # 綠色按鈕沒有框線
+                assert b.width() - 2 * pad - border >= text, (lang, width, b.text(), b.width(), text)  # 字沒有被切掉
+                assert b.mapTo(panel, b.rect().topRight()).x() <= panel.width()
+        assert not panel.buttons.two_rows and panel.btn_eval.y() == panel.btn_undo.y()   # 760 寬：一列
+        panel.resize(300, 760)
+        QApplication.processEvents()
+        assert panel.buttons.two_rows
+        panel.close()
+    finally:
+        i18n.set_language("zh_TW")
+

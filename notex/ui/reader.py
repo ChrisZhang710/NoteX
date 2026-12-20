@@ -557,7 +557,7 @@ class ReaderWindow(QWidget):
         self.btn_math.setToolTip(tr("Python／SymPy 計算紙（Ctrl+M）"))
         self.btn_math.clicked.connect(self.toggle_math)
         self.btn_view = MetalButton(tr("顯示 ▾"))
-        self.btn_view.setToolTip(tr("紙張顏色、翻頁動畫、截圖標註"))
+        self.btn_view.setToolTip(tr("紙張顏色、翻頁動畫、參考小窗、截圖標註"))
         self.btn_view.clicked.connect(self._view_menu)
         self.btn_ai = MetalButton(tr("問 AI"))
         self.btn_ai.setToolTip(tr("內建 AI 問答（Ctrl+J）；截圖並問 Ctrl+Shift+A"))
@@ -608,6 +608,9 @@ class ReaderWindow(QWidget):
         self.snips: SnipStore | None = None
         self._thumbs: dict[str, QIcon] = {}  # 截圖 id → 縮圖
         self.refs: list[RefWindow] = []
+        self._ref_dirty: set[int] | None = set()  # 要重疊劃記的參考小窗頁（None = 全部）
+        self._ref_timer = QTimer(self, singleShot=True, interval=80)
+        self._ref_timer.timeout.connect(self._apply_ref_refresh)
         self.trim = False  # 裁掉白邊：換頁時自動放大到內容寬度
         self.drawer.escaped.connect(lambda: self.views.currentWidget().setFocus())
         self.found: dict[str, list] = {}  # 搜尋結果：page_key → [[x0,y0,x1,y1], …]，畫在頁面上
@@ -726,6 +729,7 @@ class ReaderWindow(QWidget):
             ("Ctrl+Shift+G", self.insert_grid_page), ("Ctrl+M", self.toggle_math), ("Ctrl+.", self.math.interrupt),
             ("Ctrl+J", self.toggle_ai), ("Ctrl+K", self.toggle_hw), ("Ctrl+Shift+A", lambda: self._start_snip("ask")),
             ("Ctrl+Shift+F", lambda: self._start_snip("formula")), ("Ctrl+Shift+R", self.recognize_handwriting),
+            ("Ctrl+Shift+P", self.pin_reference),
         ]
         for keys, fn in shortcuts:
             sc = QShortcut(QKeySequence(keys), self)
@@ -1397,18 +1401,25 @@ class ReaderWindow(QWidget):
             return
         self._render(("ref", page, RENDER_SCALE, None, ref_id), page, RENDER_SCALE, None, priority=-1)
 
+    def _ref_image(self, page: int, base: QImage) -> QImage:
+        """參考小窗看到的樣子：底圖＋這頁現在的劃記＋紙色。"""
+        w, h = self.page_size_pt(page)
+        image = self.annot.paint_snip(base, page, RENDER_SCALE, (0, 0, w, h)) if self.annot is not None else base
+        return tint.apply(image, self.page_tint)
+
     def _reference_rendered(self, page: int, image: QImage, ref_id: int | None) -> None:
         if not 0 <= page < len(self.pages):
             return
-        w, h = self.page_size_pt(page)
-        image = tint.apply(self.annot.paint_snip(image, page, RENDER_SCALE, (0, 0, w, h)), self.page_tint)
+        base = image
+        image = self._ref_image(page, base)
         self.refs = [r for r in self.refs if isValid(r)]
         if ref_id is not None:
             for r in self.refs:
                 if id(r) == ref_id:
-                    r.set_page(page, image)
+                    r.set_page(page, image, base)
             return
         ref = RefWindow(self, _RefNav(self), page, image)
+        ref.base = base
         ref.goRequested.connect(self.go_to_key)
         ref.pageRequested.connect(lambda i, r=ref: self._render_reference(i, id(r)))
         ref.dockRequested.connect(lambda on, r=ref: self.dock_reference(r, on))
@@ -1420,6 +1431,21 @@ class ReaderWindow(QWidget):
         ref.move(self.mapToGlobal(QPoint(self.width() - ref.width() - 60 - 30 * (len(self.refs) % 5),
                                          90 + 30 * (len(self.refs) % 5))))
         ref.show()
+
+    def _refresh_references(self, pages: set[int] | None = None) -> None:
+        """劃記或紙色變了：看著這些頁（None = 全部）的參考小窗重疊一次劃記。等一下才做，連續寫字時不會每筆都重畫。"""
+        if pages is None or self._ref_dirty is None:
+            self._ref_dirty = None
+        else:
+            self._ref_dirty |= pages
+        self._ref_timer.start()
+
+    def _apply_ref_refresh(self) -> None:
+        dirty, self._ref_dirty = self._ref_dirty, set()
+        for r in self.refs:
+            if isValid(r) and not r.base.isNull() and 0 <= r.index < len(self.pages) \
+                    and (dirty is None or r.index in dirty):
+                r.refresh(self._ref_image(r.index, r.base))
 
     def docked_ref(self) -> RefWindow | None:
         for r in self.refs:
@@ -1577,6 +1603,7 @@ class ReaderWindow(QWidget):
         a.setCheckable(True)
         a.setChecked(self.trim)
         a.triggered.connect(lambda _=False: self.toggle_trim())
+        menu.addAction(tr("顯示參考小窗（Ctrl+Shift+P）"), self.pin_reference)
         a = menu.addAction(tr("截圖附上書名與頁碼"))
         a.setCheckable(True)
         a.setChecked(self.library.setting("snip_caption", True))
@@ -1592,6 +1619,7 @@ class ReaderWindow(QWidget):
         self.library.set_setting("page_tint", mode)
         self.curl.paper_back = tint.PAPER_BACK[mode]
         self._refresh_page()
+        self._refresh_references()
 
     def set_turn_duration(self, seconds: float) -> None:
         self.curl.turn_duration = seconds
@@ -1993,7 +2021,7 @@ class ReaderWindow(QWidget):
         menu.addAction(tr("截圖並問 AI（Ctrl+Shift+A）"), lambda: self._start_snip("ask"))
         menu.addAction(tr("框選公式轉 LaTeX／計算（Ctrl+Shift+F）"), lambda: self._start_snip("formula"))
         menu.addAction(tr("手寫算式辨識（套索圈起後 Ctrl+Shift+R）"), self.recognize_handwriting)
-        menu.addAction(tr("釘成參考小窗"), self.pin_reference)
+        menu.addAction(tr("顯示參考小窗（Ctrl+Shift+P）"), self.pin_reference)
         if self.annot is not None:
             menu.addAction(tr("展開／收起這頁的便利貼"), self.toggle_all_notes)
         menu.addSeparator()
@@ -2040,6 +2068,8 @@ class ReaderWindow(QWidget):
 
     def annotations_changed(self, page: int) -> None:
         self._reload_notes()
+        if any(isValid(r) and r.index == page for r in self.refs):
+            self._refresh_references({page})  # 參考小窗開著同一頁：筆跡跟著更新
         if page == self.page:
             self.canvas.update()
         if self.mode == "curl" and page in (self.page, self.page + 1) and not self.curl.isAnimating():

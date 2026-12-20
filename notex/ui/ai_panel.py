@@ -22,7 +22,7 @@ from ..ai import providers
 from ..ai.providers import PROVIDERS, AiConfig
 from ..i18n import is_english, tr
 from . import ink, skin, style
-from .math_panel import _Header
+from .math_panel import _Header, fit_to_header
 from .tasks import BackgroundTask, run_in_background
 
 MAX_IMAGE_SIDE = 1600  # 送出的圖最長邊（太大浪費 token，也可能超過服務的上限）
@@ -194,7 +194,8 @@ class AiPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        lay.addWidget(self._build_header())
+        head = self._build_header()
+        lay.addWidget(head)
         self.list = QWidget()
         self.list.setObjectName("chat")
         style.sheet(self.list, "#chat { background: @bg; }")
@@ -216,7 +217,9 @@ class AiPanel(QWidget):
             lambda _a, b: self._follow and self.scroll.verticalScrollBar().setValue(b))
         self._follow = True
         lay.addWidget(self.scroll, 1)
-        lay.addWidget(self._build_input())
+        box = self._build_input()
+        lay.addWidget(box)
+        fit_to_header(self, head, box)  # 標頭與下面「截圖並問／附上…」那排都不能被擠扁
         self._update_empty()
 
     # ---- 畫面 ---------------------------------------------------------------
@@ -262,7 +265,7 @@ class AiPanel(QWidget):
         v.setSpacing(5)
         tools = QHBoxLayout()
         tools.setSpacing(5)
-        self.btn_snip = QPushButton(tr("截圖並問"))
+        self.btn_snip = QPushButton(tr("截圖並問").replace("&", "&&"))  # 英文「Snip & ask」：& 不能被當成快捷鍵記號
         self.btn_snip.setToolTip(tr("框選頁面上的一塊，附在問題裡（Ctrl+Shift+A）"))
         self.btn_snip.clicked.connect(self.snipRequested.emit)
         self.btn_last = QPushButton(tr("附上一張截圖"))

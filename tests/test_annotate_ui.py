@@ -738,6 +738,46 @@ def test_reference_pages_toc_and_dock(reader, env):
     assert reader.refs == []
 
 
+def test_reference_follows_ink_on_same_page(reader):
+    """主視窗在參考小窗那一頁寫字、復原、換紙色：小窗跟著更新，捲動位置不動；別頁寫字不影響。"""
+    from notex.core.annotations import AddStroke, Stroke
+
+    reader.go_to(1)
+    assert wait_until(lambda: reader.page in reader.fit_images)
+    reader.pin_reference()
+    assert wait_until(lambda: reader.refs)
+    ref = reader.refs[-1]
+    ref.step(1)
+    ref.scroll.verticalScrollBar().setValue(120)
+    first = ref.page.image
+
+    def dark_pixels(img):
+        img = img.scaled(120, 170)
+        return sum(1 for y in range(170) for x in range(120) if img.pixelColor(x, y).red() < 60
+                   and img.pixelColor(x, y).blue() > 120)
+
+    blue = Stroke.new(reader.page_key(1), "pen", "#1F4FD8", 6.0, [(80 + i * 4, 300 + (i % 2) * 6) for i in range(100)])
+    reader.annot.undo.push(AddStroke(blue))
+    assert wait_until(lambda: ref.page.image is not first)
+    assert dark_pixels(ref.page.image) > dark_pixels(first) + 20       # 藍色的筆跡出現在小窗
+    assert ref.scroll.verticalScrollBar().value() == 120 and ref.zoom > 1.2  # 位置、縮放沒動
+    with_ink = ref.page.image
+    other = Stroke.new(reader.page_key(3), "pen", "#1F4FD8", 6.0, [(80, 300), (300, 320)])
+    reader.annot.undo.push(AddStroke(other))
+    for _ in range(20):
+        QApplication.processEvents()
+        time.sleep(0.01)
+    assert ref.page.image is with_ink                                  # 別頁寫字：不重畫
+    reader.annot.undo.undo()
+    reader.annot.undo.undo()
+    assert wait_until(lambda: dark_pixels(ref.page.image) < dark_pixels(with_ink) - 20)  # 復原：筆跡消失
+    before = ref.page.image.pixelColor(5, 5)
+    reader.set_page_tint("night")
+    assert wait_until(lambda: ref.page.image.pixelColor(5, 5) != before)  # 換紙色也跟著換
+    reader.set_page_tint("white")
+    reader.close_book()
+
+
 # ---- 形狀校正、便利貼手寫、上下頁按鈕 ------------------------------------------------
 def draw(r, pts, tool="pen"):
     annot = r.annot

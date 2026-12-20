@@ -13,6 +13,8 @@
 - 回到這頁（也可以雙擊頁面）：主視窗翻到小窗這一頁。
 
 頁面怎麼來：小窗只發 pageRequested(閱讀順序第幾頁)，閱讀器渲染好再呼叫 set_page()。
+小窗記著沒有劃記的底圖（base）：主視窗在同一頁寫字、擦掉、改紙色時，閱讀器把劃記重新疊上去呼叫 refresh()，
+位置與縮放不動。
 頁碼、目錄透過 nav（RefNav）問閱讀器，小窗本身不碰書與渲染。
 """
 
@@ -136,6 +138,7 @@ class RefWindow(QWidget):
         self.nav = nav
         self.index = index               # 閱讀順序第幾頁
         self.page_key = nav.key(index)
+        self.base = QImage()     # 沒有劃記、沒有紙色的頁面圖（閱讀器重疊劃記用）
         self.zoom = 1.0          # 相對於「符合寬度」
         self.fit_page = False    # True：整頁放進視窗（跟著視窗大小變）
         self.docked = False
@@ -312,15 +315,26 @@ class RefWindow(QWidget):
         self.go(index)
         self.scroll.setFocus()
 
-    def set_page(self, index: int, image: QImage) -> None:
-        """閱讀器渲染好的頁。不是目前要看的那頁（翻太快，舊的才到）就不理。"""
+    def set_page(self, index: int, image: QImage, base: QImage | None = None) -> None:
+        """閱讀器渲染好的頁（base：沒有劃記的底圖）。不是目前要看的那頁（翻太快，舊的才到）就不理。"""
         if index != self.index:
             return
+        if base is not None:
+            self.base = base
         self.page.image = image
         self.page.update()
         self._layout_page()
         self.scroll.verticalScrollBar().setValue(0)
         self.scroll.horizontalScrollBar().setValue(0)
+
+    def refresh(self, image: QImage) -> None:
+        """同一頁的劃記或紙色變了：換圖，捲動位置與縮放不動。"""
+        if image.size() != self.page.image.size():
+            self.page.image = image
+            self._layout_page()
+        else:
+            self.page.image = image
+        self.page.update()
 
     def build_toc_menu(self) -> QMenu:
         """書的目錄：有子項目的章變成子選單（第一項是那一章本身）。"""

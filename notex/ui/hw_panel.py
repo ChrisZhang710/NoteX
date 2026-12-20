@@ -30,7 +30,7 @@ import uuid
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QBoxLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea,
                                QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
 from ..core.annotations import Stroke
@@ -41,7 +41,7 @@ from . import ink, skin
 from . import style as themed  # _button 的參數也叫 style
 from .ai_panel import image_png
 from .formula_dialog import RichView
-from .math_panel import FOREIGN_PREFIX, PaperArea, _Header
+from .math_panel import FOREIGN_PREFIX, PaperArea, _Header, fit_to_header
 from .tasks import run_in_background
 
 PAD_PEN = "#1A2A4A"
@@ -66,6 +66,7 @@ _BTN_GO = """
                   border: none; background: @accent; }
     QPushButton:hover { background: @accent_hover; }
     QPushButton:pressed { background: @accent; padding-top: 7px; }
+    QPushButton[compact="true"] { padding: 6px 6px; }
 """
 _CHIP = """
     QPushButton { color: #1D3A66; background: #EEF3FB; border: 1px solid #D2DEF2;
@@ -90,6 +91,55 @@ def _mode_name(mode: str) -> str:
 def full_text(res: dict) -> str:
     """整條算式連答案（舊紀錄沒有 full 就退回只有答案）。"""
     return res.get("full") or res.get("paste", "")
+
+
+class _ButtonBar(QWidget):
+    """板子下面的按鈕：放得下就一列（↶ 清除 … 辨識 ＝求值 解 T/F），放不下（窄面板、英文字比較長）就分兩列。"""
+
+    def __init__(self, left: list[QPushButton], right: list[QPushButton]):
+        super().__init__()
+        self.left_box = QWidget()
+        lh = QHBoxLayout(self.left_box)
+        lh.setContentsMargins(0, 0, 0, 0)
+        lh.setSpacing(6)
+        for b in left[:-1]:
+            lh.addWidget(b)
+        lh.addStretch(1)
+        lh.addWidget(left[-1])
+        self.right_box = QWidget()
+        rh = QHBoxLayout(self.right_box)
+        rh.setContentsMargins(0, 0, 0, 0)
+        rh.setSpacing(6)
+        for b in right:
+            rh.addWidget(b)
+        self.right = right
+        self.lay = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self.lay.setContentsMargins(8, 6, 8, 8)
+        self.lay.setSpacing(6)
+        self.lay.addWidget(self.left_box, 1)
+        self.lay.addWidget(self.right_box)
+        self.two_rows = False
+
+    def _arrange(self) -> None:
+        m = self.lay.contentsMargins()
+        need = self.left_box.sizeHint().width() + self.right_box.sizeHint().width() + 6 + m.left() + m.right()
+        if self.two_rows:  # 兩列時內距縮小了：換回一列要用原本的內距算
+            need += len(self.right) * 2 * 10
+        two = self.width() < need
+        if two == self.two_rows:
+            return
+        self.two_rows = two
+        self.lay.setDirection(QBoxLayout.Direction.TopToBottom if two else QBoxLayout.Direction.LeftToRight)
+        grow = QSizePolicy.Policy.Expanding if two else QSizePolicy.Policy.Minimum
+        for b in self.right:  # 兩列時下面那列的按鈕平分寬度、左右內距縮小（很窄時英文字才放得下）
+            b.setSizePolicy(grow, QSizePolicy.Policy.Fixed)
+            b.setProperty("compact", two)
+            b.style().unpolish(b)
+            b.style().polish(b)
+
+    def resizeEvent(self, ev) -> None:
+        super().resizeEvent(ev)
+        self._arrange()
 
 
 def _button(text: str, tip: str, style: str, fn) -> QPushButton:
@@ -468,9 +518,6 @@ class HandwritingPanel(QWidget):
         s.addWidget(preview_box)
         s.addWidget(chips)
         s.addWidget(self.edit)
-        buttons = QHBoxLayout()
-        buttons.setContentsMargins(8, 6, 8, 8)
-        buttons.setSpacing(6)
         self.btn_undo = _button("↶", tr("復原筆畫（Ctrl+Z）"), _BTN, self.pad.undo)
         self.btn_clear = _button(tr("清除"), tr("清空板子（Delete）；清錯了可以按 ↶"), _BTN, self.clear_pad)
         self.btn_recognize = _button(tr("辨識"), tr("寫完了：辨識成 LaTeX 先看看對不對（不會計算）"), _BTN,
@@ -478,18 +525,13 @@ class HandwritingPanel(QWidget):
         self.btn_eval = _button(tr("＝ 求值"), tr("算出值：5×4= → 20、∫…dx → 結果"), _BTN_GO, lambda: self.submit("eval"))
         self.btn_solve = _button(tr("解"), tr("解出未知數（x 優先；沒有等號就當作 = 0；兩行就是聯立；不等式解出範圍）"), _BTN_GO,
                                  lambda: self.submit("solve"))
-        buttons.addWidget(self.btn_undo)
-        buttons.addWidget(self.btn_clear)
-        buttons.addStretch(1)
-        buttons.addWidget(self.btn_recognize)
         self.btn_truth = _button("T/F", tr("判斷命題真假：∀x∈ℝ, x²≥0 → T；∃x∈ℤ, x²=2 → F（附反例或例子）。"
                                     "沒被 ∀∃ 綁住的變數當作任意實數"), _BTN_GO, lambda: self.submit("truth"))
-        buttons.addWidget(self.btn_eval)
-        buttons.addWidget(self.btn_solve)
-        buttons.addWidget(self.btn_truth)
+        self.buttons = _ButtonBar([self.btn_undo, self.btn_clear, self.btn_recognize],
+                                  [self.btn_eval, self.btn_solve, self.btn_truth])
         b.addWidget(strip)
         b.addWidget(self.pad, 1)
-        b.addLayout(buttons)
+        b.addWidget(self.buttons)
 
         self.split = QSplitter(Qt.Orientation.Vertical)
         self.split.setHandleWidth(5)
@@ -503,7 +545,9 @@ class HandwritingPanel(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        lay.addWidget(self._build_header())
+        head = self._build_header()
+        lay.addWidget(head)
+        fit_to_header(self, head)
         lay.addWidget(self.split, 1)
 
         kernel.finished.connect(self._on_kernel)

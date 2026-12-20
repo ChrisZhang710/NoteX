@@ -74,3 +74,26 @@ def tr(text: str, **kw) -> str:
 
 def is_english() -> bool:
     return language() == "en"
+
+
+_qt_translators: list = []
+
+
+def install_qt_translations(app) -> bool:
+    """Qt 自己的按鈕（是／否、確定／取消、檔案對話框）也跟著介面語言。
+
+    Qt 預設是英文：中文介面沒裝這個時，QMessageBox.question、QInputDialog 的按鈕會是 Yes／Cancel。
+    PySide6 內附 qtbase_zh_TW.qm（打包時 PyInstaller 會一起帶上）。英文介面不用裝。
+    """
+    if language() != "zh_TW":
+        return False
+    from PySide6.QtCore import QLibraryInfo, QTranslator
+
+    path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    tr_ = QTranslator(app)
+    if not tr_.load("qtbase_zh_TW", path):
+        return False
+    app.installTranslator(tr_)
+    _qt_translators.append(tr_)
+    return True
+
