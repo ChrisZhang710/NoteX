@@ -165,7 +165,7 @@ def run_selftest() -> int:
         languages = raw.get("available") or []
         if not languages:   # 看電腦裝了哪些語言，不算打包錯誤
             return {"script": str(script), "languages": [], "note": "這台 Windows 沒有文字辨識語言"}
-        text = ocr.to_text(ocr.pick_lines(raw.get("results") or {}))
+        text = ocr.to_text(ocr.pick_lines(raw["images"][0] if raw["images"] else {}))
         if "Laplace" not in text:
             raise RuntimeError(f"辨識結果不對：{text!r}")
         return {"languages": languages, "text": text}

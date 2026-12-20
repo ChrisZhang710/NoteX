@@ -54,7 +54,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 434 項（433 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 444 項（443 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -128,8 +128,8 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
    （tests/test_i18n.py 會擋）。
 8. 選字翻譯（D39）用的是 Google 沒公開的端點，哪天壞了：先看 translate.parse 的格式；長期可加「正式 Google Cloud
    Translation（要金鑰）」或「用已設定的 AI 翻譯」當備援。使用者說之後要探討更多語言（translate.TARGETS）。
-9. 框選辨識（D40）用 Windows 內建的辨識：轉 90 度的字認不到、小的中文字偶爾漏。要更準可以試 RapidOCR（要下載模型，
-   先問使用者），或讓有設定 AI 的人改用 AI 看圖。
+9. 框選辨識（D40、D41）用 Windows 內建的辨識：小的中文字偶爾漏、斜的字認不到。日文、韓文的辨識沒有實機測過
+   （這台沒裝），使用者裝了之後請他試。要更準可以試 RapidOCR（要下載模型，先問使用者），或讓有設定 AI 的人改用 AI 看圖。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。

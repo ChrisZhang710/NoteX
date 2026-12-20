@@ -19,7 +19,6 @@
   "用瀏覽器在劍橋英漢字典查這個字": "Look this word up in the Cambridge English–Chinese dictionary in your browser",
   "再試一次": "Try again",
   "翻譯中…": "Translating…",
-  "翻成{lang}": "To {lang}",
   "選字翻譯：拖過 PDF 裡的字，放開就翻譯；雙擊翻一個字；從圖片或空白處拖一個框，會先認出框裡的字（R）": "Translate: drag across text in the PDF and release to translate; double-click a word; drag a box from an image or blank area to read the text inside it first (R)",
   "自動": "Auto",
   "框選": "Box",
@@ -33,5 +32,19 @@
   "文字辨識太久沒有回應": "Text recognition took too long to respond",
   "沒辦法啟動 Windows 的文字辨識（找不到 PowerShell）": "Couldn't start Windows text recognition (PowerShell not found)",
   "Windows 的文字辨識失敗：{reason}": "Windows text recognition failed: {reason}",
-  "沒有回應": "no response"
+  "沒有回應": "no response",
+  "框裡沒有認出文字。另外，這台 Windows 沒有{langs}的文字辨識，認不出這些語言（設定 → 翻譯 有安裝說明）": "No text was found in the box. Also, Windows on this computer has no text recognition for {langs}, so those languages can't be read (see Settings → Translation for how to install it)",
+  "自動偵測": "Detect language",
+  "繁體中文": "Chinese (Traditional)",
+  "簡體中文": "Chinese (Simplified)",
+  "英文": "English",
+  "日文": "Japanese",
+  "韓文": "Korean",
+  "法文": "French",
+  "德文": "German",
+  "西班牙文": "Spanish",
+  "俄文": "Russian",
+  "義大利文": "Italian",
+  "葡萄牙文": "Portuguese",
+  "編輯語言組合…": "Edit language pairs…"
 }

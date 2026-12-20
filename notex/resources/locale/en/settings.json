@@ -42,5 +42,22 @@
   "正在安裝：{names}…": "Installing {names}…",
   "安裝完成。按計算紙的「↻ 重啟」就能 import。": "Installed. Press \"↻ Restart\" on the scratch paper to import it.",
   "安裝失敗（代碼 {code}），原因看上面的訊息。": "Install failed (code {code}). See the messages above.",
-  "換語言後要重新啟動 NoteX。": "Changing the language takes effect after NoteX restarts."
+  "換語言後要重新啟動 NoteX。": "Changing the language takes effect after NoteX restarts.",
+  "上移": "Move up",
+  "下移": "Move down",
+  "加入": "Add",
+  "檢查中…": "Checking…",
+  "開啟 Windows 語言設定": "Open Windows language settings",
+  "重新檢查": "Check again",
+  "翻譯語言": "Translation languages",
+  "選字翻譯小窗的選單會列出這些組合。放開滑鼠時，看選到的字是哪種文字，自動用第一個合適的組合；也可以在小窗裡手動換。": "The translate popup lists these pairs. When you release the mouse, NoteX looks at what kind of text you selected and uses the first pair that fits. You can also switch pairs in the popup.",
+  "圖片文字辨識（框選用）": "Reading text in images (box selection)",
+  "框選圖片、圖表時用 Windows 內建的文字辨識，Windows 裝了哪些語言就認得哪些。選 PDF 裡的文字翻譯不受影響。": "Box selection on images and charts uses the text recognition built into Windows, so it can read the languages Windows has installed. Translating selected PDF text isn't affected.",
+  "來源和目標是同一種語言": "The source and target are the same language",
+  "這個組合已經在清單裡了": "This pair is already in the list",
+  "至少要留一個組合": "Keep at least one pair",
+  "沒辦法檢查：{reason}": "Couldn't check: {reason}",
+  "安裝方法：按「開啟 Windows 語言設定」→「新增語言」加入{langs}（語言選項裡要有「光學字元辨識」），裝好後按「重新檢查」。也可以用系統管理員身分開 PowerShell，執行下面的指令：": "To install: click \"Open Windows language settings\" → \"Add a language\" and add {langs} (its language options must include \"Optical character recognition\"), then click \"Check again\". Or run the command below in PowerShell as administrator:",
+  "已加入。不過這台 Windows 沒有{langs}的文字辨識：選 PDF 文字翻譯沒問題，框選圖片時認不出{langs}。安裝方法在下面。": "Added. However, Windows on this computer has no text recognition for {langs}: translating selected PDF text works, but box selection on images can't read {langs}. See below for how to install it.",
+  "：沒有文字辨識，框選圖片時認不出來": ": no text recognition, so box selection on images can't read it"
 }

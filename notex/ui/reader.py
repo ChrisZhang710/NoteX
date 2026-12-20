@@ -544,6 +544,7 @@ class ReaderWindow(QWidget):
         self.translator = TranslatePopup(self)
         self.translator.stickyRequested.connect(self.add_sticky_to_page)
         self.translator.recognized.connect(self.textsel.set_area_text)
+        self.translator.editPairsRequested.connect(lambda: open_settings(self, "translate"))
         self.textsel.selectionChanged.connect(lambda: self.canvas.update())
         self.btn_mark = MetalButton("☆")
         self.btn_mark.setToolTip(tr("把這頁加入／移出書籤（Ctrl+D）"))
@@ -1632,7 +1633,7 @@ class ReaderWindow(QWidget):
         self._render(("ocr", self.page, scale, clip, self._ocr_job), self.page, scale, clip, priority=-2)
 
     def _ocr_rendered(self, info: tuple, image: QImage) -> None:
-        _, page, _scale, _clip, job = info
+        _, page, _scale, clip, job = info
         if job != self._ocr_job or page != self.page or self.textsel.area is None:
             return   # 已經換頁或又框了別的地方
         # 四周補白邊：字貼著圖邊時辨識器會把一行拆成好幾段
@@ -1644,7 +1645,9 @@ class ReaderWindow(QWidget):
         buf = QBuffer()
         buf.open(QIODevice.OpenModeFlag.WriteOnly)
         padded.save(buf, "PNG")
-        self.translator.run_image(bytes(buf.data()))
+        # 直的框（例如 y 軸標題）：辨識時另外轉 90 度試
+        vertical = (clip[3] - clip[1]) > 1.5 * (clip[2] - clip[0])
+        self.translator.run_image(bytes(buf.data()), rotate=vertical)
         self.translator.show_near(self._selection_area())
 
     def _selection_area(self) -> QRect:

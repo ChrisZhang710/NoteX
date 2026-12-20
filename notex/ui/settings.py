@@ -4,6 +4,8 @@
 
 - 外觀：跟著 Windows／淺色／深色，馬上套用。
 - 語言：繁體中文／English，存起來，重新啟動後生效（已經建好的按鈕不會自己換字）；可以按「立即重新啟動」。
+- 翻譯：選字翻譯的語言組合（英→繁中、日→繁中…，排順序、加、刪；translate.pairs），
+  並檢查 Windows 有沒有這些語言的文字辨識（框選圖片要用）；沒有就說怎麼裝、可以開 Windows 的語言設定（D41）。
 - 字型：匯入 .ttf／.otf／.ttc（複製到 %LOCALAPPDATA%\\NoteX\\fonts，每次啟動時註冊），
   選文字方塊與便利貼用的「打字字型」。
 - Python：計算紙與手寫計算用的核心會把「套件資料夾」加進 sys.path（放在內建套件後面，不會蓋掉內建的
@@ -17,6 +19,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from PySide6.QtCore import QProcess, Qt, QUrl, Signal
@@ -25,7 +28,7 @@ from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QF
                                QInputDialog, QLabel, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
                                QPushButton, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from .. import prefs
+from .. import ocr, prefs, translate
 from ..i18n import LANGUAGES, language, tr
 from ..paths import is_frozen
 from . import style
@@ -189,6 +192,7 @@ def open_settings(parent: QWidget, page: str = "") -> SettingsDialog:
 
 class SettingsDialog(QDialog):
     restartRequested = Signal()
+    _ocrChecked = Signal(object, str)   # 能辨識的語言（list，失敗是 None）, 錯誤訊息
 
     def __init__(self, parent: QWidget | None = None, page: str = ""):
         super().__init__(parent)
@@ -200,7 +204,10 @@ class SettingsDialog(QDialog):
         style.sheet(self.nav, _NAV)
         self.pages = QStackedWidget()
         self._keys: list[str] = []
+        self.ocr_available: list[str] | None = None
+        self._ocrChecked.connect(self._ocr_state, Qt.ConnectionType.QueuedConnection)
         for key, label, build in (("look", tr("外觀"), self._page_look), ("language", tr("語言"), self._page_language),
+                                  ("translate", tr("翻譯"), self._page_translate),
                                   ("font", tr("字型"), self._page_font), ("python", tr("Python 套件"),
                                                                         self._page_python)):
             self.nav.addItem(QListWidgetItem(label))
@@ -287,6 +294,172 @@ class SettingsDialog(QDialog):
     def _restart(self) -> None:
         self.accept()
         self.restartRequested.emit()
+
+    # ---- 翻譯 -------------------------------------------------------------
+    def _page_translate(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.addWidget(_title(tr("翻譯語言")))
+        lay.addWidget(_note(tr("選字翻譯小窗的選單會列出這些組合。放開滑鼠時，看選到的字是哪種文字，自動用第一個合適的組合；"
+                               "也可以在小窗裡手動換。")))
+        self.pair_list = QListWidget()
+        self.pair_list.setMaximumHeight(120)
+        lay.addWidget(self.pair_list)
+        row = QHBoxLayout()
+        self.btn_pair_up = QPushButton(tr("上移"))
+        self.btn_pair_up.clicked.connect(lambda: self.move_pair(-1))
+        self.btn_pair_down = QPushButton(tr("下移"))
+        self.btn_pair_down.clicked.connect(lambda: self.move_pair(1))
+        self.btn_pair_remove = QPushButton(tr("移除"))
+        self.btn_pair_remove.clicked.connect(self.remove_pair)
+        for b in (self.btn_pair_up, self.btn_pair_down, self.btn_pair_remove):
+            row.addWidget(b)
+        row.addStretch(1)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        self.src_box = QComboBox()
+        self.tgt_box = QComboBox()
+        for code in ["auto", *translate.LANGUAGES]:
+            self.src_box.addItem(translate.language_name(code), code)
+        for code in translate.LANGUAGES:
+            self.tgt_box.addItem(translate.language_name(code), code)
+        self.src_box.setCurrentIndex(self.src_box.findData("ja"))
+        self.tgt_box.setCurrentIndex(self.tgt_box.findData("zh-TW"))
+        self.btn_pair_add = QPushButton(tr("加入"))
+        self.btn_pair_add.clicked.connect(lambda: self.add_pair(self.src_box.currentData(), self.tgt_box.currentData()))
+        row.addWidget(self.src_box, 1)
+        row.addWidget(QLabel("→"))
+        row.addWidget(self.tgt_box, 1)
+        row.addWidget(self.btn_pair_add)
+        lay.addLayout(row)
+        self.pair_warn = QLabel()
+        self.pair_warn.setWordWrap(True)
+        style.sheet(self.pair_warn, "QLabel { color: @danger; }")
+        self.pair_warn.hide()
+        lay.addWidget(self.pair_warn)
+
+        lay.addSpacing(8)
+        lay.addWidget(_title(tr("圖片文字辨識（框選用）")))
+        lay.addWidget(_note(tr("框選圖片、圖表時用 Windows 內建的文字辨識，Windows 裝了哪些語言就認得哪些。"
+                               "選 PDF 裡的文字翻譯不受影響。")))
+        self.ocr_status = QLabel(tr("檢查中…"))
+        self.ocr_status.setWordWrap(True)
+        lay.addWidget(self.ocr_status)
+        self.ocr_help = _note("")
+        self.ocr_help.hide()
+        lay.addWidget(self.ocr_help)
+        self.ocr_cmd = QLabel()
+        self.ocr_cmd.setWordWrap(True)
+        self.ocr_cmd.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        mono = QFont("Consolas")
+        mono.setPointSizeF(9)
+        self.ocr_cmd.setFont(mono)
+        self.ocr_cmd.hide()
+        lay.addWidget(self.ocr_cmd)
+        row = QHBoxLayout()
+        self.btn_ocr_settings = QPushButton(tr("開啟 Windows 語言設定"))
+        self.btn_ocr_settings.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("ms-settings:regionlanguage")))
+        self.btn_ocr_recheck = QPushButton(tr("重新檢查"))
+        self.btn_ocr_recheck.clicked.connect(lambda: self.check_ocr(refresh=True))
+        row.addWidget(self.btn_ocr_settings)
+        row.addWidget(self.btn_ocr_recheck)
+        row.addStretch(1)
+        lay.addLayout(row)
+        lay.addStretch(1)
+        self._fill_pairs()
+        self.check_ocr()
+        return w
+
+    def _fill_pairs(self, select: int | None = None) -> None:
+        self.pair_list.clear()
+        for pair in translate.pairs():
+            self.pair_list.addItem(translate.pair_label(pair))
+        if select is not None and self.pair_list.count():
+            self.pair_list.setCurrentRow(max(0, min(select, self.pair_list.count() - 1)))
+
+    def add_pair(self, src: str, tgt: str) -> bool:
+        items = translate.pairs()
+        if src == tgt:
+            self._warn(tr("來源和目標是同一種語言"))
+            return False
+        if (src, tgt) in items:
+            self._warn(tr("這個組合已經在清單裡了"))
+            self.pair_list.setCurrentRow(items.index((src, tgt)))
+            return False
+        items.append((src, tgt))
+        translate.set_pairs(items)
+        self._fill_pairs(len(items) - 1)
+        self.pair_warn.hide()
+        if self.ocr_available is not None:
+            lacking = ocr.missing([src, tgt], self.ocr_available)
+            if lacking:
+                self._warn(tr("已加入。不過這台 Windows 沒有{langs}的文字辨識：選 PDF 文字翻譯沒問題，框選圖片時認不出{langs}。"
+                              "安裝方法在下面。", langs=translate.names(lacking)))
+            self._ocr_state(self.ocr_available, "")
+        return True
+
+    def remove_pair(self) -> None:
+        row = self.pair_list.currentRow()
+        items = translate.pairs()
+        if not 0 <= row < len(items):
+            return
+        if len(items) == 1:
+            self._warn(tr("至少要留一個組合"))
+            return
+        del items[row]
+        translate.set_pairs(items)
+        self._fill_pairs(row)
+        if self.ocr_available is not None:
+            self._ocr_state(self.ocr_available, "")
+
+    def move_pair(self, step: int) -> None:
+        row = self.pair_list.currentRow()
+        items = translate.pairs()
+        new = row + step
+        if not (0 <= row < len(items) and 0 <= new < len(items)):
+            return
+        items[row], items[new] = items[new], items[row]
+        translate.set_pairs(items)
+        self._fill_pairs(new)
+
+    def _warn(self, text: str) -> None:
+        self.pair_warn.setText("⚠ " + text)
+        self.pair_warn.show()
+
+    def check_ocr(self, refresh: bool = False) -> None:
+        """在背景問 Windows 能辨識哪些語言（要跑 PowerShell，約半秒）。"""
+        self.ocr_status.setText(tr("檢查中…"))
+
+        def work() -> None:
+            try:
+                found, msg = ocr.available_languages(refresh=refresh), ""
+            except ocr.OcrError as exc:
+                found, msg = None, str(exc)
+            try:
+                self._ocrChecked.emit(found, msg)
+            except RuntimeError:
+                pass   # 設定視窗已經關掉
+        threading.Thread(target=work, daemon=True).start()
+
+    def _ocr_state(self, available, msg: str) -> None:
+        self.ocr_available = available
+        if available is None:
+            self.ocr_status.setText(tr("沒辦法檢查：{reason}", reason=msg))
+            return
+        codes = translate.pair_languages()
+        lacking = ocr.missing(codes, available)
+        lines = [("✓ " if c not in lacking else "✗ ") + translate.language_name(c) +
+                 ("" if c not in lacking else tr("：沒有文字辨識，框選圖片時認不出來")) for c in codes]
+        self.ocr_status.setText("\n".join(lines))
+        self.ocr_help.setVisible(bool(lacking))
+        self.ocr_cmd.setVisible(bool(lacking))
+        if lacking:
+            names = translate.names(lacking)
+            self.ocr_help.setText(tr("安裝方法：按「開啟 Windows 語言設定」→「新增語言」加入{langs}（語言選項裡要有「光學字元辨識」），"
+                                     "裝好後按「重新檢查」。也可以用系統管理員身分開 PowerShell，執行下面的指令：",
+                                     langs=names))
+            self.ocr_cmd.setText("\n".join(f"Add-WindowsCapability -Online -Name Language.OCR~~~"
+                                            f"{ocr.CAPABILITY.get(c, c)}~0.0.1.0" for c in lacking))
 
     # ---- 字型 -------------------------------------------------------------
     def _page_font(self) -> QWidget:

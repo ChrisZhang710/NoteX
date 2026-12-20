@@ -132,8 +132,8 @@ def reader(env, monkeypatch):
 
     calls = []
 
-    def fake(text, target=None, timeout=0):
-        calls.append((text, target))
+    def fake(text, target=None, timeout=0, source="auto"):
+        calls.append((text, target, source))
         return translate.Result(f"[{target}] {translate.clean(text)}", "en", target or "zh-TW")
 
     monkeypatch.setattr(translate, "translate", fake)
@@ -178,10 +178,12 @@ def test_drag_selects_and_translates(reader):
     # 複製
     r.copy_selected_text()
     assert QApplication.clipboard().text() == r.textsel.text()
-    # 換目標語言再翻一次
-    r.translator.target_box.setCurrentIndex(r.translator.target_box.findData("en"))
-    r.translator.target_box.activated.emit(r.translator.target_box.currentIndex())
-    assert wait_until(lambda: r.calls[-1][1] == "en" and r.translator.result is not None
+    # 自動挑「英文 → 繁體中文」；手動換成「繁體中文 → 英文」再翻一次（連來源語言一起告訴 Google）
+    box = r.translator.pair_box
+    assert box.currentText() == "英文 → 繁體中文" and r.calls[-1][1:] == ("zh-TW", "auto")
+    box.setCurrentIndex(box.findData(1))
+    box.activated.emit(box.currentIndex())
+    assert wait_until(lambda: r.calls[-1][1:] == ("en", "zh-TW") and r.translator.result is not None
                       and r.translator.result.target == "en")
     # 存成便利貼
     before = len(r.annot.store.notes(r.page_key()))
@@ -222,8 +224,9 @@ def fake_ocr(monkeypatch):
 
     seen = []
 
-    def recognize(png, timeout=0):
+    def recognize(png, timeout=0, **kw):
         seen.append(png)
+        seen.kw = kw
         if seen.fail:
             raise ocr.OcrError("框裡沒有認出文字")
         return "Step response\n\nTime t (seconds)"
@@ -323,3 +326,59 @@ def test_ctrl_c_in_text_fields_is_not_stolen(reader):
     box.selectAll()
     QTest.keyClick(box, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
     assert QApplication.clipboard().text() == "abc def"
+
+
+def test_vertical_box_asks_to_rotate(reader, fake_ocr):
+    r = reader
+    r.go_to(1)
+    r.pencil.set_tool("select")
+    assert wait_until(lambda: r.textsel.words() == [])
+    drag(r, point(r, 100, 200), point(r, 400, 260))             # 橫的框
+    assert wait_until(lambda: r.translator.result is not None)
+    assert fake_ocr.kw["rotate"] is False and fake_ocr.kw["codes"] == ["en", "zh-TW"]
+    drag(r, point(r, 100, 200), point(r, 130, 400))             # 直的框（y 軸標題）
+    assert wait_until(lambda: len(fake_ocr) == 2 and r.translator.result is not None)
+    assert fake_ocr.kw["rotate"] is True
+
+
+# ---- 語言組合 -------------------------------------------------------------------------
+def test_pairs_and_pick_pair():
+    from notex import prefs
+
+    assert translate.pairs() == [("en", "zh-TW"), ("zh-TW", "en")]
+    items = [("ja", "zh-TW"), ("en", "zh-TW"), ("zh-TW", "ja"), ("auto", "en")]
+    assert translate.pick_pair("ラプラス変換", items) == 0          # 假名＝日文
+    assert translate.pick_pair("Laplace transform", items) == 1
+    assert translate.pick_pair("拉普拉斯轉換", items) == 2
+    assert translate.pick_pair("Преобразование", items) == 3       # 俄文：沒有俄文來源，用自動偵測的
+    assert translate.pick_pair("123", items) == 0
+    assert translate.pair_languages(items) == ["ja", "zh-TW", "en"]
+    translate.set_pairs(items + [("en", "en"), ("xx", "en"), ["ja", "zh-TW"]])   # 壞掉、重複的丟掉
+    try:
+        assert translate.pairs() == items
+        assert translate.default_target("拉普拉斯") == "ja"
+    finally:
+        prefs.set("translate_pairs", None)
+    assert translate.pair_label(("auto", "ja")) == "自動偵測 → 日文"
+
+
+def test_popup_lists_pairs_and_opens_settings(reader):
+    from notex import prefs
+
+    r = reader
+    translate.set_pairs([("en", "zh-TW"), ("ja", "zh-TW"), ("zh-TW", "ja")])
+    try:
+        r.translator.run("拉普拉斯")
+        assert wait_until(lambda: r.translator.result is not None)
+        box = r.translator.pair_box
+        labels = [box.itemText(i) for i in range(box.count())]
+        assert labels[:3] == ["英文 → 繁體中文", "日文 → 繁體中文", "繁體中文 → 日文"] and labels[-1] == "編輯語言組合…"
+        assert box.currentText() == "繁體中文 → 日文" and r.calls[-1][1:] == ("ja", "auto")
+        opened = []
+        r.translator.editPairsRequested.disconnect()
+        r.translator.editPairsRequested.connect(lambda: opened.append(True))
+        box.setCurrentIndex(box.count() - 1)
+        box.activated.emit(box.count() - 1)
+        assert opened and box.currentText() == "繁體中文 → 日文"      # 選單回到原本的組合
+    finally:
+        prefs.set("translate_pairs", None)

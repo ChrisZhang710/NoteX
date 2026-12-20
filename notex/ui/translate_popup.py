@@ -1,7 +1,8 @@
 """翻譯小窗：選字工具放開滑鼠後浮在選取範圍旁邊。
 
 顯示原文、譯文；單一個英文字另外顯示音標與詞性、其他譯法。按鈕：複製譯文、存成便利貼、
-劍橋字典（英文單字，用瀏覽器開）、換目標語言（目前繁中／English，translate.TARGETS 加語言就會多選項）。
+劍橋字典（英文單字，用瀏覽器開）。右上的選單是使用者排好的語言組合（設定 → 翻譯，translate.pairs），
+自動挑一個（translate.pick_pair）；手動選了就用那個組合的來源語言翻。最後一項「編輯語言組合…」打開設定。
 翻譯在背景執行緒做（要等網路），結果經訊號回主執行緒；_job 用來丟掉舊的結果。
 框選圖片時先 run_image：背景辨識圖片裡的字（notex/ocr.py），認出來再照一般文字翻譯；多一顆「複製原文」。
 """
@@ -36,6 +37,7 @@ class TranslatePopup(QFrame):
     _read = Signal(int, str, str)      # job, 認出來的字, 錯誤訊息
     stickyRequested = Signal(str)
     recognized = Signal(str)           # 框選圖片認出來的字（閱讀器存起來給 Ctrl+C）
+    editPairsRequested = Signal()      # 選單最後一項「編輯語言組合…」
 
     def __init__(self, parent: QWidget):
         super().__init__(parent)
@@ -52,16 +54,19 @@ class TranslatePopup(QFrame):
         self.result: translate.Result | None = None
         self.error = ""
         self.image: bytes | None = None    # 框選圖片的 PNG；None＝選的是文字
-        self._target: str | None = None
+        self._rotate = False                # 框是直的：辨識時另外轉 90 度試
+        self._explicit: int | None = None   # 使用者在選單手動選的組合
+        self._index = 0                     # 目前用的組合
+        self.pairs: list[tuple[str, str]] = []
 
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         title = QLabel(tr("翻譯"))
         title.setFont(style.font(10, "bold"))
-        self.target_box = QComboBox()
-        for code, name in translate.TARGETS.items():
-            self.target_box.addItem(tr("翻成{lang}", lang=name), code)
-        self.target_box.activated.connect(lambda _i: self._retarget())
+        self.pair_box = QComboBox()
+        self.pair_box.setMinimumContentsLength(10)
+        self.pair_box.activated.connect(self._pair_chosen)
+        self._fill_pairs()
         close = QToolButton()
         close.setObjectName("close")
         close.setText("✕")
@@ -69,7 +74,7 @@ class TranslatePopup(QFrame):
         close.clicked.connect(self.dismiss)
         head.addWidget(title)
         head.addStretch(1)
-        head.addWidget(self.target_box)
+        head.addWidget(self.pair_box)
         head.addWidget(close)
 
         self.source = QLabel()
@@ -122,12 +127,39 @@ class TranslatePopup(QFrame):
         return b
 
     # ---- 翻譯 -----------------------------------------------------------
-    def run_image(self, png: bytes, target: str | None = None) -> None:
-        """框選圖片：先在背景辨識圖片裡的字，認出來再翻譯。"""
+    def _fill_pairs(self) -> None:
+        """從設定重新讀語言組合（設定視窗改了，下次翻譯就用新的）。"""
+        items = translate.pairs()
+        if items == self.pairs and self.pair_box.count():
+            return
+        self.pairs = items
+        self.pair_box.clear()
+        for i, pair in enumerate(items):
+            self.pair_box.addItem(translate.pair_label(pair), i)
+        self.pair_box.insertSeparator(self.pair_box.count())
+        self.pair_box.addItem(tr("編輯語言組合…"), "edit")
+
+    def _pair_chosen(self, row: int) -> None:
+        data = self.pair_box.itemData(row)
+        if data == "edit":
+            self.pair_box.setCurrentIndex(max(0, self.pair_box.findData(self._index)))
+            self.editPairsRequested.emit()
+            return
+        self._explicit = int(data)
+        self.retry()
+
+    def current_pair(self) -> tuple[str, str]:
+        data = self.pair_box.currentData()
+        return self.pairs[data] if isinstance(data, int) and data < len(self.pairs) else self.pairs[0]
+
+    def run_image(self, png: bytes, rotate: bool = False) -> None:
+        """框選圖片：先在背景辨識圖片裡的字，認出來再翻譯。rotate：框是直的，另外轉 90 度試。"""
         self._job += 1
         job = self._job
         self.image, self.source_text, self.result, self.error = png, "", None, ""
-        self._target = target
+        self._rotate, self._explicit = rotate, None
+        self._fill_pairs()
+        codes = translate.pair_languages(self.pairs)
         self.source.setText(tr("正在認圖片裡的字…"))
         self.output.setText("")
         self.dict.hide()
@@ -137,7 +169,7 @@ class TranslatePopup(QFrame):
 
         def work() -> None:
             try:
-                text, msg = ocr.recognize_png(png), ""
+                text, msg = ocr.recognize_png(png, codes=codes, rotate=rotate), ""
             except ocr.OcrError as exc:
                 text, msg = "", str(exc)
             try:
@@ -159,19 +191,28 @@ class TranslatePopup(QFrame):
             self._keep_inside()
             return
         self.recognized.emit(text)
-        self._translate(text, self._target)
+        self._translate(text)
 
-    def run(self, text: str, target: str | None = None) -> None:
-        """開始翻譯 text（背景執行緒）。target 沒給就看原文：有中文翻英文，否則翻繁中。"""
-        self.image = None
-        self._translate(text, target)
+    def run(self, text: str) -> None:
+        """開始翻譯 text（背景執行緒）。用哪個語言組合看原文是哪種文字（translate.pick_pair）。"""
+        self.image, self._explicit = None, None
+        self._translate(text)
 
-    def _translate(self, text: str, target: str | None) -> None:
+    def _translate(self, text: str) -> None:
+        """翻譯 text：手動選過組合就用那個（連來源語言一起告訴 Google），不然自動挑、讓 Google 偵測來源。"""
+        self._fill_pairs()
+        if self._explicit is not None and self._explicit < len(self.pairs):
+            index, (src, target) = self._explicit, self.pairs[self._explicit]
+            source = src
+        else:
+            self._explicit = None
+            index = translate.pick_pair(translate.clean(text), self.pairs)
+            source, target = "auto", self.pairs[index][1]
+        self._index = index
+        self.pair_box.setCurrentIndex(max(0, self.pair_box.findData(index)))
         self._job += 1
         job = self._job
         self.source_text = text
-        target = target or translate.default_target(text)
-        self.target_box.setCurrentIndex(max(0, self.target_box.findData(target)))
         shown = translate.clean(text)
         self.source.setText(shown if len(shown) <= 160 else shown[:157] + "…")
         self.result, self.error = None, ""
@@ -183,7 +224,7 @@ class TranslatePopup(QFrame):
 
         def work() -> None:
             try:
-                result, msg = translate.translate(text, target), ""
+                result, msg = translate.translate(text, target, source=source), ""
             except translate.TranslateError as exc:
                 result, msg = None, str(exc)
             try:
@@ -222,20 +263,14 @@ class TranslatePopup(QFrame):
         word = translate.clean(self.source_text)
         self.btn_cambridge.setVisible(bool(word) and translate.is_single_word(word))
 
-    def _retarget(self) -> None:
-        """換目標語言：重翻（圖片還沒認出字的話重認）。"""
-        target = self.target_box.currentData()
-        if self.source_text:
-            self._translate(self.source_text, target)
-        elif self.image is not None:
-            self.run_image(self.image, target)
-
     def retry(self) -> None:
-        target = self.target_box.currentData()
+        """再翻一次（換了組合或剛才失敗）；圖片還沒認出字的話重認。"""
         if self.source_text:
-            self._translate(self.source_text, target)
+            self._translate(self.source_text)
         elif self.image is not None:
-            self.run_image(self.image, target)
+            explicit = self._explicit
+            self.run_image(self.image, self._rotate)
+            self._explicit = explicit
 
     # ---- 按鈕 -----------------------------------------------------------
     def copy(self) -> None:

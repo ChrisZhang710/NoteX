@@ -1,4 +1,4 @@
-"""設定視窗：主題、語言、打字字型、Python 套件（prefs 寫在暫存資料夾，見 conftest）。"""
+"""設定視窗：主題、語言、翻譯語言組合、打字字型、Python 套件（prefs 寫在暫存資料夾，見 conftest）。"""
 
 import sys
 from pathlib import Path
@@ -22,6 +22,16 @@ def dlg():
         d.proc.waitForFinished(30_000)
     d.deleteLater()
     QApplication.processEvents()
+
+
+@pytest.fixture(autouse=True)
+def _fake_ocr_languages(monkeypatch):
+    """設定的翻譯頁會問 Windows 能辨識哪些語言：假裝這台有英文、繁中（不跑 PowerShell）。"""
+    from notex import ocr
+
+    langs = ["en-US", "zh-Hant-TW"]
+    monkeypatch.setattr(ocr, "available_languages", lambda refresh=False, timeout=0: list(langs))
+    return langs
 
 
 @pytest.fixture(autouse=True)
@@ -169,3 +179,50 @@ def test_shelf_has_settings_button(tmp_path):
         shelf.deleteLater()
         client.shutdown()
         lib.close()
+
+
+def _wait(cond, timeout=10.0):
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        QApplication.processEvents()
+        if cond():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_translate_pairs_and_ocr_language_check(dlg, _fake_ocr_languages):
+    from notex import translate
+
+    dlg.show_page("translate")
+    assert _wait(lambda: dlg.ocr_available is not None)
+    items = lambda: [dlg.pair_list.item(i).text() for i in range(dlg.pair_list.count())]   # noqa: E731
+    assert items() == ["英文 → 繁體中文", "繁體中文 → 英文"]
+    assert dlg.ocr_status.text() == "✓ 英文\n✓ 繁體中文" and dlg.ocr_help.isHidden()
+    # 加日文：這台沒有日文的文字辨識 → 警告＋安裝說明＋指令
+    assert dlg.add_pair("ja", "zh-TW")
+    assert translate.pairs()[-1] == ("ja", "zh-TW") and items()[-1] == "日文 → 繁體中文"
+    assert not dlg.pair_warn.isHidden() and "日文" in dlg.pair_warn.text()
+    assert "✗ 日文" in dlg.ocr_status.text() and not dlg.ocr_help.isHidden()
+    assert "Language.OCR~~~ja-JP~0.0.1.0" in dlg.ocr_cmd.text()
+    # 重複、同一種語言：不加
+    assert not dlg.add_pair("ja", "zh-TW") and not dlg.add_pair("en", "en")
+    # 上移、移除
+    dlg.pair_list.setCurrentRow(2)
+    dlg.move_pair(-1)
+    assert translate.pairs()[1] == ("ja", "zh-TW") and dlg.pair_list.currentRow() == 1
+    dlg.remove_pair()
+    assert ("ja", "zh-TW") not in translate.pairs() and dlg.ocr_help.isHidden()
+    # 裝好日文之後重新檢查：不再警告
+    _fake_ocr_languages.append("ja-JP")
+    dlg.check_ocr(refresh=True)
+    assert _wait(lambda: "ja-JP" in (dlg.ocr_available or []))
+    dlg.add_pair("ja", "zh-TW")
+    assert dlg.pair_warn.isHidden() and "✓ 日文" in dlg.ocr_status.text()
+    # 至少留一個
+    translate.set_pairs([("en", "zh-TW")])
+    dlg._fill_pairs(0)
+    dlg.remove_pair()
+    assert translate.pairs() == [("en", "zh-TW")] and "至少" in dlg.pair_warn.text()
+    prefs.set("translate_pairs", None)
