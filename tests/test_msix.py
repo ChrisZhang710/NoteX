@@ -19,13 +19,16 @@ def test_msix_version_has_four_parts_and_zero_revision():
 
 def test_manifest_is_valid_and_declares_what_notex_needs():
     xml = build_msix.MANIFEST.format(name="ChrisZhang.NoteX", publisher="CN=Chris Zhang",
-                                     version=build_msix.msix_version(__version__), publisher_display="Chris Zhang")
+                                     version=build_msix.msix_version(__version__), publisher_display="Chris Zhang",
+                                     display_name=build_msix.DISPLAY_NAME)
     root = ET.fromstring(xml.encode("utf-8"))
     ns = {"m": "http://schemas.microsoft.com/appx/manifest/foundation/windows10",
           "d6": "http://schemas.microsoft.com/appx/manifest/desktop/windows10/6",
           "uap": "http://schemas.microsoft.com/appx/manifest/uap/windows10",
           "rescap": "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"}
     assert root.find("m:Identity", ns).get("Version") == build_msix.msix_version(__version__)
+    # 商店會檢查顯示名稱是不是保留過的名稱
+    assert root.find("m:Properties/m:DisplayName", ns).text == build_msix.DISPLAY_NAME
     # 設定與計算紙套件要寫在真正的 %LOCALAPPDATA%\NoteX（D49）
     assert root.find("m:Properties/d6:FileSystemWriteVirtualization", ns).text == "disabled"
     caps = {c.get("Name") for c in root.findall("m:Capabilities/rescap:Capability", ns)}

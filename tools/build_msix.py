@@ -31,6 +31,7 @@ from notex import __version__  # noqa: E402
 IDENTITY_NAME = "chriszhang.NoteX"
 PUBLISHER = "CN=DAB69401-0246-4D34-A2E7-3CA89A198D93"
 PUBLISHER_DISPLAY = "chriszhang"
+DISPLAY_NAME = "NoteX 筆記"     # 商店保留的名稱；manifest 的 DisplayName 要一字不差（開始功能表也顯示這個）
 
 DIST = ROOT / "dist" / "NoteX"
 WORK = ROOT / "build" / "msix"
@@ -46,7 +47,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
          IgnorableNamespaces="uap uap3 desktop desktop6 rescap">
   <Identity Name="{name}" Publisher="{publisher}" Version="{version}" ProcessorArchitecture="x64"/>
   <Properties>
-    <DisplayName>NoteX</DisplayName>
+    <DisplayName>{display_name}</DisplayName>
     <PublisherDisplayName>{publisher_display}</PublisherDisplayName>
     <Logo>Assets\\StoreLogo.png</Logo>
     <!-- 設定、計算紙套件、學習紀錄寫在 %LOCALAPPDATA%\\NoteX：不要被 MSIX 轉到套件私有資料夾，
@@ -62,7 +63,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
   </Resources>
   <Applications>
     <Application Id="NoteX" Executable="NoteX.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="NoteX" Description="NoteX"
+      <uap:VisualElements DisplayName="{display_name}" Description="{display_name}"
                           BackgroundColor="transparent"
                           Square150x150Logo="Assets\\Square150x150Logo.png"
                           Square44x44Logo="Assets\\Square44x44Logo.png">
@@ -169,7 +170,8 @@ def main() -> int:
     make_assets(stage / "Assets")
     version = msix_version(__version__)
     (stage / "AppxManifest.xml").write_text(
-        MANIFEST.format(name=args.name, publisher=args.publisher, version=version, publisher_display=PUBLISHER_DISPLAY),
+        MANIFEST.format(name=args.name, publisher=args.publisher, version=version, publisher_display=PUBLISHER_DISPLAY,
+                       display_name=DISPLAY_NAME),
         encoding="utf-8")
 
     # resources.pri：讓 Windows 依縮放比例、工作列大小挑圖示
