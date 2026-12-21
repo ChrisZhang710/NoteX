@@ -29,7 +29,8 @@ SetupAppRunningError=%1 正在執行。%n%n請先關掉它，再按「確定」�
 UninstallAppRunningError=%1 正在執行。%n%n請先關掉它，再按「確定」繼續；按「取消」離開。
 ErrorCreatingDir=無法建立資料夾「%1」
 ExitSetupTitle=離開安裝
-ExitSetupMessage=還沒裝好。現在離開的話，[name] 不會被安裝。%n%n之後可以再執行安裝檔完成安裝。%n%n要離開嗎？
+; 這則訊息 Inno 不會代換 [name]，所以直接寫「程式」；notex.iss 另外用 NoteX 蓋過
+ExitSetupMessage=還沒裝好。現在離開的話，程式不會被安裝。%n%n之後可以再執行安裝檔完成安裝。%n%n要離開嗎？
 AboutSetupMenuItem=關於安裝程式(&A)…
 AboutSetupTitle=關於安裝程式
 ButtonBack=< 上一步(&B)

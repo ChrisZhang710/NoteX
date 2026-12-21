@@ -82,6 +82,9 @@ Name: "zh"; MessagesFile: "compiler:Default.isl,ChineseTraditional.isl"
 ClickNext=
 ClickFinish=
 zh.WelcomeLabel1=歡迎使用 NoteX
+; 離開確認不會代換 [name]，名字直接寫
+zh.ExitSetupMessage=還沒裝好。現在離開的話，NoteX 不會被安裝。%n%n之後可以再執行安裝檔完成安裝。%n%n要離開嗎？
+en.ExitSetupMessage=Setup is not finished. If you exit now, NoteX will not be installed.%n%nYou can run Setup again later to finish.%n%nExit Setup?
 zh.WelcomeLabel2=給理工科學生的電子課本：%n%n•  直接在課本上寫筆記、畫重點%n•  手寫算式，馬上算出答案%n•  選字就翻譯，圖裡的字也行%n%n按「安裝」就好，大約半分鐘，不用系統管理員權限。
 en.WelcomeLabel1=Welcome to NoteX
 en.WelcomeLabel2=An e-textbook reader for STEM students:%n%n•  Write notes and highlight right on the page%n•  Handwrite math and get the answer%n•  Select text to translate, even inside pictures%n%nJust click Install. It takes about half a minute and needs no admin rights.
