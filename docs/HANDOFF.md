@@ -43,6 +43,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 .venv\Scripts\python tools\ocr_eval.py pix2text-mfr-1.5 notex-mfr --synth 8 --printed   # 公式辨識評分（比較模型）
 .venv-train\Scripts\python training\train.py        # 微調公式辨識模型（另一個環境，步驟見 training\README.md）
 .venv\Scripts\python tools\build_guide.py         # 使用說明書（中英 PDF）與安裝檔的圖；介面改了要重跑（--reuse 沿用截圖）
+.venv\Scripts\python tools\build_site.py          # 介紹與下載網頁 site\index.html（單一檔案、中英切換；下載連結在檔案開頭 DOWNLOAD）
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" packaging\notex.iss   # 安裝檔 → dist\NoteX-Setup-0.1.0.exe（先打包 EXE）
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。
