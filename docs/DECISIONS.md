@@ -179,6 +179,26 @@
 - 開關兩支筆共用（鋼筆、螢光筆），便利貼手寫板也跟著；手寫計算板不套用（會害辨識）。開關畫成 iOS 撥動開關，
   視窗矮時改成亮起來的單字小籤。設定存在書庫 settings 的 pen_snap。
 
+## D48 2026-12-21 使用說明書是一本書；安裝檔三步、跟著 Windows 語言與深淺色
+- 說明書做成 PDF（中英各一本，10 頁）放進 resources/guide，第一次啟動匯入書櫃：剛安裝、書櫃空的就直接打開，
+  已經有書（升級）只放上去並跳提示；書庫設定 guide_added 記下來，使用者移除後不會自己回來。
+  設定視窗最下面「使用說明」隨時打開（書櫃上沒有就重新匯入；正在看別本就先關掉那本）。notex/guide.py。
+  理由：在 NoteX 裡讀說明，同時就能在上面練習寫字、畫重點、選字翻譯；不必另外做說明視窗或網站。
+  否決：HTML 說明（要另外做閱讀介面，不能練習）、第一次啟動的導覽遮罩（做起來大、使用者常直接關掉）。
+- 說明書由 tools/build_guide.py 產生：guide_shots.py 用假課本（英文工程數學三頁＋圖）實際開 NoteX 截圖，
+  guide_text.py 放文字，用 QPdfWriter 排版（字是真的文字，選得到、翻得到），pymupdf 補目錄書籤與連結。
+  陷阱：Qt 的 PDF 輸出會把上一個半透明筆刷的透明度套到之後畫的圖片上（截圖變淡）。畫圖片前先換回不透明筆刷
+  （opaque_image）；封面那種半透明漸層疊很多層的，先畫成點陣圖再貼。介面改了要重跑一次（截圖約 2 分鐘）。
+- 安裝檔只剩三頁：歡迎（介紹＋「在桌面建立捷徑」勾選框）→ 安裝中（進度條下輪播 5 張功能介紹）→ 完成（開啟 NoteX）。
+  不問資料夾、不問開始功能表、不要「準備安裝」頁；歡迎頁的按鈕直接叫「安裝」（Inno 不會自己改，CurPageChanged 改）。
+  語言：LanguageDetectionMethod=uilanguage，Windows 是中文就用 packaging/ChineseTraditional.isl（自己翻的，
+  Inno 沒附繁中；沒翻到的少見錯誤沿用英文），其他一律英文。外觀 modern dynamic windows11：跟著 Windows 深淺色。
+- 圖（packaging/art，build_guide.py 畫）：左邊直幅、右上小圖給齊 Inno 7 種螢幕縮放的尺寸，深色模式要另外用
+  WizardImageFileDynamicDark 指定，不然換回 Inno 內建的深色圖。輪播圖 8 種寬度，安裝時挑放得下的最大一張原尺寸顯示
+  （Inno 縮放圖片會糊），用 dontcopy＋ExtractTemporaryFile 解到暫存，依 CurInstallProgressChanged 換張。
+- 測試版：ISCC /DTEST /DTESTDIR=<資料夾>（另一個 AppId、裝到該資料夾、不建捷徑不寫解除安裝資訊）＋
+  scratch 的 PrintWindow 截圖腳本，不動到真的安裝。/DLIGHT 強制淺色。
+
 ## D47 2026-12-21 選字：中文一個字一個字選
 - 渲染行程的 words 原本用 PyMuPDF 的 words（以空白切），中文句子中間沒有空白，整句變成一個「字」，只能一段一段選。
 - 改成 render/worker.py 的 text_units：用 rawdict 逐字元看，中日韓的字與全形標點一個一筆，其他連續字元（英文單字、H(s)）一筆；

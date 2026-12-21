@@ -26,6 +26,7 @@ from .ui.reader import ReaderWindow
 from .ui.shelf import ShelfWindow
 from .paths import self_command
 from .ui.settings import load_fonts
+from .guide import GuideOpener, first_run
 from .i18n import install_qt_translations
 from .ui.theme import apply_theme
 
@@ -72,6 +73,7 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.stack)
         self.shelf = ShelfWindow(self.library, self.importer, self.client)
         self.reader = ReaderWindow(self.library, self.client)  # 計算核心（KernelWorker）由閱讀器持有
+        self.guide = GuideOpener(self)   # 使用說明書（notex/guide.py）
         self.stack.addWidget(self.shelf)
         self.stack.addWidget(self.reader)
         self._opening = False
@@ -116,6 +118,10 @@ class MainWindow(QMainWindow):
             return True
         self.stack.setCurrentWidget(self.shelf)
         return False
+
+    def open_guide(self) -> None:
+        """設定視窗的「使用說明」：打開說明書（書櫃上沒有就重新匯入）。"""
+        self.guide.add(open_it=True)
 
     def show_shelf(self) -> None:
         self.shelf.reload()
@@ -165,6 +171,7 @@ def run(argv: list[str]) -> int:
     win = MainWindow()
     win.show()
     files = [a for a in argv[1:] if Path(a).suffix.lower() in (".pdf", ".epub") and Path(a).is_file()]
+    first_run(win, open_it=not files)   # 第一次啟動：說明書放上書櫃（剛安裝、書櫃空的就直接打開）
     if files:
         win.shelf.import_paths(files)
     return app.exec()

@@ -42,6 +42,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 .venv\Scripts\python tools\fetch_models.py           # 下載公式辨識模型到 models\（不進 git；打包前一定要有）
 .venv\Scripts\python tools\ocr_eval.py pix2text-mfr-1.5 notex-mfr --synth 8 --printed   # 公式辨識評分（比較模型）
 .venv-train\Scripts\python training\train.py        # 微調公式辨識模型（另一個環境，步驟見 training\README.md）
+.venv\Scripts\python tools\build_guide.py         # 使用說明書（中英 PDF）與安裝檔的圖；介面改了要重跑（--reuse 沿用截圖）
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" packaging\notex.iss   # 安裝檔 → dist\NoteX-Setup-0.1.0.exe（先打包 EXE）
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。
@@ -54,7 +55,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 486 項（485 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
+- 測試 493 項（492 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
@@ -68,6 +69,10 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 - **UI 美化完成（2026-12-18）**：亞麻桌面與書頁厚度（skin.paint_desk）、木紋皮紋重做、固定淺色主題（ui/theme.py）。
 - **M5（2026-12-18）**：驗收情境 8 步全過、EXE 自檢通過；安裝檔只有腳本。
 - **選字一個字一個字選（2026-12-21，D47）**：選字翻譯的「自動」拖曳，中文可以只選其中幾個字（render/worker.py text_units）。
+- **使用說明書與新安裝檔（2026-12-21，D48）**：中英各一本 10 頁的說明書（notex/resources/guide，tools/build_guide.py 產生），
+  第一次啟動放上書櫃（書櫃空的就直接打開），設定最下面「使用說明」隨時打開（notex/guide.py）。安裝檔三步：
+  歡迎（介紹、桌面捷徑）→ 安裝中輪播功能 → 完成；跟著 Windows 語言（繁中／英文）與深淺色（packaging/notex.iss、
+  ChineseTraditional.isl、art/）。用測試版（/DTEST）實際跑過中文深色、英文淺色兩種。
 - **搜尋手寫改成前瞻功能（2026-12-21，D46）**：設定 → 前瞻功能 → 搜尋手寫，預設關（prefs handwriting_text）；
   套索右鍵轉文字一直可用。程式圖示使用者決定不換。
 - **手寫轉文字與搜尋、在此頁搜尋、套索複製貼上（2026-12-21，D45）**：手寫用 Windows 內建手寫辨識（inkocr.py、
@@ -142,6 +147,8 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
    （這台沒裝），使用者裝了之後請他試。要更準可以試 RapidOCR（要下載模型，先問使用者），或讓有設定 AI 的人改用 AI 看圖。
 10. 手寫轉文字（D45、D46，搜尋手寫預設關）只用這台的「中文(繁體)」手寫辨識器測過，而且是程式畫的筆跡；使用者說有些字認不到或認錯。
     很潦草或很小的字可能認不到；要更準可以讓使用者在 Windows 加裝英文手寫辨識，或之後加「用已設定的 AI 看手寫」。
+11. 使用說明書的截圖是當下的介面：之後介面有明顯改動（工具列、鉛筆盒、面板），跑一次 `tools\build_guide.py` 更新說明書與安裝檔的圖，
+    文字在 tools\guide_text.py。新的安裝檔請使用者實際裝一次（覆蓋安裝原本的 NoteX），看歡迎頁、輪播、完成頁。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。

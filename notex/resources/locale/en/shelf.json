@@ -162,5 +162,6 @@
   "紫色": "Purple",
   "只看{color}的書": "Show only {color} books",
   "取消{color}篩選": "Stop filtering by {color}",
-  "書櫃": "Shelf"
+  "書櫃": "Shelf",
+  "已把「使用說明」放上書櫃，設定最下面也能打開": "The NoteX guide is on your shelf; you can also open it from Settings"
 }

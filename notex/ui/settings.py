@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFil
 
 from .. import APP_NAME, AUTHOR, CONTACT, __version__, inkocr, ocr, prefs, translate
 from ..i18n import LANGUAGES, language, tr
+from ..guide import guide_path
 from ..paths import is_frozen
 from . import ink_index, style
 
@@ -225,12 +226,23 @@ class SettingsDialog(QDialog):
         close = QPushButton(tr("關閉"))
         close.setDefault(True)
         close.clicked.connect(self.accept)
+        # 使用說明：說明書是一本書，交給主視窗打開（書櫃上沒有就重新匯入）
+        self.btn_guide = QPushButton(tr("使用說明"))
+        self.btn_guide.setToolTip(tr("打開 NoteX 的使用說明（它也是一本書，可以直接在上面練習）"))
+        self.btn_guide.setVisible(hasattr(parent, "open_guide") and guide_path() is not None)
+        self.btn_guide.clicked.connect(self._open_guide)
         bottom = QHBoxLayout()
         bottom.addWidget(self._about(), 1)
+        bottom.addWidget(self.btn_guide)
         bottom.addWidget(close)
         lay = QVBoxLayout(self)
         lay.addLayout(body, 1)
         lay.addLayout(bottom)
+
+    def _open_guide(self) -> None:
+        host = self.parent()
+        self.accept()
+        host.open_guide()
 
     def _about(self) -> QLabel:
         """最下面的軟體資訊：版本、製作人、問題回報信箱（點了開郵件程式）。"""

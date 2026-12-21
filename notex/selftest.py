@@ -239,7 +239,23 @@ def run_selftest() -> int:
             raise RuntimeError(f"圖示畫不出來：{blank}")
         return {"count": len(ICONS)}
 
+    def guide():
+        """使用說明書（中英兩本）打包進去了，而且是完整的 PDF。"""
+        from .guide import guide_path
+
+        sizes = {}
+        for lang in ("zh_TW", "en"):
+            path = guide_path(lang)
+            if path is None or path.name != f"guide_{lang}.pdf":
+                raise RuntimeError(f"沒有 {lang} 的說明書")
+            data = path.read_bytes()
+            if not data.startswith(b"%PDF") or b"%%EOF" not in data[-1024:]:
+                raise RuntimeError(f"{path.name} 不完整")
+            sizes[lang] = len(data) // 1024
+        return {"kb": sizes}
+
     _check(results, "pdf_render", pdf_render)
+    _check(results, "guide", guide)
     _check(results, "export", export)
     _check(results, "latex", latex)
     _check(results, "kernel", kernel)

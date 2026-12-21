@@ -37,7 +37,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/__main__.py` | ✅ | 進入點；`--kernel` 啟動計算核心、`--selftest` 自我檢查、否則開程式 |
 | `notex/paths.py` | ✅ | 所有路徑（書庫、%LOCALAPPDATA%、是否打包、啟動自己的命令） |
 | `notex/app.py` | ✅ | MainWindow：書櫃 ↔ 閱讀器切換、開書動畫；建立 Library、RenderClient、BookImporter |
-| `notex/selftest.py` | ✅ | 不開視窗檢查渲染、LaTeX、計算核心；打包後驗證用 |
+| `notex/selftest.py` | ✅ | 不開視窗檢查渲染、LaTeX、計算核心、說明書、辨識等；打包後驗證用 |
 | `notex/render/worker.py` | ✅ | 渲染行程：open / close / render / search / cancel / release，priority 排程 |
 | `notex/render/client.py` | ✅ | RenderClient：Future + Qt signal 兩種介面 |
 | `notex/ui/page_curl.py` | ✅ | PageCurlWidget：GPU 圓柱捲頁、拖曳書角、自動翻頁、書脊限制 |
@@ -103,6 +103,10 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `models/<名稱>/` | 不進 git | 公式辨識模型（約 120 MB），用 formula_ocr.MODEL_NAMES 第一個有的：`notex-mfr`（自己微調，`training\`）→ `pix2text-mfr-1.5`（`tools/fetch_models.py` 依固定版本下載並驗 SHA-256）→ `pix2text-mfr`；打包只收第一個有的 |
 | `training/` | 只在開發機 | 微調公式辨識模型（另一個環境 .venv-train，PyTorch 顯示卡版）：ONNX→PyTorch、MathWriting 整理、訓練、匯出 ONNX；見 training/README.md |
 | `tools/ocr_eval.py` | 開發工具 | 公式辨識評分：模擬手寫的易錯符號、MathWriting test、印刷公式，比較模型 |
+| `notex/guide.py` | ✅ | 使用說明書：guide_path（跟著介面語言）、GuideOpener（匯入書櫃、匯入好就打開）、first_run（第一次啟動放上書櫃，書庫設定 guide_added） |
+| `notex/resources/guide/` | ✅ 產生的 | guide_zh_TW.pdf、guide_en.pdf（tools/build_guide.py 產生，進 git，打包收進 `_internal\guide\`） |
+| `tools/build_guide.py`、`guide_shots.py`、`guide_text.py` | 開發工具 | 產生說明書與安裝檔的圖：guide_shots 用假課本實際開 NoteX 截圖（子行程，NOTEX_LANG／NOTEX_THEME 指定），guide_text 是文字，build_guide 用 QPdfWriter 排版並畫 packaging/art |
+| `packaging/notex.iss`、`ChineseTraditional.isl`、`art/` | 安裝檔 | Inno Setup 6 腳本（三頁流程、輪播的 Pascal 程式、/DTEST 測試版）、繁中訊息、安裝畫面的圖（產生的，進 git） |
 
 ## 資料
 
