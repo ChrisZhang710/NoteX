@@ -44,7 +44,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 .venv-train\Scripts\python training\train.py        # 微調公式辨識模型（另一個環境，步驟見 training\README.md）
 .venv\Scripts\python tools\build_guide.py         # 使用說明書（中英 PDF）與安裝檔的圖；介面改了要重跑（--reuse 沿用截圖）
 .venv\Scripts\python tools\build_site.py          # 介紹與下載網頁 site\notex.html＋連結預覽圖 site\notex-og.png（兩個都放上 chriszhang.net 根目錄；下載連結、統計代號在檔案開頭）
-.venv\Scripts\python tools\demo_clips.py          # 推廣用示範動畫 promo\media\demo_*.gif／webp（真的辨識、真的連 Google 翻譯）；推廣清單與發文草稿在 promo\
+.venv\Scripts\python tools\demo_clips.py          # 推廣用示範動畫 promo\media\demo_*.gif／webp（真的辨識、真的連 Google 翻譯；網頁「實際操作」那段用的就是這些 GIF，重錄後要再跑 build_site）；推廣清單與發文草稿在 promo\
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" packaging\notex.iss   # 安裝檔 → dist\NoteX-Setup-0.1.0.exe（先打包 EXE）
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。

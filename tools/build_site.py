@@ -74,6 +74,25 @@ def pic(name: str, alt_zh: str, alt_en: str, cls: str = "", box=None, width: int
     return "".join(out)
 
 
+MEDIA = ROOT / "promo" / "media"
+
+
+def clip(name: str, alt_zh: str, alt_en: str) -> str:
+    """示範動畫（tools/demo_clips.py 錄的 GIF；介面顏色少，GIF 比 WebP 小一半）。
+    放在 data-src，捲到才設 src：動畫從頭播，也不會一打開網頁就解碼看不到的那幾段。"""
+    from PIL import Image
+
+    out = []
+    for lang, code, alt in (("zh", "zh_TW", alt_zh), ("en", "en", alt_en)):
+        path = MEDIA / f"demo_{name}_{code}.gif"
+        if not path.exists():
+            raise SystemExit(f"找不到 {path}：先跑 tools\\demo_clips.py")
+        w, h = Image.open(path).size
+        data = "data:image/gif;base64," + base64.b64encode(path.read_bytes()).decode()
+        out.append(f'<img data-l="{lang}" class="clip" data-src="{data}" width="{w}" height="{h}" alt="{html.escape(alt)}">')
+    return "".join(out)
+
+
 FEATURES = [
     # (截圖, 裁切, 中標題, 英標題, 中說明, 英說明, [(中, 英) 重點])
     ("notes", None, "直接寫在課本上", "Write right on the page",
@@ -208,6 +227,13 @@ section{padding:96px 0}
 .kicker{color:var(--accent);font-weight:700;font-size:14px;letter-spacing:1.5px;text-transform:uppercase;margin:0 0 10px}
 h2{font-size:clamp(30px,3.6vw,42px);line-height:1.2;margin:0 0 16px;letter-spacing:-.3px}
 .lead{font-size:18px;color:var(--ink2);max-width:40em;margin:0}
+.demo{padding:84px 0 12px}
+.demo .row{display:grid;grid-template-columns:1fr 1.97fr;gap:32px;align-items:start;margin-top:38px}
+.demo figure{margin:0}
+.demo .frame{border-radius:14px;overflow:hidden;background:#eef2f8;box-shadow:0 24px 60px rgba(16,32,64,.16),0 0 0 1px var(--line)}
+.demo img{display:block;width:100%;height:auto}
+.demo figcaption{margin-top:14px;font-size:16px;color:var(--ink2)}
+.demo figcaption b{color:var(--ink);margin-right:6px}
 .feature{display:grid;grid-template-columns:1.35fr 1fr;gap:56px;align-items:center;margin-top:88px}
 .feature:nth-child(even){grid-template-columns:1fr 1.35fr}
 .feature:nth-child(even) .fig{order:2}
@@ -296,7 +322,8 @@ background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent)
  .integral path{stroke-dashoffset:0}
 }
 @media (max-width:900px){
- .hero .wrap,.feature,.feature:nth-child(even),.dlbox{grid-template-columns:1fr}
+ .hero .wrap,.feature,.feature:nth-child(even),.dlbox,.demo .row{grid-template-columns:1fr}
+ .demo figure:first-child{max-width:380px;margin:0 auto}
  .feature:nth-child(even) .fig{order:0}
  .grid{grid-template-columns:1fr 1fr}
  nav .links{display:none}
@@ -414,6 +441,17 @@ if("IntersectionObserver" in window)document.documentElement.className+=" js";}}
   <div class="in" style="animation-delay:.3s"><div class="shot-hero">{pic("notes", "在課本上寫筆記", "Notes on a textbook page", width=1400)}</div></div>
 </div></header>
 
+<section class="demo" id="demo"><div class="wrap">
+  <p class="kicker reveal">{t("實際操作", "See it in action")}</p>
+  <h2 class="reveal" style="--d:.08s">{t("寫下去，答案就出來", "Write it, and the answer appears")}</h2>
+  <div class="row">
+    <figure class="reveal from-left" style="--d:.1s"><div class="frame">{clip("hw", "手寫 x²−5x+6=0，按「解」得到 x = 2, 3", "Handwrite x²−5x+6=0, press Solve, get x = 2, 3")}</div>
+      <figcaption><b>{t("手寫計算", "Handwritten math")}</b>{t("寫在方格紙上，按「解」。", "Write on the grid pad and press Solve.")}</figcaption></figure>
+    <figure class="reveal from-right" style="--d:.22s"><div class="frame">{clip("translate", "拖過一段英文，跳出中文翻譯", "Drag over an English sentence to translate it")}</div>
+      <figcaption><b>{t("選字翻譯", "Select to translate")}</b>{t("拖過不懂的句子，放開就翻好。", "Drag over a sentence and let go.")}</figcaption></figure>
+  </div>
+</div></section>
+
 <section id="features"><div class="wrap">
   <p class="kicker reveal">{t("功能", "Features")}</p>
   <h2 class="reveal" style="--d:.08s">{t("課本、筆記本、計算機，合成一個", "Textbook, notebook and calculator in one")}</h2>
@@ -486,7 +524,10 @@ if("IntersectionObserver" in window)document.documentElement.className+=" js";}}
   if("IntersectionObserver" in window){{
     var io=new IntersectionObserver(function(es){{es.forEach(function(e){{if(e.isIntersecting){{e.target.classList.add("shown");io.unobserve(e.target)}}}})}},{{threshold:.15,rootMargin:"0px 0px -40px 0px"}});
     document.querySelectorAll(".reveal").forEach(function(el){{io.observe(el)}});
-  }}
+    // 示範動畫：捲到附近才載入，從第一格開始播（切語言後另一張也是看到才載）
+    var io2=new IntersectionObserver(function(es){{es.forEach(function(e){{if(e.isIntersecting){{e.target.src=e.target.dataset.src;io2.unobserve(e.target)}}}})}},{{rootMargin:"0px 0px -15% 0px"}});
+    document.querySelectorAll("img.clip").forEach(function(el){{io2.observe(el)}});
+  }}else document.querySelectorAll("img.clip").forEach(function(el){{el.src=el.dataset.src}});
   // 上方的閱讀進度條
   var bar=document.getElementById("bar"),tick=false;
   addEventListener("scroll",function(){{if(tick)return;tick=true;requestAnimationFrame(function(){{
