@@ -33,7 +33,7 @@ OG_URL = "https://chriszhang.net/notex-og.png"
 # 下載按鈕的點擊也會記成事件「download」。空字串＝不放統計。
 GOATCOUNTER = ""
 # 公開分享的 Google 雲端硬碟檔案，confirm=t 跳過「無法掃描病毒」那一頁（檔案太大時 Google 會擋一下）
-DOWNLOAD = "https://drive.usercontent.google.com/download?id=1QrmI3rz8axIna372qNzO0ovdyHJ3RjVd&export=download&confirm=t"
+DOWNLOAD = "https://github.com/ChrisZhang710/chriszhang/releases/download/release-0.1.0/NoteX-Setup-0.1.0.exe"   # GitHub Releases（2026-12-22 換掉 Google 雲端硬碟）
 SIZE_MB = 291
 CONTACT = "chris@chriszhang.net"
 
