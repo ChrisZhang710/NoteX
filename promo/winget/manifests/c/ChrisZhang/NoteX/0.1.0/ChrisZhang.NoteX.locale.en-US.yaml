@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+PackageIdentifier: ChrisZhang.NoteX
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Chris Zhang
+PublisherUrl: https://chriszhang.net
+PublisherSupportUrl: https://chriszhang.net/notex
+Author: Chris Zhang
+PackageName: NoteX
+PackageUrl: https://chriszhang.net/notex
+License: Freeware
+Copyright: Copyright (c) 2026 Chris Zhang
+ShortDescription: A Windows e-textbook reader for STEM students with handwritten math and select-to-translate.
+Description: |-
+  NoteX lets you read textbook PDFs and write on them, handwrite math on a grid pad and get the answer
+  (equations, systems, integrals, derivatives, limits, matrices), select text or part of an image to translate,
+  and pin reference pages while you study. Notes stay on your computer; no account needed.
+Moniker: notex
+Tags:
+- pdf
+- textbook
+- annotation
+- handwriting
+- math
+- student
+- translation
+ManifestType: defaultLocale
+ManifestVersion: 1.9.0

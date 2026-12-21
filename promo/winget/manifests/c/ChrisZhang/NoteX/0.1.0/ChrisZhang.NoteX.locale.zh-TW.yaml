@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.9.0.schema.json
+PackageIdentifier: ChrisZhang.NoteX
+PackageVersion: 0.1.0
+PackageLocale: zh-TW
+Publisher: Chris Zhang
+PackageName: NoteX
+ShortDescription: 給理工科學生的 Windows 電子課本閱讀器：在 PDF 上寫筆記、手寫算式馬上算、選字就翻譯。
+Tags:
+- pdf
+- 電子課本
+- 筆記
+- 手寫
+- 數學
+- 翻譯
+ManifestType: locale
+ManifestVersion: 1.9.0

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import base64
 import html
+import json
 import sys
+from urllib.parse import quote
 from pathlib import Path
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
@@ -23,7 +25,13 @@ sys.path.insert(0, str(ROOT / "tools"))
 from notex import __version__  # noqa: E402
 
 SHOTS = ROOT / "spikes" / "out" / "guide"
-OUT = ROOT / "site" / "index.html"
+OUT = ROOT / "site" / "notex.html"          # 放在 chriszhang.net 根目錄（GitHub Pages），網址 /notex
+OG = ROOT / "site" / "notex-og.png"          # 連結預覽圖：要跟 notex.html 一起上傳到同一個資料夾
+SITE_URL = "https://chriszhang.net/notex"
+OG_URL = "https://chriszhang.net/notex-og.png"
+# 網站統計（GoatCounter，免費、不用 cookie 同意視窗）：到 goatcounter.com 註冊後把代號填這裡（例如 "chriszhang"），
+# 下載按鈕的點擊也會記成事件「download」。空字串＝不放統計。
+GOATCOUNTER = ""
 # 公開分享的 Google 雲端硬碟檔案，confirm=t 跳過「無法掃描病毒」那一頁（檔案太大時 Google 會擋一下）
 DOWNLOAD = "https://drive.usercontent.google.com/download?id=1QrmI3rz8axIna372qNzO0ovdyHJ3RjVd&export=download&confirm=t"
 SIZE_MB = 291
@@ -113,6 +121,17 @@ FEATURES = [
       ("匯出含筆記的 PDF", "Export a PDF with your notes"),
       ("整本書連筆記打包成一個檔，拖回書櫃就能匯入", "Pack a book and all its notes into one file to share")]),
 ]
+
+# 給搜尋引擎的結構化資料（Google 可能顯示成「軟體」摘要）
+LD = {
+    "@context": "https://schema.org", "@type": "SoftwareApplication", "name": "NoteX",
+    "operatingSystem": "Windows 10, Windows 11", "applicationCategory": "EducationalApplication",
+    "softwareVersion": __version__, "fileSize": f"{SIZE_MB}MB", "url": SITE_URL, "downloadUrl": DOWNLOAD,
+    "image": OG_URL, "inLanguage": ["zh-TW", "en"],
+    "description": "給理工科學生的 Windows 電子課本閱讀器：在 PDF 上寫筆記、手寫算式馬上算、選字就翻譯。",
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "TWD"},
+    "author": {"@type": "Person", "name": "Chris Zhang", "email": CONTACT},
+}
 
 FAQ = [
     ("要錢嗎？", "Is it free?", "免費。", "Yes."),
@@ -325,7 +344,10 @@ def build() -> str:
     faq = "".join(f"<details class=\"reveal\" style=\"--d:{k * .06:.2f}s\"><summary>{t(qz, qe)}</summary><p>{t(az, ae)}</p></details>" for k, (qz, qe, az, ae) in enumerate(FAQ))
     meta = t(f"版本 {__version__} · {SIZE_MB} MB · Windows 10／11（64 位元）",
              f"Version {__version__} · {SIZE_MB} MB · Windows 10/11 (64-bit)")
-    download = f'<a class="btn" href="{html.escape(DOWNLOAD)}" rel="noopener">{DL_ICON}{t("免費下載 Windows 版", "Download for Windows — free")}</a>'
+    analytics = (f'\n<script data-goatcounter="https://{GOATCOUNTER}.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>'
+                 if GOATCOUNTER else "")
+    click = ' data-goatcounter-click="download"' if GOATCOUNTER else ""
+    download = f'<a class="btn" href="{html.escape(DOWNLOAD)}" rel="noopener"{click}>{DL_ICON}{t("免費下載 Windows 版", "Download for Windows — free")}</a>'
     return f"""<!DOCTYPE html>
 <html lang="zh-Hant" data-lang="zh">
 <head>
@@ -334,6 +356,23 @@ def build() -> str:
 <title>NoteX — 讀課本、寫筆記、算數學，都在同一頁</title>
 <meta name="description" content="NoteX：給理工科學生的 Windows 電子課本閱讀器。直接在課本上寫筆記、手寫算式馬上算、選字就翻譯。A Windows e-textbook reader for STEM students.">
 <link rel="icon" href="{icon}">
+<link rel="canonical" href="{SITE_URL}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="NoteX">
+<meta property="og:url" content="{SITE_URL}">
+<meta property="og:title" content="NoteX — 讀課本、寫筆記、算數學，都在同一頁">
+<meta property="og:description" content="給理工科學生的免費 Windows 電子課本閱讀器：直接在 PDF 上寫筆記、手寫算式馬上算、選字就翻譯。Free e-textbook reader for STEM students.">
+<meta property="og:image" content="{OG_URL}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="NoteX — Read, take notes and do the math on one page">
+<meta name="twitter:description" content="A free Windows e-textbook reader for STEM students: write on PDFs, handwrite math and get the answer, select text to translate.">
+<meta name="twitter:image" content="{OG_URL}">
+<meta name="theme-color" content="#0B1B3A">
+<script type="application/ld+json">{json.dumps(LD, ensure_ascii=False)}</script>{analytics}
 <script>
 (function(){{var s=null;try{{s=localStorage.getItem("notex-lang")}}catch(e){{}}
 var l=s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh":"en");
@@ -354,7 +393,7 @@ if("IntersectionObserver" in window)document.documentElement.className+=" js";}}
   <div class="lang" role="group" aria-label="Language">
     <button type="button" data-set="zh">中文</button><button type="button" data-set="en">EN</button>
   </div>
-  <a class="navdl" href="{html.escape(DOWNLOAD)}" rel="noopener">{t("下載", "Download")}</a>
+  <a class="navdl" href="{html.escape(DOWNLOAD)}" rel="noopener"{click}>{t("下載", "Download")}</a>
 </div></nav>
 
 <header class="hero" id="top">
@@ -426,7 +465,7 @@ if("IntersectionObserver" in window)document.documentElement.className+=" js";}}
 
 <footer><div class="wrap">
   <span>NoteX {__version__} · {t("製作人", "Made by")} Chris Zhang</span>
-  <span>{t("問題或 BUG", "Questions or bugs")}：<a href="mailto:{CONTACT}">{CONTACT}</a></span>
+  <span>{t("問題或 BUG", "Questions or bugs")}：<a href="mailto:{CONTACT}?subject={quote("NoteX " + __version__ + " 回報 / Feedback")}">{CONTACT}</a></span>
 </div></footer>
 
 <script>
@@ -459,8 +498,62 @@ if("IntersectionObserver" in window)document.documentElement.className+=" js";}}
 """
 
 
+def og_image() -> None:
+    """連結預覽圖 1200×630：深藍方格紙、圖示、NoteX、中英標語、右邊斜放筆記截圖。"""
+    from build_guide import hero_background, highlight, integral_stroke, shadowed_image
+    from build_icon import draw
+    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter
+
+    w, h = 1200, 630
+    img = QImage(w, h, QImage.Format.Format_ARGB32_Premultiplied)
+    p = QPainter(img)
+    p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing
+                     | QPainter.RenderHint.SmoothPixmapTransform)
+    hero_background(p, QRectF(0, 0, w, h), grid=30)
+    integral_stroke(p, w * 0.47, h * 0.55, h * 0.62, QColor(255, 255, 255, 26), 9)
+    shot = QImage(str(SHOTS / "zh_TW" / "notes.png"))
+    shot = shot.copy(int(shot.width() * 0.33), int(shot.height() * 0.07), int(shot.width() * 0.39),
+                     int(shot.height() * 0.55))
+    sw = 540
+    shadowed_image(p, shot, QRectF(w - sw - 40, 95, sw, sw * shot.height() / shot.width()), radius=14, angle=-4,
+                   border=QColor(255, 255, 255, 80))
+    p.drawImage(QRectF(70, 78, 104, 104), draw(256))
+    f = QFont("Segoe UI")
+    f.setPixelSize(112)
+    f.setBold(True)
+    fm = QFontMetricsF(f)
+    base = 318
+    highlight(p, 74, 70 + fm.horizontalAdvance("NoteX") - 6, base, 13)
+    p.setFont(f)
+    p.setPen(QColor("white"))
+    p.drawText(QPointF(66, base), "NoteX")
+    f2 = QFont("Microsoft JhengHei UI")
+    f2.setPixelSize(38)
+    f2.setBold(True)
+    p.setFont(f2)
+    p.drawText(QPointF(72, 400), "讀課本、寫筆記、算數學，")
+    p.drawText(QPointF(72, 452), "都在同一頁。")
+    f3 = QFont("Segoe UI")
+    f3.setPixelSize(25)
+    p.setFont(f3)
+    p.setPen(QColor(255, 255, 255, 200))
+    p.drawText(QPointF(72, 512), "Read, take notes and do the math on one page.")
+    f4 = QFont("Segoe UI")
+    f4.setPixelSize(21)
+    f4.setBold(True)
+    p.setFont(f4)
+    p.setPen(QColor("#F5C542"))
+    p.drawText(QPointF(72, 572), "FREE FOR WINDOWS  ·  chriszhang.net/notex")
+    p.end()
+    OG.parent.mkdir(exist_ok=True)
+    img.save(str(OG))
+    print(OG.relative_to(ROOT), f"{OG.stat().st_size // 1024} KB")
+
+
 def main() -> int:
     app = QApplication.instance() or QApplication([])  # noqa: F841  （畫圖示要有 QApplication）
+    og_image()
     page = build()
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(page, encoding="utf-8")
