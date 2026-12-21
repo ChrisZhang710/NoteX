@@ -179,6 +179,21 @@
 - 開關兩支筆共用（鋼筆、螢光筆），便利貼手寫板也跟著；手寫計算板不套用（會害辨識）。開關畫成 iOS 撥動開關，
   視窗矮時改成亮起來的單字小籤。設定存在書庫 settings 的 pen_snap。
 
+## D50 2026-12-22 Linux 版：WSL 的 Ubuntu 22.04 裡用 PyInstaller 編，出 AppImage＋.deb
+- PyInstaller 不能跨平台編，這台用 WSL2（使用者同意安裝）的 Ubuntu 22.04：glibc 2.35，比它新的發行版都能跑；
+  Python 3.12 用 deadsnakes PPA（PyInstaller 要 libpython 共享函式庫，uv 的獨立版 Python 不保證有）。
+- packaging/linux/build.sh 把 repo rsync 到 Linux 檔案系統（/mnt/c 很慢），裝 requirements.lock.txt（跟 Windows 同版本）
+  ＋secretstorage（keyring 在 Linux 存到 Secret Service），用同一份 notex.spec 編，跑 --selftest（offscreen），
+  再包 AppImage（appimagetool，APPIMAGE_EXTRACT_AND_RUN 免 FUSE）與 .deb（/opt/notex、/usr/bin/notex、
+  Depends 列 Qt 的 xcb 函式庫、Recommends fonts-noto-cjk）。輸出回 Windows 的 dist\。
+- 設定放 ~/.local/share/NoteX（XDG_DATA_HOME），書櫃一樣在 ~/Documents。
+- 框選辨識（D40）與手寫轉文字（D45）靠 Windows 內建辨識：Linux 版顯示「只有 Windows 版支援」，自我檢查跳過；
+  之後要補可以試 RapidOCR／Tesseract（框選）與用 AI 看手寫。
+- setDesktopFileName("notex")：GNOME／KDE 用它把視窗對到 notex.desktop 的圖示。
+- 2026-12-22 實測：AppImage 363 MB、.deb 322 MB；.deb 用 apt 裝好、自我檢查全過（框選與手寫轉文字標成跳過），
+  AppImage 在 WSLg 開得起來、第一次就翻開說明書、中文字型正常。
+- 否決：GitHub Actions 編（模型不在 git、要把程式碼放上 GitHub）、Flatpak／Snap（審核與執行環境限制多，之後有需要再說）。
+
 ## D49 2026-12-21 Microsoft Store 版：MSIX，檔案寫入不虛擬化
 - 使用者在台灣、以個人身份發佈：Azure Artifact Signing 個人只開放美加，OV 憑證每年約 US$130 起、而且要累積下載信譽才不跳
   SmartScreen。商店的 MSIX 由微軟簽章、個人開發者註冊免費，從商店裝不會有警告，所以走商店。EXE 直接送商店要自己先簽，不採用。

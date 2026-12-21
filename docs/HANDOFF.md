@@ -46,6 +46,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 .venv\Scripts\python tools\build_site.py          # 介紹與下載網頁 site\notex.html＋連結預覽圖 site\notex-og.png（兩個都放上 chriszhang.net 根目錄；下載連結、統計代號在檔案開頭）
 .venv\Scripts\python tools\demo_clips.py          # 推廣用示範動畫 promo\media\demo_*.gif／webp（真的辨識、真的連 Google 翻譯）；推廣清單與發文草稿在 promo\
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" packaging\notex.iss   # 安裝檔 → dist\NoteX-Setup-0.1.0.exe（先打包 EXE）
+wsl -d Ubuntu-22.04 -u root -- bash /mnt/c/Users/0710r/Desktop/NoteX/packaging/linux/build.sh   # Linux 版 → dist\NoteX-<版本>-x86_64.AppImage、dist\notex_<版本>_amd64.deb（D50）
 .venv\Scripts\python tools\build_msix.py [--layout]   # 商店版 → dist\NoteX-0.1.0.msix（先打包 EXE；工具在 tools\winsdk，見下面「MSIX」）
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。
@@ -155,6 +156,9 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 12. Microsoft Store（D49）：名稱已在 Partner Center 保留（2026-12-22），身分已填進 tools\build_msix.py；使用者接著建立提交、
     上傳 dist\NoteX-<版本>.msix，步驟與商店文案在 promo\store.md。每出新版要改 notex.__version__ 再打包（商店不收同版號）。MakeAppx 工具：從 nuget.org 下載 Microsoft.Windows.SDK.BuildTools
     （.nupkg 改成 .zip 解開）到 tools\winsdk\pkg。本機測試要開發人員模式（使用者 2026-12-21 同意開了）。
+13. Linux 版（D50）：dist\NoteX-<版本>-x86_64.AppImage 與 notex_<版本>_amd64.deb，只在 WSL 的 Ubuntu 22.04 測過
+    （WSLg 開得起來、自我檢查全過）；請使用者或有實體 Linux 的人在 GNOME／KDE 上試一次（工作列圖示、深色模式、Secret Service
+    存 AI 金鑰、平板筆）。框選辨識與手寫轉文字 Linux 沒有。介面語言預設繁中（所有平台都是），英文使用者要自己到設定改。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。

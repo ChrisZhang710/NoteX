@@ -44,7 +44,7 @@ venv/bin/python -m pip install -q -r src/requirements.lock.txt
 venv/bin/python -m pip install -q secretstorage jeepney
 
 echo "== PyInstaller"
-rm -rf out
+rm -rf out && mkdir -p out
 venv/bin/pyinstaller src/packaging/notex.spec --noconfirm --distpath out/dist --workpath out/build >out/pyinstaller.log 2>&1 \
   || { tail -40 out/pyinstaller.log; exit 1; }
 APP="out/dist/NoteX"
