@@ -236,6 +236,46 @@ details[open] summary::after{transform:rotate(45deg)}
 details p{margin:12px 0 0;color:var(--ink2)}
 footer{padding:40px 0;color:var(--ink2);font-size:14px;border-top:1px solid var(--line)}
 footer .wrap{display:flex;flex-wrap:wrap;gap:8px 22px;justify-content:space-between}
+/* ---- 動畫：有 JS 才把要浮現的東西先藏起來（沒 JS 照樣全部看得到）---- */
+@keyframes up{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}
+@keyframes pop{0%{opacity:0;transform:scale(.6)}70%{transform:scale(1.08)}100%{opacity:1;transform:none}}
+@keyframes underline{from{transform:rotate(-1deg) scaleX(0)}to{transform:rotate(-1deg) scaleX(1)}}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-12px)}}
+@keyframes shine{0%{left:-60%}60%,100%{left:130%}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes glow{0%,100%{opacity:.55}50%{opacity:.9}}
+.js .hero .in{opacity:0;animation:up .8s cubic-bezier(.2,.7,.2,1) forwards}
+.mark::after{transform-origin:left center;transform:rotate(-1deg)}
+.js .mark::after{transform:rotate(-1deg) scaleX(0);animation:underline .7s .55s cubic-bezier(.6,0,.2,1) forwards}
+.hero::after{animation:glow 7s ease-in-out infinite}
+.shot-hero{animation:float 7s ease-in-out 1.4s infinite}
+.btn{position:relative;overflow:hidden}
+.btn::after{content:"";position:absolute;top:0;bottom:0;width:40%;left:-60%;
+background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);transform:skewX(-18deg);animation:shine 4.5s 1.6s infinite}
+.integral{position:absolute;right:4%;top:8%;height:84%;z-index:0;pointer-events:none;opacity:.22}
+.integral path{fill:none;stroke:#fff;stroke-width:5;stroke-linecap:round;stroke-dasharray:1200;stroke-dashoffset:1200;animation:draw 2.6s .4s ease-in-out forwards}
+.js .reveal{opacity:0;transform:translateY(34px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1);transition-delay:var(--d,0s)}
+.js .reveal.from-left{transform:translateX(-46px)}
+.js .reveal.from-right{transform:translateX(46px)}
+.js .reveal.zoom{transform:scale(.94)}
+.js .reveal.shown{opacity:1;transform:none}
+.js .steps li.reveal.shown::before{animation:pop .5s var(--d,0s) both}
+.fig img{transition:transform .5s cubic-bezier(.2,.7,.2,1),box-shadow .5s}
+.fig:hover img{transform:translateY(-6px) scale(1.015);box-shadow:0 34px 80px rgba(16,32,64,.22),0 0 0 1px var(--line)}
+.cell{transition:transform .3s,box-shadow .3s,border-color .3s}
+.cell:hover{transform:translateY(-4px);box-shadow:0 16px 36px rgba(16,32,64,.1);border-color:#C9D8F5}
+.js .feature li{opacity:0;transform:translateX(14px);transition:opacity .5s,transform .5s}
+.js .feature .shown li{opacity:1;transform:none}
+.js .feature .shown li:nth-child(1){transition-delay:.25s}.js .feature .shown li:nth-child(2){transition-delay:.37s}
+.js .feature .shown li:nth-child(3){transition-delay:.49s}.js .feature .shown li:nth-child(4){transition-delay:.61s}
+#bar{position:fixed;left:0;top:0;height:3px;width:100%;background:var(--gold);transform-origin:left;transform:scaleX(0);z-index:20}
+.fade{animation:up .45s ease both}
+@media (prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important}
+ .js .reveal,.js .hero .in,.js .feature li{opacity:1!important;transform:none!important}
+ .js .mark::after{transform:rotate(-1deg)!important}
+ .integral path{stroke-dashoffset:0}
+}
 @media (max-width:900px){
  .hero .wrap,.feature,.feature:nth-child(even),.dlbox{grid-template-columns:1fr}
  .feature:nth-child(even) .fig{order:0}
@@ -243,6 +283,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:8px 22px;justify-content:space-betw
  nav .links{display:none}
  .lang{margin-left:auto}
  .shot-hero img{transform:none}
+ .integral{display:none}
  section{padding:72px 0}
 }
 @media (max-width:560px){.grid{grid-template-columns:1fr}.navdl{display:none}}
@@ -276,12 +317,12 @@ def build() -> str:
         lis = "".join(f"<li>{t(z, e)}</li>" for z, e in points)
         feats.append(f"""
     <div class="feature">
-      <div class="fig">{pic(name, tz, te, box=box)}</div>
-      <div><span class="num">0{i}</span><h3>{t(tz, te)}</h3><p>{t(dz, de)}</p><ul>{lis}</ul></div>
+      <div class="fig reveal {"from-left" if i % 2 else "from-right"}">{pic(name, tz, te, box=box)}</div>
+      <div class="reveal" style="--d:.15s"><span class="num">0{i}</span><h3>{t(tz, te)}</h3><p>{t(dz, de)}</p><ul>{lis}</ul></div>
     </div>""")
-    more = "".join(f'<div class="cell"><div class="ico">{ic}</div><b>{t(z, e)}</b><span>{t(dz, de)}</span></div>'
-                   for ic, z, e, dz, de in MORE)
-    faq = "".join(f"<details><summary>{t(qz, qe)}</summary><p>{t(az, ae)}</p></details>" for qz, qe, az, ae in FAQ)
+    more = "".join(f'<div class="cell reveal" style="--d:{(k % 3) * .1:.1f}s"><div class="ico">{ic}</div><b>{t(z, e)}</b><span>{t(dz, de)}</span></div>'
+                   for k, (ic, z, e, dz, de) in enumerate(MORE))
+    faq = "".join(f"<details class=\"reveal\" style=\"--d:{k * .06:.2f}s\"><summary>{t(qz, qe)}</summary><p>{t(az, ae)}</p></details>" for k, (qz, qe, az, ae) in enumerate(FAQ))
     meta = t(f"版本 {__version__} · {SIZE_MB} MB · Windows 10／11（64 位元）",
              f"Version {__version__} · {SIZE_MB} MB · Windows 10/11 (64-bit)")
     download = f'<a class="btn" href="{html.escape(DOWNLOAD)}" rel="noopener">{DL_ICON}{t("免費下載 Windows 版", "Download for Windows — free")}</a>'
@@ -296,11 +337,13 @@ def build() -> str:
 <script>
 (function(){{var s=null;try{{s=localStorage.getItem("notex-lang")}}catch(e){{}}
 var l=s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh":"en");
-document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l==="zh"?"zh-Hant":"en";}})();
+document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l==="zh"?"zh-Hant":"en";
+if("IntersectionObserver" in window)document.documentElement.className+=" js";}})();
 </script>
 <style>{CSS}</style>
 </head>
 <body>
+<div id="bar"></div>
 <nav><div class="wrap">
   <a class="brand" href="#top"><img src="{icon}" alt="">NoteX</a>
   <div class="links">
@@ -314,42 +357,44 @@ document.documentElement.setAttribute("data-lang",l);document.documentElement.la
   <a class="navdl" href="{html.escape(DOWNLOAD)}" rel="noopener">{t("下載", "Download")}</a>
 </div></nav>
 
-<header class="hero" id="top"><div class="wrap">
+<header class="hero" id="top">
+<svg class="integral" viewBox="0 0 200 600" aria-hidden="true"><path d="M150 60 C 120 10, 85 40, 95 140 C 108 270, 118 380, 100 470 C 85 560, 45 575, 35 530"/></svg>
+<div class="wrap">
   <div>
-    <h1><span class="mark">NoteX</span></h1>
-    <p class="tag">{t("讀課本、寫筆記、算數學，<br>都在同一頁。", "Read your textbook, take notes<br>and do the math, all on one page.")}</p>
-    <p class="sub">{t("給理工科學生的 Windows 電子課本閱讀器：直接在 PDF 上寫字、手寫算式馬上算出答案、選字就翻譯。",
+    <h1 class="in" style="animation-delay:.05s"><span class="mark">NoteX</span></h1>
+    <p class="tag in" style="animation-delay:.2s">{t("讀課本、寫筆記、算數學，<br>都在同一頁。", "Read your textbook, take notes<br>and do the math, all on one page.")}</p>
+    <p class="sub in" style="animation-delay:.35s">{t("給理工科學生的 Windows 電子課本閱讀器：直接在 PDF 上寫字、手寫算式馬上算出答案、選字就翻譯。",
                      "A Windows e-textbook reader for STEM students: write on your PDFs, handwrite math and get the answer, select text to translate.")}</p>
-    {download}
-    <div class="meta">{meta}</div>
-    <div class="chips">
+    <div class="in" style="animation-delay:.5s">{download}</div>
+    <div class="meta in" style="animation-delay:.6s">{meta}</div>
+    <div class="chips in" style="animation-delay:.7s">
       <span class="chip">{t("免費", "Free")}</span><span class="chip">{t("不用系統管理員權限", "No admin rights")}</span>
       <span class="chip">{t("筆記存在自己的電腦", "Your notes stay on your PC")}</span><span class="chip">{t("中文／English", "English / 中文")}</span>
     </div>
   </div>
-  <div class="shot-hero">{pic("notes", "在課本上寫筆記", "Notes on a textbook page", width=1400)}</div>
+  <div class="in" style="animation-delay:.3s"><div class="shot-hero">{pic("notes", "在課本上寫筆記", "Notes on a textbook page", width=1400)}</div></div>
 </div></header>
 
 <section id="features"><div class="wrap">
-  <p class="kicker">{t("功能", "Features")}</p>
-  <h2>{t("課本、筆記本、計算機，合成一個", "Textbook, notebook and calculator in one")}</h2>
-  <p class="lead">{t("不用在 PDF 閱讀器、筆記軟體、計算機和翻譯網站之間切來切去。",
+  <p class="kicker reveal">{t("功能", "Features")}</p>
+  <h2 class="reveal" style="--d:.08s">{t("課本、筆記本、計算機，合成一個", "Textbook, notebook and calculator in one")}</h2>
+  <p class="lead reveal" style="--d:.16s">{t("不用在 PDF 閱讀器、筆記軟體、計算機和翻譯網站之間切來切去。",
                     "Stop switching between a PDF reader, a notes app, a calculator and a translation site.")}</p>
   {"".join(feats)}
 </div></section>
 
 <section class="more"><div class="wrap">
-  <p class="kicker">{t("還有", "And more")}</p>
-  <h2>{t("讀書時用得到的小地方", "The little things that help you study")}</h2>
+  <p class="kicker reveal">{t("還有", "And more")}</p>
+  <h2 class="reveal" style="--d:.08s">{t("讀書時用得到的小地方", "The little things that help you study")}</h2>
   <div class="grid">{more}</div>
 </div></section>
 
 <section class="dl" id="download"><div class="wrap">
-  <p class="kicker" style="color:var(--gold)">{t("下載", "Download")}</p>
-  <h2>{t("半分鐘裝好", "Installed in half a minute")}</h2>
-  <p class="lead">{t("下載、執行、按「安裝」，就這樣。", "Download, run, click Install. That's it.")}</p>
+  <p class="kicker reveal" style="color:var(--gold)">{t("下載", "Download")}</p>
+  <h2 class="reveal" style="--d:.08s">{t("半分鐘裝好", "Installed in half a minute")}</h2>
+  <p class="lead reveal" style="--d:.16s">{t("下載、執行、按「安裝」，就這樣。", "Download, run, click Install. That's it.")}</p>
   <div class="dlbox">
-    <div class="card">
+    <div class="card reveal zoom">
       <img class="icon" src="{icon}" alt="">
       <h3>NoteX {__version__}</h3>
       <p class="meta">{t(f"Windows 安裝檔 · {SIZE_MB} MB", f"Windows installer · {SIZE_MB} MB")}</p>
@@ -362,20 +407,20 @@ document.documentElement.setAttribute("data-lang",l);document.documentElement.la
       </ul>
     </div>
     <ol class="steps">
-      <li><b>{t("下載安裝檔", "Download the installer")}</b><span>{t("按左邊的按鈕，存下 NoteX-Setup-0.1.0.exe。", "Click the button to save NoteX-Setup-0.1.0.exe.")}</span></li>
-      <li><b>{t("執行它", "Run it")}</b><span>{t("如果 Windows 跳出「已保護您的電腦」，按「其他資訊」→「仍要執行」。安裝檔還沒有付費簽章，所以會這樣。",
+      <li class="reveal" style="--d:0.10s"><b>{t("下載安裝檔", "Download the installer")}</b><span>{t("按左邊的按鈕，存下 NoteX-Setup-0.1.0.exe。", "Click the button to save NoteX-Setup-0.1.0.exe.")}</span></li>
+      <li class="reveal" style="--d:0.22s"><b>{t("執行它", "Run it")}</b><span>{t("如果 Windows 跳出「已保護您的電腦」，按「其他資訊」→「仍要執行」。安裝檔還沒有付費簽章，所以會這樣。",
                                                  "If Windows says it protected your PC, click More info → Run anyway. The installer is not code-signed yet.")}</span></li>
-      <li><b>{t("按「安裝」", "Click Install")}</b><span>{t("裝好後打開 NoteX，書櫃上有一本使用說明，可以直接在上面練習。",
+      <li class="reveal" style="--d:0.34s"><b>{t("按「安裝」", "Click Install")}</b><span>{t("裝好後打開 NoteX，書櫃上有一本使用說明，可以直接在上面練習。",
                                                          "Open NoteX when it's done. A Guide is waiting on your shelf to practice on.")}</span></li>
-      <li><b>{t("把課本拖進來", "Drag in your textbooks")}</b><span>{t("PDF 拖進 NoteX 的視窗就放上書櫃，點封面開始讀。",
+      <li class="reveal" style="--d:0.46s"><b>{t("把課本拖進來", "Drag in your textbooks")}</b><span>{t("PDF 拖進 NoteX 的視窗就放上書櫃，點封面開始讀。",
                                                                     "Drop PDFs onto the NoteX window, then click a cover to start reading.")}</span></li>
     </ol>
   </div>
 </div></section>
 
 <section id="faq"><div class="wrap faq">
-  <p class="kicker">{t("常見問題", "FAQ")}</p>
-  <h2>{t("你可能想知道", "You might be wondering")}</h2>
+  <p class="kicker reveal">{t("常見問題", "FAQ")}</p>
+  <h2 class="reveal" style="--d:.08s">{t("你可能想知道", "You might be wondering")}</h2>
   {faq}
 </div></section>
 
@@ -387,16 +432,26 @@ document.documentElement.setAttribute("data-lang",l);document.documentElement.la
 <script>
 (function(){{
   var titles={{zh:"NoteX — 讀課本、寫筆記、算數學，都在同一頁",en:"NoteX — Read, take notes and do the math on one page"}};
-  function set(l){{
+  function set(l,anim){{
     document.documentElement.setAttribute("data-lang",l);
     document.documentElement.lang=l==="zh"?"zh-Hant":"en";
     document.title=titles[l];
     document.querySelectorAll(".lang button").forEach(function(b){{b.setAttribute("aria-pressed",b.dataset.set===l?"true":"false")}});
+    if(anim){{document.querySelectorAll("header,section,footer").forEach(function(s){{s.classList.remove("fade");void s.offsetWidth;s.classList.add("fade")}})}}
   }}
   document.querySelectorAll(".lang button").forEach(function(b){{
-    b.addEventListener("click",function(){{set(b.dataset.set);try{{localStorage.setItem("notex-lang",b.dataset.set)}}catch(e){{}}}});
+    b.addEventListener("click",function(){{if(b.dataset.set===document.documentElement.getAttribute("data-lang"))return;set(b.dataset.set,true);try{{localStorage.setItem("notex-lang",b.dataset.set)}}catch(e){{}}}});
   }});
   set(document.documentElement.getAttribute("data-lang"));
+  // 捲到才浮現（只浮一次）
+  if("IntersectionObserver" in window){{
+    var io=new IntersectionObserver(function(es){{es.forEach(function(e){{if(e.isIntersecting){{e.target.classList.add("shown");io.unobserve(e.target)}}}})}},{{threshold:.15,rootMargin:"0px 0px -40px 0px"}});
+    document.querySelectorAll(".reveal").forEach(function(el){{io.observe(el)}});
+  }}
+  // 上方的閱讀進度條
+  var bar=document.getElementById("bar"),tick=false;
+  addEventListener("scroll",function(){{if(tick)return;tick=true;requestAnimationFrame(function(){{
+    var h=document.documentElement.scrollHeight-innerHeight;bar.style.transform="scaleX("+(h>0?scrollY/h:0)+")";tick=false}})}},{{passive:true}});
 }})();
 </script>
 </body>
