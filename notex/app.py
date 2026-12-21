@@ -161,6 +161,7 @@ def run(argv: list[str]) -> int:
     _set_app_user_model_id()
     app = QApplication(argv)
     app.setApplicationName(APP_NAME)
+    app.setDesktopFileName("notex")   # Linux：工作列圖示對到 notex.desktop（Windows 不用）
     app.setApplicationVersion(__version__)
     icon = resource_dir() / "notex.ico"   # tools\build_icon.py 產生；視窗左上角與工作列都用它
     if icon.exists():

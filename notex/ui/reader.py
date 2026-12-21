@@ -2479,6 +2479,5 @@ class _RefNav:
 def _read_ink(points: list) -> list:
     """背景執行緒：認一段手寫（套索選起來的）。"""
     if not inkocr.recognizers():
-        raise inkocr.InkOcrError(tr("這台電腦沒有手寫辨識。到 Windows 設定 → 時間與語言 → 語言，"
-                                    "在中文或英文的「語言選項」裡加入「手寫」。"))
+        raise inkocr.InkOcrError(inkocr.missing_message())
     return inkocr.recognize({"sel": points}).get("sel", [])

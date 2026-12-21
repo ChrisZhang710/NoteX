@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import html
+import os
 import re
 import shutil
 import subprocess
@@ -82,7 +83,7 @@ def find_python() -> list[str] | None:
     """裝套件用的 Python 3.12（和 NoteX 內建的同版本，編譯過的套件才載得進來）。找不到回傳 None。"""
     if not is_frozen():
         return [sys.executable]
-    tries = [["py", "-3.12"]]
+    tries = [["py", "-3.12"]] if os.name == "nt" else [[p] for p in ("python3.12", "python3") if shutil.which(p)]
     exe = shutil.which("python")
     if exe and "WindowsApps" not in exe:  # 微軟商店的假 python.exe 會跳出商店
         tries.append([exe])
@@ -460,6 +461,9 @@ class SettingsDialog(QDialog):
 
     def check_ocr(self, refresh: bool = False) -> None:
         """在背景問 Windows 能辨識哪些語言（要跑 PowerShell，約半秒）。"""
+        if not ocr.SUPPORTED:
+            self.ocr_status.setText(ocr.unsupported_message())
+            return
         self.ocr_status.setText(tr("檢查中…"))
 
         def work() -> None:
@@ -635,6 +639,10 @@ class SettingsDialog(QDialog):
         if names:
             self.ink_status.setText(tr("✓ 這台電腦的手寫辨識：{names}", names="、".join(names)))
             style.sheet(self.ink_status, "QLabel { color: @text2; }")
+            self.btn_ink_settings.hide()
+        elif not inkocr.SUPPORTED:
+            self.ink_status.setText("✗ " + inkocr.missing_message())
+            style.sheet(self.ink_status, "QLabel { color: @danger; }")
             self.btn_ink_settings.hide()
         else:
             self.ink_status.setText(tr("✗ 這台電腦沒有手寫辨識，認不到字。請到 Windows 設定 → 時間與語言 → 語言，"

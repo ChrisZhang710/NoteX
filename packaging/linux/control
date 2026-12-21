@@ -1,0 +1,15 @@
+Package: notex
+Version: @VERSION@
+Section: education
+Priority: optional
+Architecture: amd64
+Maintainer: Chris Zhang <chris@chriszhang.net>
+Homepage: https://chriszhang.net/notex
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.35), libgl1, libegl1, libfontconfig1, libdbus-1-3, libxkbcommon0, libxkbcommon-x11-0, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xinerama0, libxcb-xkb1
+Recommends: fonts-noto-cjk
+Description: Textbook reader for STEM students
+ NoteX lets you read textbook PDFs and write on them, handwrite math on a
+ grid pad and get the answer (equations, systems, integrals, derivatives,
+ limits, matrices), select text to translate, and pin reference pages while
+ you study. Notes stay on your computer; no account needed.

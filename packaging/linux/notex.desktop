@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=NoteX
+Name[zh_TW]=NoteX 筆記
+GenericName=Textbook reader
+GenericName[zh_TW]=電子課本閱讀器
+Comment=Read textbooks, take notes and do the math on one page
+Comment[zh_TW]=讀課本、寫筆記、算數學，都在同一頁
+Exec=notex %F
+Icon=notex
+Terminal=false
+Categories=Education;Office;Viewer;
+MimeType=application/pdf;application/epub+zip;
+Keywords=pdf;textbook;notes;math;handwriting;translate;
+StartupWMClass=notex

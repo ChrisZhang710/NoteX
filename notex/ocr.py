@@ -80,6 +80,13 @@ def script_path() -> Path:
     return resource_dir() / "ocr" / "winocr.ps1"
 
 
+SUPPORTED = os.name == "nt"   # Windows.Media.Ocr：Linux 版沒有框選辨識
+
+
+def unsupported_message() -> str:
+    return tr("框選辨識圖片裡的字目前只有 Windows 版支援。")
+
+
 def _powershell() -> str:
     found = shutil.which("powershell")
     if found:
@@ -89,6 +96,8 @@ def _powershell() -> str:
 
 
 def _run(args: list[str], timeout: float) -> dict:
+    if not SUPPORTED:
+        raise OcrError(unsupported_message())
     cmd = [_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script_path()),
            *args]
     try:

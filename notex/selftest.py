@@ -154,6 +154,8 @@ def run_selftest() -> int:
 
     def text_ocr():
         """選字翻譯的框選：winocr.ps1 打包進去了（UTF-8 含 BOM），這台有辨識語言的話真的認一次。"""
+        if os.name != "nt":
+            return {"skipped": "Windows 專用（Windows.Media.Ocr）"}
         from PySide6.QtGui import QColor, QImage, QPainter
 
         from . import ocr
@@ -185,6 +187,8 @@ def run_selftest() -> int:
 
     def handwriting():
         """手寫轉文字（搜尋手寫）：winink.ps1 打包進去了（UTF-8 含 BOM），這台有手寫辨識的話認一次「中口」。"""
+        if os.name != "nt":
+            return {"skipped": "Windows 專用（Windows.UI.Input.Inking）"}
         from . import inkocr
 
         script = inkocr.script_path()

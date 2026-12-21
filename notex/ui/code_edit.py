@@ -23,7 +23,7 @@ _WORDS_SYMPY = ("laplace_transform inverse_laplace_transform fourier_transform i
 
 
 def code_font(pt: float = CODE_FONT_PT) -> QFont:
-    f = QFont(["Cascadia Mono", "Consolas", "Microsoft JhengHei UI"])
+    f = QFont(["Cascadia Mono", "Consolas", "Microsoft JhengHei UI", "DejaVu Sans Mono", "Noto Sans Mono CJK TC"])
     f.setStyleHint(QFont.StyleHint.Monospace)
     f.setPointSizeF(pt)
     return f

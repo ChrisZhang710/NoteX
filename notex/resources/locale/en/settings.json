@@ -72,5 +72,8 @@
   "搜尋手寫（背景把手寫認成文字）": "Search handwriting (read handwriting as text in the background)",
   "打開後，鋼筆寫的字會在背景用 Windows 內建的手寫辨識認成文字，在此頁搜尋（Ctrl+F）和整本書搜尋都找得到手寫。之前寫的字也會補認。": "When on, pen writing is read in the background with Windows handwriting recognition, so Find on this page (Ctrl+F) and whole-book search find your handwriting. Earlier writing is read too.",
   "使用說明": "Guide",
-  "打開 NoteX 的使用說明（它也是一本書，可以直接在上面練習）": "Open the NoteX guide (it is a book too: try things right on it)"
+  "打開 NoteX 的使用說明（它也是一本書，可以直接在上面練習）": "Open the NoteX guide (it is a book too: try things right on it)",
+  "框選辨識圖片裡的字目前只有 Windows 版支援。": "Recognizing text inside images is only available in the Windows version for now.",
+  "手寫轉文字目前只有 Windows 版支援。": "Converting handwriting to text is only available in the Windows version for now.",
+  "這台電腦沒有手寫辨識。到 Windows 設定 → 時間與語言 → 語言，在中文或英文的「語言選項」裡加入「手寫」。": "This PC has no handwriting recognition. In Windows Settings → Time & language → Language, add “Handwriting” under the language options for Chinese or English."
 }

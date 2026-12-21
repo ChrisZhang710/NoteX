@@ -87,7 +87,8 @@ DARK = {
 
 RADIUS = 10          # 卡片、對話框
 RADIUS_SMALL = 7     # 按鈕、輸入框
-FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI"]
+# Windows 的字型在前；Linux 沒有就往後找 Noto（Ubuntu 的 fonts-noto-cjk）
+FONT_FAMILIES = ["Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI", "Noto Sans", "Noto Sans CJK TC", "Noto Sans TC"]
 
 _mode = "light"
 _sheets: "weakref.WeakKeyDictionary[QWidget, str]" = weakref.WeakKeyDictionary()

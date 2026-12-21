@@ -40,6 +40,9 @@ datas += [(str(f), str(f.parent.relative_to(RES))) for f in RES.rglob("*") if f.
 # 內建 AI（Claude／Gemini／Llama）：金鑰存在 Windows 認證管理員，keyring 用 entry point 找後端，要連 metadata 一起收。
 hiddenimports += collect_submodules("keyring") + collect_submodules("google.genai") + ["anthropic", "ollama"]
 datas += copy_metadata("keyring")
+import sys  # noqa: E402
+if sys.platform != "win32":   # Linux：金鑰存在 Secret Service（GNOME 鑰匙圈、KWallet），keyring 用 secretstorage 連
+    hiddenimports += collect_submodules("secretstorage") + collect_submodules("jeepney")
 
 # 計算紙的套件：主程式本身沒有 import 它們（只在計算核心裡由使用者的程式碼用到），
 # PyInstaller 分析不到，必須明確收進來，否則核心會 ModuleNotFoundError。測試模組不收。

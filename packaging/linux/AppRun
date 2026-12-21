@@ -1,0 +1,4 @@
+#!/bin/sh
+# AppImage 的進入點：執行包在裡面的 PyInstaller 程式
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/lib/notex/NoteX" "$@"

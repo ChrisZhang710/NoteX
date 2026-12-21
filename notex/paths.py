@@ -34,8 +34,11 @@ def models_dir() -> Path:
 
 
 def local_app_dir() -> Path:
-    """設定、快取、kernel spec 等機器本地資料。"""
-    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    """設定、快取、kernel spec 等機器本地資料。Windows：%LOCALAPPDATA%\\NoteX；Linux：~/.local/share/NoteX（XDG）。"""
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
     path = Path(base) / APP_NAME
     path.mkdir(parents=True, exist_ok=True)
     return path

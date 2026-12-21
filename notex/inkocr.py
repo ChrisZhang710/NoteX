@@ -70,6 +70,16 @@ _recognizers: list[str] | None = None
 _lock = threading.Lock()
 
 
+SUPPORTED = os.name == "nt"   # Windows.UI.Input.Inking：Linux 版沒有手寫轉文字
+
+
+def missing_message() -> str:
+    """沒有手寫辨識器時給使用者看的說明。"""
+    if not SUPPORTED:
+        return tr("手寫轉文字目前只有 Windows 版支援。")
+    return tr("這台電腦沒有手寫辨識。到 Windows 設定 → 時間與語言 → 語言，在中文或英文的「語言選項」裡加入「手寫」。")
+
+
 def recognizers(refresh: bool = False) -> list[str]:
     """這台電腦裝了哪些手寫辨識器（名稱）。沒有、或不是 Windows 時是空的。第一次要跑 PowerShell，之後記住。"""
     global _recognizers
