@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NoteX 隱私權政策 / Privacy Policy</title>
+<meta name="description" content="NoteX 隱私權政策：書和筆記都存在你的電腦，只有你用翻譯或 AI 時才會把那段內容送出去。">
+<link rel="canonical" href="https://chriszhang.net/notex-privacy">
+<script>
+(function(){var s=null;try{s=localStorage.getItem("notex-lang")}catch(e){}
+var l=s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh":"en");
+document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l==="zh"?"zh-Hant":"en";})();
+</script>
+<style>
+:root{--ink:#14213D;--ink2:#4A5878;--line:#E3E8F2;--accent:#0A6CF5;--bg:#F7F9FC}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 "Segoe UI","Microsoft JhengHei UI","PingFang TC","Noto Sans TC",system-ui,sans-serif}
+[data-lang="zh"] [data-l="en"],[data-lang="en"] [data-l="zh"]{display:none!important}
+nav{background:#0B1B3A;color:#fff}
+nav .wrap{display:flex;align-items:center;gap:16px;height:58px}
+nav a.home{color:#fff;text-decoration:none;font-weight:700;font-size:18px}
+.lang{margin-left:auto;display:flex;border:1px solid rgba(255,255,255,.35);border-radius:999px;overflow:hidden}
+.lang button{background:none;border:0;color:#fff;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}
+.lang button.on{background:#fff;color:#0B1B3A}
+.wrap{max-width:780px;margin:0 auto;padding:0 24px}
+main{background:#fff;margin:36px auto 60px;padding:40px 44px;border-radius:16px;box-shadow:0 0 0 1px var(--line),0 18px 50px rgba(16,32,64,.07)}
+h1{font-size:30px;line-height:1.3;margin:0 0 6px}
+.date{color:var(--ink2);font-size:14px;margin:0 0 28px}
+h2{font-size:20px;margin:34px 0 8px}
+p,li{color:var(--ink)}
+ul{padding-left:22px}
+li{margin:6px 0}
+table{width:100%;border-collapse:collapse;margin:12px 0 4px;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{background:#F1F5FB;font-weight:600}
+a{color:var(--accent)}
+.lead{font-size:17px;background:#F1F6FF;border-left:4px solid var(--accent);padding:14px 18px;border-radius:8px}
+footer{color:var(--ink2);font-size:14px;text-align:center;padding:0 0 40px}
+@media (max-width:600px){main{padding:28px 20px;border-radius:0;margin:0 0 40px}h1{font-size:25px}th,td{padding:8px 6px}}
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="home" href="https://chriszhang.net/notex">NoteX</a>
+  <div class="lang"><button type="button" data-set="zh">中文</button><button type="button" data-set="en">EN</button></div>
+</div></nav>
+
+<main class="wrap">
+<div data-l="zh">
+  <h1>NoteX 隱私權政策</h1>
+  <p class="date">生效日期：2026 年 12 月 21 日　·　適用 NoteX 0.1.0 以後的版本（Windows 安裝檔版與 Microsoft Store 版）</p>
+
+  <p class="lead">NoteX 沒有帳號、沒有廣告，也不會收集你的使用紀錄。你的書和筆記都存在你自己的電腦。只有在你主動使用翻譯或 AI 功能時，才會把那一段內容送到對應的服務。</p>
+
+  <h2>存在你電腦裡的資料</h2>
+  <ul>
+    <li><b>書櫃</b>：匯入的 PDF／EPUB、筆跡、螢光筆、便利貼、書籤、閱讀進度、錯題本，放在「文件\NoteX 書櫃」。</li>
+    <li><b>設定</b>：介面語言、主題、筆的顏色與粗細、手寫辨識的修正紀錄、計算紙的套件，放在 %LOCALAPPDATA%\NoteX。</li>
+    <li><b>AI 金鑰</b>：如果你自己填了 AI 服務的金鑰，它存在 Windows 認證管理員，不會寫進書櫃，也不會傳給作者。</li>
+  </ul>
+  <p>這些資料都不會上傳到作者或任何伺服器。移除 NoteX 時，書櫃和設定會留著，避免你的筆記不見；不需要的話可以自己刪掉這兩個資料夾。</p>
+
+  <h2>在你電腦上處理、不會送出去的功能</h2>
+  <ul>
+    <li>手寫算式辨識：模型內建在 NoteX 裡，在你的電腦上執行。</li>
+    <li>計算、解方程式、計算紙：在你的電腦上執行。</li>
+    <li>框選圖片裡的字、把手寫筆記轉成文字：使用 Windows 內建的文字與手寫辨識。</li>
+  </ul>
+
+  <h2>會連上網路的功能（只有你使用時）</h2>
+  <table>
+    <tr><th>功能</th><th>送出什麼</th><th>送到哪裡</th></tr>
+    <tr><td>選字翻譯、框選翻譯</td><td>你選取或框選後辨識出的那段文字，以及你選的語言</td><td>Google 翻譯（translate.googleapis.com）</td></tr>
+    <tr><td>問 AI、用 AI 辨識</td><td>你輸入的問題，以及你附上的文字或圖片（例如框選的公式或頁面區域）</td><td>你在設定裡選的服務：Anthropic（Claude）或 Google（Gemini）；選本機 Ollama 時只送到你自己的電腦</td></tr>
+    <tr><td>在劍橋字典查詢</td><td>你按下按鈕的那個英文單字</td><td>用你的瀏覽器開啟 dictionary.cambridge.org</td></tr>
+    <tr><td>計算紙安裝套件</td><td>你輸入的套件名稱</td><td>用你電腦上的 Python（pip）從 PyPI 下載</td></tr>
+  </table>
+  <p>這些服務如何處理資料，依各自的隱私權政策：<a href="https://policies.google.com/privacy" rel="noopener">Google</a>、<a href="https://www.anthropic.com/legal/privacy" rel="noopener">Anthropic</a>、<a href="https://www.cambridge.org/legal/website-privacy-notice" rel="noopener">Cambridge University Press</a>。不想把內容送出去的話，不要使用這幾項功能就好，其他功能都能離線使用。</p>
+
+  <h2>作者收到的資料</h2>
+  <p>沒有。NoteX 不會傳送使用統計、當機報告或任何識別資料給作者。只有你主動寫信回報問題時，作者才會收到你在信裡提供的內容，只用來回覆與修正問題。</p>
+
+  <h2>兒童</h2>
+  <p>NoteX 不會收集任何人的個人資料，包括兒童。</p>
+
+  <h2>政策變更</h2>
+  <p>如果之後的版本改變了資料的處理方式，會更新這一頁和上面的生效日期。</p>
+
+  <h2>聯絡</h2>
+  <p>Chris Zhang　·　<a href="mailto:chris@chriszhang.net">chris@chriszhang.net</a></p>
+</div>
+
+<div data-l="en">
+  <h1>NoteX Privacy Policy</h1>
+  <p class="date">Effective December 21, 2026 · Applies to NoteX 0.1.0 and later (the Windows installer and the Microsoft Store version)</p>
+
+  <p class="lead">NoteX has no accounts, no ads and no usage tracking. Your books and notes stay on your computer. Content leaves your computer only when you use a translation or AI feature, and only that content is sent to the service you use.</p>
+
+  <h2>Data stored on your computer</h2>
+  <ul>
+    <li><b>Library</b>: imported PDF/EPUB files, ink, highlights, sticky notes, bookmarks, reading progress and the mistake notebook. These are stored in “Documents\NoteX 書櫃”.</li>
+    <li><b>Settings</b>: interface language, theme, pen colors and widths, your handwriting-recognition corrections and calculator packages, stored in %LOCALAPPDATA%\NoteX.</li>
+    <li><b>AI keys</b>: if you enter a key for an AI service, it is stored in Windows Credential Manager. It is not written into your library or sent to the developer.</li>
+  </ul>
+  <p>None of this is uploaded to the developer or to any server. Uninstalling NoteX leaves your library and settings in place so your notes are not lost. You can delete those two folders yourself if you no longer need them.</p>
+
+  <h2>Features that run on your computer</h2>
+  <ul>
+    <li>Handwritten math recognition: the model ships with NoteX and runs locally.</li>
+    <li>Calculation, equation solving and scratch paper: run locally.</li>
+    <li>Recognizing text inside images and converting handwritten notes to text: use the text and handwriting recognition built into Windows.</li>
+  </ul>
+
+  <h2>Features that use the internet (only when you use them)</h2>
+  <table>
+    <tr><th>Feature</th><th>What is sent</th><th>Where</th></tr>
+    <tr><td>Select-to-translate and region translate</td><td>The text you selected or recognized from the region, and the languages you chose</td><td>Google Translate (translate.googleapis.com)</td></tr>
+    <tr><td>Ask AI and AI recognition</td><td>Your question and any text or images you attach (for example a selected formula or page region)</td><td>The service you pick in Settings: Anthropic (Claude) or Google (Gemini). A local Ollama model stays on your own computer.</td></tr>
+    <tr><td>Look up in the Cambridge Dictionary</td><td>The English word you click</td><td>Opens dictionary.cambridge.org in your browser</td></tr>
+    <tr><td>Installing calculator packages</td><td>The package names you enter</td><td>Downloaded from PyPI by the Python (pip) on your computer</td></tr>
+  </table>
+  <p>Those services handle the data under their own privacy policies: <a href="https://policies.google.com/privacy" rel="noopener">Google</a>, <a href="https://www.anthropic.com/legal/privacy" rel="noopener">Anthropic</a> and <a href="https://www.cambridge.org/legal/website-privacy-notice" rel="noopener">Cambridge University Press</a>. If you don't want to send content anywhere, don't use these features. Everything else works offline.</p>
+
+  <h2>Data the developer receives</h2>
+  <p>None. NoteX does not send usage statistics, crash reports or identifiers to the developer. If you email a bug report, the developer receives only what you include in the email and uses it only to reply and fix the problem.</p>
+
+  <h2>Children</h2>
+  <p>NoteX does not collect personal information from anyone, including children.</p>
+
+  <h2>Changes</h2>
+  <p>If a later version changes how data is handled, this page and the effective date above will be updated.</p>
+
+  <h2>Contact</h2>
+  <p>Chris Zhang · <a href="mailto:chris@chriszhang.net">chris@chriszhang.net</a></p>
+</div>
+</main>
+
+<footer><a href="https://chriszhang.net/notex">NoteX</a> · © 2026 Chris Zhang</footer>
+
+<script>
+(function(){
+  function set(l){document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l==="zh"?"zh-Hant":"en";
+    document.title=l==="zh"?"NoteX 隱私權政策":"NoteX Privacy Policy";
+    document.querySelectorAll(".lang button").forEach(function(b){b.classList.toggle("on",b.dataset.set===l)})}
+  document.querySelectorAll(".lang button").forEach(function(b){b.addEventListener("click",function(){set(b.dataset.set);try{localStorage.setItem("notex-lang",b.dataset.set)}catch(e){}})});
+  set(document.documentElement.getAttribute("data-lang"));
+})();
+</script>
+</body>
+</html>

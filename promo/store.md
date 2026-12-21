@@ -38,7 +38,7 @@
 
 ### 5. 隱私權政策（必要）
 NoteX 會把選取的文字送到 Google 翻譯。如果使用者自己設定了 AI，也會把問題送給 Claude、Gemini 等服務。所以商店會要一個隱私權政策網址。
-我可以幫你寫一頁中英對照的 `privacy.html`，跟 notex.html 放在一起，網址填 `https://chriszhang.net/privacy`。
+已經寫好：`site/notex-privacy.html`（中英對照，內容照程式實際的行為寫）。跟 notex.html 一起上傳到網站根目錄後，商店裡的網址填 `https://chriszhang.net/notex-privacy`。網頁頁尾也加了連結。
 
 ### 6. 送出
 - 審核通常 1 到 3 個工作天。被退件的話，Partner Center 會寫明原因，貼給我看。

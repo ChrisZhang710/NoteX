@@ -465,6 +465,7 @@ if("IntersectionObserver" in window)document.documentElement.className+=" js";}}
 
 <footer><div class="wrap">
   <span>NoteX {__version__} · {t("製作人", "Made by")} Chris Zhang</span>
+  <span><a href="notex-privacy">{t("隱私權政策", "Privacy policy")}</a></span>
   <span>{t("問題或 BUG", "Questions or bugs")}：<a href="mailto:{CONTACT}?subject={quote("NoteX " + __version__ + " 回報 / Feedback")}">{CONTACT}</a></span>
 </div></footer>
 
