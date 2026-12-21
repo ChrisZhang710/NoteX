@@ -179,6 +179,20 @@
 - 開關兩支筆共用（鋼筆、螢光筆），便利貼手寫板也跟著；手寫計算板不套用（會害辨識）。開關畫成 iOS 撥動開關，
   視窗矮時改成亮起來的單字小籤。設定存在書庫 settings 的 pen_snap。
 
+## D49 2026-12-21 Microsoft Store 版：MSIX，檔案寫入不虛擬化
+- 使用者在台灣、以個人身份發佈：Azure Artifact Signing 個人只開放美加，OV 憑證每年約 US$130 起、而且要累積下載信譽才不跳
+  SmartScreen。商店的 MSIX 由微軟簽章、個人開發者註冊免費，從商店裝不會有警告，所以走商店。EXE 直接送商店要自己先簽，不採用。
+- tools/build_msix.py 用 dist\NoteX 原地打包（MakeAppx 對照表，不複製 600 多 MB），MakePri 產生 resources.pri 讓 Windows
+  依縮放挑圖示（工作列用 altform-unplated）。MakeAppx／MakePri 來自 nuget 的 Microsoft.Windows.SDK.BuildTools，解在 tools\winsdk\。
+- desktop6:FileSystemWriteVirtualization＝disabled（要 unvirtualizedResources 受限功能，商店審核時要填理由）：
+  預設 MSIX 會把寫進 %LOCALAPPDATA% 的檔案轉到套件私有資料夾，結果「開啟資料夾」看到空的、用電腦上的 pip 裝的計算紙套件讀不到、
+  移除時設定一起消失，也跟 EXE 版的設定分開。書庫在「文件」本來就不受影響。關掉後兩個版本共用同一份設定與書庫。
+- 宣告 .pdf／.epub 的「開啟檔案」關聯（不搶預設）與執行別名 NoteX.exe（命令列 NoteX --selftest 可以在套件裡跑自我檢查）。
+- MinVersion 10.0.19041（Windows 10 2004）：desktop6 要這個版本。
+- 本機測試：開發人員模式＋Add-AppxPackage -Register build\msix\layout\AppxManifest.xml；2026-12-21 實測自我檢查全過、
+  從開始功能表開得起來、讀到的是使用者原本的書櫃，移除後設定還在。
+- 否決：買 OV 憑證簽 EXE（花錢、而且新版本照樣要等信譽）；不關虛擬化（上面那些問題）。
+
 ## D48 2026-12-21 使用說明書是一本書；安裝檔三步、跟著 Windows 語言與深淺色
 - 說明書做成 PDF（中英各一本，10 頁）放進 resources/guide，第一次啟動匯入書櫃：剛安裝、書櫃空的就直接打開，
   已經有書（升級）只放上去並跳提示；書庫設定 guide_added 記下來，使用者移除後不會自己回來。

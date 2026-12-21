@@ -46,6 +46,7 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
 .venv\Scripts\python tools\build_site.py          # 介紹與下載網頁 site\notex.html＋連結預覽圖 site\notex-og.png（兩個都放上 chriszhang.net 根目錄；下載連結、統計代號在檔案開頭）
 .venv\Scripts\python tools\demo_clips.py          # 推廣用示範動畫 promo\media\demo_*.gif／webp（真的辨識、真的連 Google 翻譯）；推廣清單與發文草稿在 promo\
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" packaging\notex.iss   # 安裝檔 → dist\NoteX-Setup-0.1.0.exe（先打包 EXE）
+.venv\Scripts\python tools\build_msix.py [--layout]   # 商店版 → dist\NoteX-0.1.0.msix（先打包 EXE；工具在 tools\winsdk，見下面「MSIX」）
 ```
 - venv 是 Python 3.12（`py -3.12 -m venv .venv`），不要用機器預設的 3.15。
 - 套件版本鎖在 `requirements.lock.txt`；重建：`.venv\Scripts\pip install -r requirements.lock.txt`。
@@ -151,6 +152,9 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
     很潦草或很小的字可能認不到；要更準可以讓使用者在 Windows 加裝英文手寫辨識，或之後加「用已設定的 AI 看手寫」。
 11. 使用說明書的截圖是當下的介面：之後介面有明顯改動（工具列、鉛筆盒、面板），跑一次 `tools\build_guide.py` 更新說明書與安裝檔的圖，
     文字在 tools\guide_text.py。新的安裝檔請使用者實際裝一次（覆蓋安裝原本的 NoteX），看歡迎頁、輪播、完成頁。
+12. Microsoft Store（D49）：使用者要到 Partner Center 保留名稱，把 Package/Identity/Name 與 Publisher 填進 tools\build_msix.py
+    開頭再打包一次，上架步驟與商店文案在 promo\store.md。MakeAppx 工具：從 nuget.org 下載 Microsoft.Windows.SDK.BuildTools
+    （.nupkg 改成 .zip 解開）到 tools\winsdk\pkg。本機測試要開發人員模式（使用者 2026-12-21 同意開了）。
 
 ## 慣例
 - 程式碼識別字用英文；註解、文件、介面文字用繁體中文。

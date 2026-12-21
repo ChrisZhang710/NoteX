@@ -7,6 +7,7 @@
 | `posts.md` | 各平台發文草稿（Dcard、PTT、FB 社團、Threads、Reddit、Show HN、Product Hunt、AlternativeTo），直接複製改一改就能發 |
 | `media/demo_hw_<語言>.gif／.webp` | 示範：手寫 x²−5x+6=0 → 按「解」→ x = 2, 3（直式，適合手機與 Threads） |
 | `media/demo_translate_<語言>.gif／.webp` | 示範：拖過一段英文 → 跳出中文翻譯 |
+| `store.md` | 上架 Microsoft Store 的步驟、商店文案（中英）、受限功能的理由 |
 | `winget/` | winget 套件設定檔（換成 GitHub Releases 網址後才能送） |
 | `../site/notex-og.png` | 連結預覽圖（貼網址到 FB、LINE、Discord、Threads 時出現的那張卡片） |
 
@@ -46,7 +47,7 @@ Google 雲端硬碟的檔案一天被下載太多次，會被暫時鎖住，顯�
 
 ### 5. 拿掉「Windows 已保護您的電腦」（之後做）
 沒有簽章的安裝檔一定會跳這個警告，很多人會在這裡放棄。兩條路：
-- **Microsoft Store**：商店會替你簽章，個人開發者帳號免費。安裝檔要改包成 MSIX，或用商店的「EXE／MSI 上架」。要做的話跟我說，我來改打包流程。
+- **Microsoft Store**：商店會替你簽章，個人開發者帳號免費。MSIX 已經做好（`dist\NoteX-0.1.0.msix`），上架步驟見 `store.md`。
 - **程式碼簽章**：例如 Azure Trusted Signing（月費制）。價格和申請資格會變，申請前到官網確認。
 
 ### 6. winget（Releases 弄好之後）

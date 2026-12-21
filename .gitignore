@@ -14,3 +14,6 @@ models/
 
 # 模型訓練用的環境（PyTorch 顯示卡版，約 3 GB；不進安裝檔）
 .venv-train/
+
+# MSIX 打包工具（tools\build_msix.py 用；從 nuget 的 Microsoft.Windows.SDK.BuildTools 解出來）
+tools/winsdk/
