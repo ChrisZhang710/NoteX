@@ -22,7 +22,7 @@
 <meta name="twitter:description" content="A free Windows e-textbook reader for STEM students: write on PDFs, handwrite math and get the answer, select text to translate.">
 <meta name="twitter:image" content="https://chriszhang.net/notex-og.png">
 <meta name="theme-color" content="#0B1B3A">
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "NoteX", "operatingSystem": "Windows 10, Windows 11", "applicationCategory": "EducationalApplication", "softwareVersion": "0.1.0", "fileSize": "291MB", "url": "https://chriszhang.net/notex", "downloadUrl": "https://github.com/ChrisZhang710/chriszhang/releases/download/release-0.1.0/NoteX-Setup-0.1.0.exe", "image": "https://chriszhang.net/notex-og.png", "inLanguage": ["zh-TW", "en"], "description": "給理工科學生的 Windows 電子課本閱讀器：在 PDF 上寫筆記、手寫算式馬上算、選字就翻譯。", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "TWD"}, "author": {"@type": "Person", "name": "Chris Zhang", "email": "chris@chriszhang.net"}}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "NoteX", "operatingSystem": "Windows 10, Windows 11, Linux", "applicationCategory": "EducationalApplication", "softwareVersion": "0.1.0", "fileSize": "291MB", "url": "https://chriszhang.net/notex", "downloadUrl": "https://github.com/ChrisZhang710/chriszhang/releases/download/release-0.1.0/NoteX-Setup-0.1.0.exe", "image": "https://chriszhang.net/notex-og.png", "inLanguage": ["zh-TW", "en"], "description": "給理工科學生的 Windows 電子課本閱讀器：在 PDF 上寫筆記、手寫算式馬上算、選字就翻譯。", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "TWD"}, "author": {"@type": "Person", "name": "Chris Zhang", "email": "chris@chriszhang.net"}}</script>
 <script>
 (function(){var s=null;try{s=localStorage.getItem("notex-lang")}catch(e){}
 var l=s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh":"en");
@@ -113,6 +113,19 @@ background-image:linear-gradient(rgba(255,255,255,.06) 1px,transparent 1px),line
 .card .icon{width:84px;height:84px;margin-bottom:18px}
 .card h3{margin:0 0 6px;font-size:26px}
 .card .meta{margin:0 0 24px}
+.linux{margin-top:40px;padding:28px 32px;border-radius:22px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14)}
+.lhead{display:flex;gap:18px;align-items:flex-start}
+.lhead svg{width:42px;height:42px;flex:none;color:#fff;opacity:.9;margin-top:2px}
+.lhead h3{margin:0 0 4px;font-size:22px}
+.lhead p{margin:0;color:rgba(255,255,255,.72);font-size:15px}
+.lbtns{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0 16px 60px}
+.lbtn{display:inline-flex;align-items:baseline;gap:10px;padding:11px 20px;border-radius:12px;border:1.5px solid var(--gold);color:#fff;text-decoration:none;transition:background .2s,transform .2s}
+.lbtn:hover{background:rgba(245,197,66,.14);transform:translateY(-2px)}
+.lbtn b{font-size:16px}.lbtn span{font-size:13px;color:rgba(255,255,255,.65)}
+.lhow{margin-left:60px;font-size:14px;color:rgba(255,255,255,.78)}
+.lhow p{margin:6px 0}
+.lhow code{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.28);font-family:Consolas,monospace;font-size:13px;color:#fff;word-break:break-all}
+.meta a{color:inherit}
 .req{margin:26px 0 0;padding:0;list-style:none;font-size:15px;color:rgba(255,255,255,.8)}
 .req li{padding:7px 0;border-top:1px solid rgba(255,255,255,.12)}
 .req li b{display:inline-block;min-width:7em;color:#fff;font-weight:600}
@@ -173,6 +186,7 @@ background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent)
 }
 @media (max-width:900px){
  .hero .wrap,.feature,.feature:nth-child(even),.dlbox{grid-template-columns:1fr}
+ .lbtns,.lhow{margin-left:0}
  .feature:nth-child(even) .fig{order:0}
  .grid{grid-template-columns:1fr 1fr}
  nav .links{display:none}
@@ -207,7 +221,7 @@ background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent)
     <p class="tag in" style="animation-delay:.2s"><span data-l="zh">讀課本、寫筆記、算數學，<br>都在同一頁。</span><span data-l="en">Read your textbook, take notes<br>and do the math, all on one page.</span></p>
     <p class="sub in" style="animation-delay:.35s"><span data-l="zh">給理工科學生的 Windows 電子課本閱讀器：直接在 PDF 上寫字、手寫算式馬上算出答案、選字就翻譯。</span><span data-l="en">A Windows e-textbook reader for STEM students: write on your PDFs, handwrite math and get the answer, select text to translate.</span></p>
     <div class="in" style="animation-delay:.5s"><a class="btn" href="https://github.com/ChrisZhang710/chriszhang/releases/download/release-0.1.0/NoteX-Setup-0.1.0.exe" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m6 10 6 6 6-6"/><path d="M4 20h16"/></svg><span data-l="zh">免費下載 Windows 版</span><span data-l="en">Download for Windows — free</span></a></div>
-    <div class="meta in" style="animation-delay:.6s"><span data-l="zh">版本 0.1.0 · 291 MB · Windows 10／11（64 位元）</span><span data-l="en">Version 0.1.0 · 291 MB · Windows 10/11 (64-bit)</span></div>
+    <div class="meta in" style="animation-delay:.6s"><span data-l="zh">版本 0.1.0 · 291 MB · Windows 10／11（64 位元）· 也有 <a href="#linux">Linux 版</a></span><span data-l="en">Version 0.1.0 · 291 MB · Windows 10/11 (64-bit) · also on <a href="#linux">Linux</a></span></div>
     <div class="chips in" style="animation-delay:.7s">
       <span class="chip"><span data-l="zh">免費</span><span data-l="en">Free</span></span><span class="chip"><span data-l="zh">不用系統管理員權限</span><span data-l="en">No admin rights</span></span>
       <span class="chip"><span data-l="zh">筆記存在自己的電腦</span><span data-l="en">Your notes stay on your PC</span></span><span class="chip"><span data-l="zh">中文／English</span><span data-l="en">English / 中文</span></span>
@@ -276,6 +290,18 @@ background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent)
       <li class="reveal" style="--d:0.34s"><b><span data-l="zh">按「安裝」</span><span data-l="en">Click Install</span></b><span><span data-l="zh">裝好後打開 NoteX，書櫃上有一本使用說明，可以直接在上面練習。</span><span data-l="en">Open NoteX when it's done. A Guide is waiting on your shelf to practice on.</span></span></li>
       <li class="reveal" style="--d:0.46s"><b><span data-l="zh">把課本拖進來</span><span data-l="en">Drag in your textbooks</span></b><span><span data-l="zh">PDF 拖進 NoteX 的視窗就放上書櫃，點封面開始讀。</span><span data-l="en">Drop PDFs onto the NoteX window, then click a cover to start reading.</span></span></li>
     </ol>
+  </div>
+  <div class="linux reveal" id="linux">
+    <div class="lhead">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2c-2.2 0-3.6 1.9-3.6 4.6 0 1.3.3 2.2-.4 3.4-.9 1.5-2.9 3.6-2.9 6.4 0 .8.2 1.5.5 2.1-.6.3-1.4.6-1.4 1.4 0 .9 1.2 1.1 2.6 1.5 1.1.3 1.8.6 2.4.6.8 0 1.2-.4 1.6-.8.4 0 .9.1 1.4.1s1-.1 1.4-.1c.4.4.8.8 1.6.8.6 0 1.3-.3 2.4-.6 1.4-.4 2.6-.6 2.6-1.5 0-.8-.8-1.1-1.4-1.4.3-.6.5-1.3.5-2.1 0-2.8-2-4.9-2.9-6.4-.7-1.2-.4-2.1-.4-3.4C15.6 3.9 14.2 2 12 2zm-1.6 4.2c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zm3.2 0c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zM12 9.3c.9 0 2 .6 2 1.1s-1.1 1-2 1-2-.5-2-1 1.1-1.1 2-1.1z"/></svg>
+      <div><h3><span data-l="zh">Linux 版</span><span data-l="en">Linux</span></h3>
+      <p><span data-l="zh">64 位元 · Ubuntu 22.04 以後、Debian 12、Fedora 等較新的發行版。框選圖片辨識文字與手寫轉文字目前只有 Windows 版有。</span><span data-l="en">64-bit · Ubuntu 22.04 or newer, Debian 12, Fedora and other recent distros. Recognizing text in images and converting handwriting to text are Windows-only for now.</span></p></div>
+    </div>
+    <div class="lbtns"><a class="lbtn" href="https://github.com/ChrisZhang710/chriszhang/releases/download/release-0.1.0/NoteX-0.1.0-x86_64.AppImage" rel="noopener"><b>AppImage</b><span>363 MB</span></a><a class="lbtn" href="https://github.com/ChrisZhang710/chriszhang/releases/download/release-0.1.0/notex_0.1.0_amd64.deb" rel="noopener"><b>.deb</b><span>322 MB</span></a></div>
+    <div class="lhow">
+      <p><b>AppImage</b><span data-l="zh">：所有發行版都能用，下載後設成可執行就能開：</span><span data-l="en">: works on any distro. Make it executable and run it:</span><code>chmod +x NoteX-0.1.0-x86_64.AppImage</code></p>
+      <p><b>.deb</b><span data-l="zh">：Ubuntu／Debian，裝好會出現在應用程式選單：</span><span data-l="en">: Ubuntu/Debian, adds NoteX to your app menu:</span><code>sudo apt install ./notex_0.1.0_amd64.deb</code></p>
+    </div>
   </div>
 </div></section>
 

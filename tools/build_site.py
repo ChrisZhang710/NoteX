@@ -35,6 +35,10 @@ GOATCOUNTER = ""
 # 公開分享的 Google 雲端硬碟檔案，confirm=t 跳過「無法掃描病毒」那一頁（檔案太大時 Google 會擋一下）
 DOWNLOAD = "https://github.com/ChrisZhang710/chriszhang/releases/download/release-0.1.0/NoteX-Setup-0.1.0.exe"   # GitHub Releases（2026-12-22 換掉 Google 雲端硬碟）
 SIZE_MB = 291
+# Linux 版（packaging/linux/build.sh）：跟 Windows 安裝檔放在同一個 GitHub Release
+RELEASE = DOWNLOAD.rsplit("/", 1)[0]
+LINUX = [("AppImage", f"{RELEASE}/NoteX-{__version__}-x86_64.AppImage", 363),
+         (".deb", f"{RELEASE}/notex_{__version__}_amd64.deb", 322)]
 CONTACT = "chris@chriszhang.net"
 
 
@@ -125,7 +129,7 @@ FEATURES = [
 # 給搜尋引擎的結構化資料（Google 可能顯示成「軟體」摘要）
 LD = {
     "@context": "https://schema.org", "@type": "SoftwareApplication", "name": "NoteX",
-    "operatingSystem": "Windows 10, Windows 11", "applicationCategory": "EducationalApplication",
+    "operatingSystem": "Windows 10, Windows 11, Linux", "applicationCategory": "EducationalApplication",
     "softwareVersion": __version__, "fileSize": f"{SIZE_MB}MB", "url": SITE_URL, "downloadUrl": DOWNLOAD,
     "image": OG_URL, "inLanguage": ["zh-TW", "en"],
     "description": "給理工科學生的 Windows 電子課本閱讀器：在 PDF 上寫筆記、手寫算式馬上算、選字就翻譯。",
@@ -237,6 +241,19 @@ background-image:linear-gradient(rgba(255,255,255,.06) 1px,transparent 1px),line
 .card .icon{width:84px;height:84px;margin-bottom:18px}
 .card h3{margin:0 0 6px;font-size:26px}
 .card .meta{margin:0 0 24px}
+.linux{margin-top:40px;padding:28px 32px;border-radius:22px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14)}
+.lhead{display:flex;gap:18px;align-items:flex-start}
+.lhead svg{width:42px;height:42px;flex:none;color:#fff;opacity:.9;margin-top:2px}
+.lhead h3{margin:0 0 4px;font-size:22px}
+.lhead p{margin:0;color:rgba(255,255,255,.72);font-size:15px}
+.lbtns{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0 16px 60px}
+.lbtn{display:inline-flex;align-items:baseline;gap:10px;padding:11px 20px;border-radius:12px;border:1.5px solid var(--gold);color:#fff;text-decoration:none;transition:background .2s,transform .2s}
+.lbtn:hover{background:rgba(245,197,66,.14);transform:translateY(-2px)}
+.lbtn b{font-size:16px}.lbtn span{font-size:13px;color:rgba(255,255,255,.65)}
+.lhow{margin-left:60px;font-size:14px;color:rgba(255,255,255,.78)}
+.lhow p{margin:6px 0}
+.lhow code{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.28);font-family:Consolas,monospace;font-size:13px;color:#fff;word-break:break-all}
+.meta a{color:inherit}
 .req{margin:26px 0 0;padding:0;list-style:none;font-size:15px;color:rgba(255,255,255,.8)}
 .req li{padding:7px 0;border-top:1px solid rgba(255,255,255,.12)}
 .req li b{display:inline-block;min-width:7em;color:#fff;font-weight:600}
@@ -297,6 +314,7 @@ background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent)
 }
 @media (max-width:900px){
  .hero .wrap,.feature,.feature:nth-child(even),.dlbox{grid-template-columns:1fr}
+ .lbtns,.lhow{margin-left:0}
  .feature:nth-child(even) .fig{order:0}
  .grid{grid-template-columns:1fr 1fr}
  nav .links{display:none}
@@ -342,11 +360,15 @@ def build() -> str:
     more = "".join(f'<div class="cell reveal" style="--d:{(k % 3) * .1:.1f}s"><div class="ico">{ic}</div><b>{t(z, e)}</b><span>{t(dz, de)}</span></div>'
                    for k, (ic, z, e, dz, de) in enumerate(MORE))
     faq = "".join(f"<details class=\"reveal\" style=\"--d:{k * .06:.2f}s\"><summary>{t(qz, qe)}</summary><p>{t(az, ae)}</p></details>" for k, (qz, qe, az, ae) in enumerate(FAQ))
-    meta = t(f"版本 {__version__} · {SIZE_MB} MB · Windows 10／11（64 位元）",
-             f"Version {__version__} · {SIZE_MB} MB · Windows 10/11 (64-bit)")
+    meta = t(f"版本 {__version__} · {SIZE_MB} MB · Windows 10／11（64 位元）· 也有 <a href=\"#linux\">Linux 版</a>",
+             f"Version {__version__} · {SIZE_MB} MB · Windows 10/11 (64-bit) · also on <a href=\"#linux\">Linux</a>")
     analytics = (f'\n<script data-goatcounter="https://{GOATCOUNTER}.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>'
                  if GOATCOUNTER else "")
     click = ' data-goatcounter-click="download"' if GOATCOUNTER else ""
+    click_linux = click.replace('"download"', '"download-linux"')
+    linux_btns = "".join(
+        f'<a class="lbtn" href="{html.escape(url)}" rel="noopener"{click_linux}><b>{name}</b><span>{mb} MB</span></a>'
+        for name, url, mb in LINUX)
     download = f'<a class="btn" href="{html.escape(DOWNLOAD)}" rel="noopener"{click}>{DL_ICON}{t("免費下載 Windows 版", "Download for Windows — free")}</a>'
     return f"""<!DOCTYPE html>
 <html lang="zh-Hant" data-lang="zh">
@@ -454,6 +476,19 @@ if("IntersectionObserver" in window)document.documentElement.className+=" js";}}
       <li class="reveal" style="--d:0.46s"><b>{t("把課本拖進來", "Drag in your textbooks")}</b><span>{t("PDF 拖進 NoteX 的視窗就放上書櫃，點封面開始讀。",
                                                                     "Drop PDFs onto the NoteX window, then click a cover to start reading.")}</span></li>
     </ol>
+  </div>
+  <div class="linux reveal" id="linux">
+    <div class="lhead">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2c-2.2 0-3.6 1.9-3.6 4.6 0 1.3.3 2.2-.4 3.4-.9 1.5-2.9 3.6-2.9 6.4 0 .8.2 1.5.5 2.1-.6.3-1.4.6-1.4 1.4 0 .9 1.2 1.1 2.6 1.5 1.1.3 1.8.6 2.4.6.8 0 1.2-.4 1.6-.8.4 0 .9.1 1.4.1s1-.1 1.4-.1c.4.4.8.8 1.6.8.6 0 1.3-.3 2.4-.6 1.4-.4 2.6-.6 2.6-1.5 0-.8-.8-1.1-1.4-1.4.3-.6.5-1.3.5-2.1 0-2.8-2-4.9-2.9-6.4-.7-1.2-.4-2.1-.4-3.4C15.6 3.9 14.2 2 12 2zm-1.6 4.2c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zm3.2 0c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1zM12 9.3c.9 0 2 .6 2 1.1s-1.1 1-2 1-2-.5-2-1 1.1-1.1 2-1.1z"/></svg>
+      <div><h3>{t("Linux 版", "Linux")}</h3>
+      <p>{t("64 位元 · Ubuntu 22.04 以後、Debian 12、Fedora 等較新的發行版。框選圖片辨識文字與手寫轉文字目前只有 Windows 版有。",
+            "64-bit · Ubuntu 22.04 or newer, Debian 12, Fedora and other recent distros. Recognizing text in images and converting handwriting to text are Windows-only for now.")}</p></div>
+    </div>
+    <div class="lbtns">{linux_btns}</div>
+    <div class="lhow">
+      <p><b>AppImage</b>{t("：所有發行版都能用，下載後設成可執行就能開：", ": works on any distro. Make it executable and run it:")}<code>chmod +x NoteX-{__version__}-x86_64.AppImage</code></p>
+      <p><b>.deb</b>{t("：Ubuntu／Debian，裝好會出現在應用程式選單：", ": Ubuntu/Debian, adds NoteX to your app menu:")}<code>sudo apt install ./notex_{__version__}_amd64.deb</code></p>
+    </div>
   </div>
 </div></section>
 
