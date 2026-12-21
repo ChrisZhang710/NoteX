@@ -27,10 +27,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 from notex import __version__  # noqa: E402
 
-# ---- Partner Center 給的身分（保留名稱後換掉；本機測試用這組也可以）----
-IDENTITY_NAME = "ChrisZhang.NoteX"
-PUBLISHER = "CN=Chris Zhang"
-PUBLISHER_DISPLAY = "Chris Zhang"
+# ---- Partner Center「產品身分識別」給的身分（2026-12-22 保留；要跟商店完全一樣，上傳才會過）----
+IDENTITY_NAME = "chriszhang.NoteX"
+PUBLISHER = "CN=DAB69401-0246-4D34-A2E7-3CA89A198D93"
+PUBLISHER_DISPLAY = "chriszhang"
 
 DIST = ROOT / "dist" / "NoteX"
 WORK = ROOT / "build" / "msix"

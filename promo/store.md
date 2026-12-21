@@ -17,7 +17,7 @@
 - Partner Center → 應用程式和遊戲 → 新產品 → **MSIX 或 PWA 應用程式** → 名稱填 `NoteX`。
 - 如果 `NoteX` 已經被別人用了，就換一個，例如「NoteX 課本筆記」。商店顯示的名稱和程式本身的名稱可以不一樣，但要跟我說，我會一起改 manifest 裡的 DisplayName。
 
-### 3. 把身分填回打包程式
+### 3. 把身分填回打包程式（2026-12-22 已完成）
 - 產品頁 → 產品管理 → **產品身分識別**，會看到這三個值：
   - `Package/Identity/Name`，例如 `12345ChrisZhang.NoteX`
   - `Package/Identity/Publisher`，例如 `CN=1A2B3C4D-....`

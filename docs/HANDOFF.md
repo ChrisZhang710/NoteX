@@ -152,8 +152,8 @@ Start-Process dist\NoteX\NoteX.exe --selftest -Wait   # 打包後的自檢「一
     很潦草或很小的字可能認不到；要更準可以讓使用者在 Windows 加裝英文手寫辨識，或之後加「用已設定的 AI 看手寫」。
 11. 使用說明書的截圖是當下的介面：之後介面有明顯改動（工具列、鉛筆盒、面板），跑一次 `tools\build_guide.py` 更新說明書與安裝檔的圖，
     文字在 tools\guide_text.py。新的安裝檔請使用者實際裝一次（覆蓋安裝原本的 NoteX），看歡迎頁、輪播、完成頁。
-12. Microsoft Store（D49）：使用者要到 Partner Center 保留名稱，把 Package/Identity/Name 與 Publisher 填進 tools\build_msix.py
-    開頭再打包一次，上架步驟與商店文案在 promo\store.md。MakeAppx 工具：從 nuget.org 下載 Microsoft.Windows.SDK.BuildTools
+12. Microsoft Store（D49）：名稱已在 Partner Center 保留（2026-12-22），身分已填進 tools\build_msix.py；使用者接著建立提交、
+    上傳 dist\NoteX-<版本>.msix，步驟與商店文案在 promo\store.md。每出新版要改 notex.__version__ 再打包（商店不收同版號）。MakeAppx 工具：從 nuget.org 下載 Microsoft.Windows.SDK.BuildTools
     （.nupkg 改成 .zip 解開）到 tools\winsdk\pkg。本機測試要開發人員模式（使用者 2026-12-21 同意開了）。
 
 ## 慣例
