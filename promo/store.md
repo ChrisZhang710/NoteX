@@ -56,6 +56,9 @@ NoteX 會把選取的文字送到 Google 翻譯。如果使用者自己設定了
 
 ## 商店文案
 
+> 2026-12-22 第一次送審被退：10.1.4.3（描述裡有搜尋關鍵字）。10.6.3（受限功能）只是還沒審，等前一項改好才會處理。
+> 對策：關鍵字只放「搜尋字詞」欄；描述不列其他產品的名稱（原本有 Claude、Gemini）。只改文案，MSIX 不用重傳。
+
 ### 繁體中文
 **簡短描述**（最多 100 字）
 給理工科學生的電子課本閱讀器：直接在 PDF 上寫筆記、手寫算式馬上算、選字就翻譯。
@@ -73,11 +76,12 @@ NoteX 是給理工科學生的 Windows 電子課本閱讀器，把課本、筆�
 拖過不懂的句子就翻好，中文可以一個字一個字選。圖片裡的字也能框起來翻，支援中、英、日互翻。
 
 📌 讀書時用得到的小地方
-參考小窗（前面的公式釘著對照）、計算紙與問 AI（可接 Claude、Gemini 或本機模型）、錯題本、書櫃分類與顏色標籤、搜尋內文與筆記、夜間紙色、匯出含筆記的 PDF。
+參考小窗（前面的公式釘著對照）、計算紙與問 AI（接你自己的 AI 帳號或本機模型）、錯題本、書櫃分類與顏色標籤、搜尋內文與筆記、夜間紙色、匯出含筆記的 PDF。
 
 書和筆記都存在你自己的電腦，不用註冊帳號。
 
-**關鍵字**：PDF、電子書、課本、筆記、手寫、數學、微積分、工程數學、翻譯、學生
+**搜尋字詞**（不要貼進描述！填到商店清單頁下面的「搜尋字詞／Search terms」欄，一格一個，最多 7 個）
+課本、筆記、手寫、數學、微積分、翻譯、PDF
 
 ### English
 **Short description**
@@ -96,11 +100,12 @@ Write on the grid pad and press Solve or =. It handles equations, systems of equ
 Drag over a sentence to translate it, including text inside images. Chinese, English and Japanese are supported.
 
 📌 Little things that help you study
-A pinned reference window for earlier formulas, scratch paper and Ask AI (Claude, Gemini or a local model), a mistake notebook, shelves with color labels, search across text and notes, a dark paper mode, and PDF export with your notes.
+A pinned reference window for earlier formulas, scratch paper and Ask AI (with your own AI account or a local model), a mistake notebook, shelves with color labels, search across text and notes, a dark paper mode, and PDF export with your notes.
 
 Your books and notes stay on your computer. No account needed.
 
-**Keywords**: PDF, textbook, ebook, notes, handwriting, math, calculus, engineering, translate, student
+**Search terms** (NOT part of the description: one per box in the "Search terms" field, 7 at most)
+textbook, notes, handwriting, math, calculus, translate, PDF
 
 ### 截圖
 - 用 `spikes\out\guide\zh_TW\` 和 `spikes\out\guide\en\` 裡的截圖，例如 notes、hw、translate、reading、shelf、math。
