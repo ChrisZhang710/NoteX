@@ -179,6 +179,17 @@
 - 開關兩支筆共用（鋼筆、螢光筆），便利貼手寫板也跟著；手寫計算板不套用（會害辨識）。開關畫成 iOS 撥動開關，
   視窗矮時改成亮起來的單字小籤。設定存在書庫 settings 的 pen_snap。
 
+## D52 2026-12-23 圖表裡的中文不見：MuPDF 讀錯 CID-keyed 的 OpenType 字型，渲染前在記憶體裡修
+- 症狀：講義（XeLaTeX）裡 matplotlib 畫的圖，中文全部空白，英文數字正常；Chrome（PDFium）看是好的。
+- 原因：matplotlib 把 Noto Sans CJK 這類 OpenType/CFF 字型嵌成 CIDFontType2，PDF 給的是字形順序（GID），
+  MuPDF 1.28.6 卻拿去字型的 charset 當原始字碼（CID）查，查不到就不畫（FT_Load_Glyph … invalid argument）。
+- 做法：render/fontfix.py。每頁第一次用到之前檢查字型，把 charset 改成「第 n 個字形的 CID 就是 n」，兩種查法答案一樣。
+  原地覆寫、只改記憶體，不動使用者的檔案。要在 MuPDF 載入字型之前改（它會快取），所以 worker 取頁面一律經 get_page()。
+- 陷阱：檢查時不要把整個字型解壓縮（完整中文 TrueType 每頁多 20 ms），只看開頭 4 個位元組。
+- 匯出不用改：原書的字型原樣複製，別的閱讀器本來就看得到。
+- 否決：整個換成 PDFium（目錄、連結、選字、匯出都要重寫）；只有這種頁改用 PDFium 畫（兩套引擎的字型粗細不同，還要多維護一套）。
+- 升級 PyMuPDF 時可以試著拿掉：tests/test_fontfix.py 不修也會過，就代表上游修好了。
+
 ## D51 2026-12-22 手寫計算不能默默算錯：解方程式加數值對帳
 - 實測約 80 題抓到會算錯又不提醒的：|x-1|=3 只給 4、x⁵-x-1=0 說「無解」、2½ 當成 2×½、dy/dx=y 給 y=0、sin 30° 算不出來。
 - **解方程式**（mathx/solver.py）：只有一個未知數又不是多項式時，除了 SymPy 的公式解，另外在實數線上掃描一次（變號二分＋碰軸的極小值），

@@ -39,6 +39,7 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/app.py` | ✅ | MainWindow：書櫃 ↔ 閱讀器切換、開書動畫；建立 Library、RenderClient、BookImporter |
 | `notex/selftest.py` | ✅ | 不開視窗檢查渲染、LaTeX、計算核心、說明書、辨識等；打包後驗證用 |
 | `notex/render/worker.py` | ✅ | 渲染行程：open / close / render / search / cancel / release，priority 排程 |
+| `notex/render/fontfix.py` | ✅ | 渲染前修正 MuPDF 畫不出來的內嵌中文字型（matplotlib 圖，D52），只改記憶體 |
 | `notex/render/client.py` | ✅ | RenderClient：Future + Qt signal 兩種介面 |
 | `notex/ui/page_curl.py` | ✅ | PageCurlWidget：GPU 圓柱捲頁、拖曳書角、自動翻頁、書脊限制 |
 | `notex/mathx/latex.py` | ✅ | LaTeX → SVG → QImage；`split_text_math` 切文字與公式 |

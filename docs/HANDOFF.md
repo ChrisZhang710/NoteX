@@ -1,6 +1,6 @@
 # 交接說明（接手的 Claude 先讀這份）
 
-最後更新：2026-12-22，手寫計算修正算錯的題型之後（D51）。
+最後更新：2026-12-23，修正 matplotlib 圖裡的中文不見之後（D52）。
 
 ## 這是什麼
 NoteX：Windows 原生的擬物化電子教科書閱讀器，給讀工程的學生用。
@@ -59,7 +59,7 @@ wsl -d Ubuntu-22.04 -u root -- bash /mnt/c/Users/0710r/Desktop/NoteX/packaging/l
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 564 項（563 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（2026-12-22）；
+- 測試 567 項（566 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（2026-12-23）；
   `spikes\mvp_acceptance.py` ALL PASS（2026-12-22，改 D51 之前）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼

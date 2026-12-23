@@ -36,6 +36,7 @@ import traceback
 from multiprocessing import shared_memory
 
 from ..i18n import tr
+from .fontfix import fix_page_fonts
 
 
 def _doc_info(doc) -> dict:
@@ -116,10 +117,18 @@ def worker_main(req_q, resp_q) -> None:
     import pymupdf
 
     docs: dict[int, object] = {}
+    fonts_seen: dict[int, set[int]] = {}      # 每份文件檢查過的字型（見 fontfix）
     live: dict[str, shared_memory.SharedMemory] = {}
     pending: list[dict] = []
     cancelled: set[int] = set()
     seq = 0
+
+    def get_page(req: dict):
+        doc = docs[req["doc"]]
+        page = doc[req["page"]]
+        if fix_page_fonts(doc, page, fonts_seen.setdefault(req["doc"], set())):
+            page = doc[req["page"]]
+        return page
 
     def handle_control(req: dict) -> bool:
         """處理非 render 請求；回傳 False 代表要結束。"""
@@ -145,17 +154,18 @@ def worker_main(req_q, resp_q) -> None:
                     resp_q.put({"id": req["id"], "ok": True, "info": _doc_info(doc)})
                 elif op == "close":
                     doc = docs.pop(req["doc"], None)
+                    fonts_seen.pop(req["doc"], None)
                     if doc is not None:
                         doc.close()
                     resp_q.put({"id": req["id"], "ok": True})
                 elif op == "search":
-                    page = docs[req["doc"]][req["page"]]  # 要留著參考：textpage 只握弱參考
+                    page = get_page(req)  # 要留著參考：textpage 只握弱參考
                     tp = page.get_textpage()
                     rects = [list(r) for r in page.search_for(req["text"], textpage=tp)]
                     snippet = _snippet(tp.extractText(), req["text"]) if rects else ""
                     resp_q.put({"id": req["id"], "ok": True, "result": {"rects": rects, "snippet": snippet}})
                 elif op == "words":
-                    page = docs[req["doc"]][req["page"]]
+                    page = get_page(req)
                     resp_q.put({"id": req["id"], "ok": True, "result": text_units(page)})
                 elif op == "links":
                     doc = docs[req["doc"]]
@@ -168,7 +178,7 @@ def worker_main(req_q, resp_q) -> None:
 
     def do_render(req: dict) -> None:
         t0 = time.perf_counter()
-        page = docs[req["doc"]][req["page"]]
+        page = get_page(req)
         scale = float(req["scale"])
         clip = pymupdf.Rect(req["clip"]) if req.get("clip") else None
         pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip, alpha=False)
