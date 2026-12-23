@@ -62,7 +62,7 @@ def _catalog() -> dict[str, str]:
     return _table
 
 
-def tr(text: str, **kw) -> str:
+def tr(text: str, /, **kw) -> str:   # / ：訊息裡可以有 {text} 這個參數
     s = _catalog().get(text, text) if language() != "zh_TW" else text
     if kw:
         try:

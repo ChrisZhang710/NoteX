@@ -18,6 +18,8 @@
 
 i 當作虛數單位（e^{i\\pi}+1 = 0）；被量詞綁住的 i（\\forall i\\in\\mathbb{Z}）例外，見 logic.evaluate。
 
+讀法的修正（帶分數、角度、組合、拉氏轉換…）在 reading.py，解方程式在 solver.py，微分方程在 ode.py。
+
 已知限制：dx 前面要有乘號以外的東西時偶爾解析錯，請在確認小窗裡改。
 """
 
@@ -65,10 +67,15 @@ def _parse(tex: str):
     import sympy as sp
     from sympy.parsing.latex import parse_latex
 
-    expr = parse_latex(tex)
+    from . import reading
+
+    tex, slots = reading.take_laplace(tex, _parse)
+    expr = parse_latex(reading.rewrite(tex))
+    reading.check_names(expr)
     consts = {sp.Symbol("e"): sp.E, sp.Symbol("pi"): sp.pi}  # 手寫的 e 幾乎都是自然常數；\pi 有時被解析成符號
     if _imaginary_i[0]:
         consts[sp.Symbol("i")] = sp.I  # 沒被 \sum 之類綁住的 i 當虛數單位
+    consts.update(slots)
     hit = {k: v for k, v in consts.items() if k in expr.free_symbols}
     return expr.subs(hit) if hit else expr
 
@@ -133,7 +140,7 @@ def compute(tex: str, mode: str = "auto") -> dict:
     """
     import sympy as sp
 
-    from . import logic
+    from . import logic, ode, reading, solver
 
     raw = logic.from_unicode(tex).strip().strip("$").strip()
     raw = _system(raw)
@@ -160,11 +167,22 @@ def compute(tex: str, mode: str = "auto") -> dict:
     if mode == "auto":
         mode = "solve" if has_rhs else "eval"
     try:
+        if ode.has_derivative(body):
+            return _differential(body, has_rhs)
         if mode == "eval" and not has_rhs:
             outs = []
             for variant in _expand_pm(body):  # ±：正負兩個都算
-                value = sp.simplify(_parse(variant).doit())
-                out = sp.latex(value)
+                expr = _parse(variant)
+                try:
+                    value = sp.simplify(expr.doit())
+                except ValueError:
+                    if not expr.has(sp.Limit):
+                        raise
+                    value = sp.nan  # 左右極限不同：SymPy 直接丟錯
+                if value.has(sp.nan, sp.zoo, sp.AccumBounds):
+                    return _undefined(body, expr)
+                value, constant = _antiderivative(expr, value)
+                out = solver.tex(value) + constant
                 if value.is_number and not value.is_Rational and value.is_finite:
                     approx = sp.N(value, 8)
                     if sp.latex(approx) != out:
@@ -177,40 +195,78 @@ def compute(tex: str, mode: str = "auto") -> dict:
         eqs = []
         for line in _split_lines(body):
             cut = _top_level_eq(line)
-            if cut:
-                lhs, rhs = line[:cut[0]], line[cut[0] + 1:]
-                eqs.append(_parse(lhs) - _parse(rhs))
-            else:
-                eqs.append(_parse(line))
+            sides = [line[a + 1:b] for a, b in zip([-1, *cut], [*cut, len(line)], strict=True)]
+            values = [_parse(side) for side in sides]
+            # x=y=2 這種連等拆成 x=y、y=2
+            eqs += [a - b for a, b in zip(values, values[1:], strict=False)] if cut else values
         eqs = [sp.sympify(e).doit() for e in eqs]
         syms = _unknowns(eqs, len(eqs))
         if not set().union(*(e.free_symbols for e in eqs)):  # 沒有未知數：判斷等式真假
             return logic.evaluate(body)
-        try:
-            sols = sp.solve(eqs, syms, dict=True)
-        except NotImplementedError:
-            sols = []
-            if len(eqs) == 1 and len(syms) == 1:  # 解析解找不到：數值解
-                sols = [{syms[0]: sp.nsolve(eqs[0], syms[0], 1)}]
-        if not sols:
-            none = tr("無解")
+        if len(eqs) == 1 and has_rhs and solver.is_identity(eqs[0]):
+            return logic.evaluate(body)  # sin²x+cos²x=1：每個值都成立，不是「無解」
+        got = solver.solve_one(eqs[0], syms[0]) if len(eqs) == 1 else solver.solve_system(eqs, syms)
+        note = _paren(got.note) if got.note else ""
+        if not got.latex:
+            none = got.note or tr("無解")  # 或「沒有實數解」
             why = _each_alone(eqs, syms) if len(eqs) > 1 else ""
             return {"ok": True, "kind": "solve", "display": f"${_shown(body)}$　{none}" + (_paren(why) if why else ""),
                     "paste": none, "full": full_line(body, none)}
-        if len(syms) == 1:
-            s = syms[0]
-            vals = [sol[s] for sol in sols if s in sol]
-            out = f"{sp.latex(s)} = " + r",\; ".join(sp.latex(v) for v in vals)
-        else:
-            parts = []
-            for sol in sols:
-                parts.append(r",\; ".join(f"{sp.latex(k)} = {sp.latex(v)}" for k, v in sol.items()))
-            out = r"\quad / \quad ".join(parts)
-        return {"ok": True, "kind": "solve", "display": f"${_shown(body)}$　⇒　${out}$", "paste": f"${out}$",
-                "full": full_line(body, f"${out}$")}
+        return _solved(body, got.latex, note)
+    except (solver.CannotSolve, ode.OdeError, reading.Unreadable) as exc:  # 看得懂但解不出來：不要說成「無解」
+        return {"ok": False, "error": str(exc), "normalized": src}
     except Exception as exc:  # 解析或計算失敗：給使用者看原因，讓他改 LaTeX
         msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
         return {"ok": False, "error": tr("看不懂這個式子（{msg}）", msg=msg[:160]), "normalized": src}
+
+
+def _solved(body: str, out: str, note: str = "") -> dict:
+    """note 是提醒（可能還有其他解），只出現在確認畫面，不貼到書頁。"""
+    return {"ok": True, "kind": "solve", "display": f"${_shown(body)}$　⇒　${out}$" + note, "paste": f"${out}$",
+            "full": full_line(body, f"${out}$")}
+
+
+def _differential(body: str, has_rhs: bool) -> dict:
+    from . import ode
+
+    if not has_rhs:
+        raise ode.OdeError(tr("不知道要微分的是什麼函數；微分方程請寫完整（要有等號）"))
+    keep = _imaginary_i[0]
+    if "i'" in ode._unify(body)[0]:  # 電路的電流 i(t)，不是虛數單位
+        _imaginary_i[0] = False
+    try:
+        return _solved(body, ode.solve(body, _parse))
+    finally:
+        _imaginary_i[0] = keep
+
+
+def _undefined(body: str, expr) -> dict:
+    """1/0、左右極限不同、發散的瑕積分：SymPy 給 zoo／nan，換成看得懂的話。"""
+    import sympy as sp
+
+    if expr.has(sp.Limit):
+        text = tr("極限不存在")
+    elif expr.has(sp.Integral):
+        text = tr("積分發散")
+    else:
+        text = tr("沒有定義")
+    return {"ok": True, "kind": "value", "display": f"${body}$　⇒　{text}", "paste": text, "full": full_line(body, text)}
+
+
+def _antiderivative(expr, value):
+    """不定積分：積出來的 ln 要加絕對值、後面要 + C。回傳（值, 要接在後面的字）。"""
+    import sympy as sp
+
+    from . import reading, solver
+
+    inner = {i for d in expr.atoms(sp.Derivative) for i in d.atoms(sp.Integral)}
+    loose = [i for i in expr.atoms(sp.Integral) if i not in inner and any(len(lim) == 1 for lim in i.limits)]
+    if not loose:
+        return value, ""
+    if value.has(sp.Integral):
+        raise reading.Unreadable(tr("這個積分找不到公式解"))
+    given = {log.args[0] for i in loose for log in i.function.atoms(sp.log)}
+    return solver.abs_logs(value, given), " + C"
 
 
 # 聯立方程式：前面可能有大括號（\{、\left\{、\lbrace），後面可能有 \right. 或 \right\}

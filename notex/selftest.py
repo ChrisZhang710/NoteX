@@ -95,6 +95,11 @@ def run_selftest() -> int:
             hw = hw_compute.parse_output(k.execute(hw_compute.kernel_code("x^{2}-5x+6=0", "solve")).outputs)
             if not hw or hw.get("paste") != "$x = 2,\\; 3$":
                 raise RuntimeError(f"手寫算式計算失敗：{hw}")
+            # 數值掃描（scipy.optimize）與微分方程（sympy.solvers.ode）打包後也要在
+            for tex, want in (("e^{x}=3x", "$x \\approx 0.61906129,\\; 1.5121346$"), ("\\frac{dy}{dx}=y", "$y = C_{1} e^{x}$")):
+                hw = hw_compute.parse_output(k.execute(hw_compute.kernel_code(tex, "solve")).outputs)
+                if not hw or hw.get("paste") != want:
+                    raise RuntimeError(f"手寫算式計算失敗：{hw}")
             truth = hw_compute.parse_output(k.execute(hw_compute.kernel_code(
                 "\\forall x\\in\\mathbb{R}, x^{2}>0", "truth")).outputs)
             if not truth or truth.get("paste") != "F":

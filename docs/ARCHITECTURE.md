@@ -97,6 +97,9 @@ NoteX.exe（主行程，Qt 主執行緒）
 | `notex/mathx/formula_ocr.py` | ✅ | 離線公式辨識：Pix2Text-MFR ONNX（encoder＋decoder）、beam search、自寫 byte-level BPE 解碼、候選重排與常見認錯改寫（REWRITES） |
 | `notex/mathx/ocr_memory.py` | ✅ | 辨識記住使用者的修正（D36）：同一種錯改兩次以上就自動改、同一份筆跡再認一次用上次的答案；存書庫 `ocr_memory` 表 |
 | `notex/mathx/hw_compute.py` | ✅ | 在計算核心裡執行：LaTeX 正規化 → parse_latex → 求值或解方程，輸出 JSON（MARKER 開頭）給主程式 |
+| `notex/mathx/solver.py` | ✅ | 解方程式：公式解＋實數線數值掃描對帳、三角通解、聯立的數值解（D51） |
+| `notex/mathx/reading.py` | ✅ | parse_latex 讀錯的寫法先改寫：帶分數、角度、組合、\log、高階微分、拉氏轉換；擋掉不認識的指令 |
+| `notex/mathx/ode.py` | ✅ | 常微分方程（可加初始條件）→ dsolve |
 | `notex/mathx/logic.py` | ✅ | 命題真假：自己切 ∀∃、連接詞、關係符號，運算式交給 parse_latex；化簡 → solveset → 代值抽樣，回傳 T／F（確定或「大概」）與反例 |
 | `notex/ui/hw_panel.py` | ✅ | HandwritingPanel：右側手寫計算板（方格紙 WritingPad、按「辨識」或＝／解才辨識、結果卡片、取消偵測）；紀錄依書存在設定 `hw_history:<book_id>` |
 | `notex/ui/formula_dialog.py` | ✅ | 辨識確認小窗：候選、可改 LaTeX、即時預覽、＝／解（借用 KernelWorker，cell id 以 "hw:" 開頭）、用 AI 再認一次 |

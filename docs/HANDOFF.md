@@ -1,6 +1,6 @@
 # 交接說明（接手的 Claude 先讀這份）
 
-最後更新：2026-12-18，v1 除了觸控筆與內建 AI 面板以外都完成時。
+最後更新：2026-12-22，手寫計算修正算錯的題型之後（D51）。
 
 ## 這是什麼
 NoteX：Windows 原生的擬物化電子教科書閱讀器，給讀工程的學生用。
@@ -59,8 +59,8 @@ wsl -d Ubuntu-22.04 -u root -- bash /mnt/c/Users/0710r/Desktop/NoteX/packaging/l
 - **M2 閱讀器完成（2026-12-18）**：`notex/ui/reader.py`。捲頁檢視 ↔ 放大檢視自動切換、渲染快取與預渲染、
   放大時高解析度重繪（超大倍率只渲染可見範圍）、皮革抽屜（目錄／書籤）、Ctrl+G 印刷頁碼跳頁、頁面滑桿、
   書籤緞帶、開書動畫、記住頁碼與縮放、顯示卡不支援時退回 2D。截圖：`spikes\reader_preview.py`。
-- 測試 493 項（492 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過，
-  `spikes\mvp_acceptance.py` ALL PASS（2026-12-18，含下面所有 v1 功能的版本）。
+- 測試 564 項（563 過、1 項在捲頁模式不適用而略過），`ruff check .` 乾淨，`dist\NoteX\NoteX.exe --selftest` 通過（2026-12-22）；
+  `spikes\mvp_acceptance.py` ALL PASS（2026-12-22，改 D51 之前）。
 
 - **M3 劃記完成（2026-12-18）**：鉛筆盒（ui/pencil_case.py）、鋼筆／螢光筆／橡皮擦、文字方塊、可收合 LaTeX 便利貼
   （ui/notes.py、ui/annotate.py、ui/ink.py）、一鍵截圖（ui/snip.py）、自動存檔與復原重做（core/annotations.py，schema v3）、
@@ -135,6 +135,10 @@ wsl -d Ubuntu-22.04 -u root -- bash /mnt/c/Users/0710r/Desktop/NoteX/packaging/l
   再練（第五輪、從頭重練 2 小時、各種平均）都在 58–59% 打轉，這份資料到頂了；下一步要靠使用者自己的字（見 training\README.md 最後）。
   models\notex-mfr 只在這台開發機（不進 git、不在網路上）；別台要照 training\README.md 重新訓練，沒有的話會用 fetch_models 下載的 1.5。
 
+- **手寫計算修正（2026-12-22，D51）**：絕對值、超越方程式不再漏解，三角方程式寫通解，會解常微分方程、拉氏轉換，
+  看得懂帶分數、角度、組合。`mathx/solver.py`、`reading.py`、`ode.py`；tests/test_solver.py。
+  dist 的 EXE 已重新打包；**安裝檔 NoteX-Setup-0.1.0.exe、AppImage、.deb 還是舊的**（winget 的檢查碼對的是舊安裝檔，重做時要一起更新）。
+
 ## 下一步
 1. 請使用者拿真實的（最好是掃描版）教科書用一陣子，依回饋修。目前所有測試都用產生的假教科書。
 2. 請使用者設定一家 AI 的金鑰（或裝 Ollama）實際問一次，確認錯誤訊息與串流在真服務上正常。
@@ -182,5 +186,5 @@ wsl -d Ubuntu-22.04 -u root -- bash /mnt/c/Users/0710r/Desktop/NoteX/packaging/l
   models\notex-mfr 用了 MathWriting（CC BY-NC-SA，非商業），要商用時刪掉它改用 pix2text-mfr-1.5。
 - AI 面板的回答不支援 Markdown 表格與程式碼上色（原樣顯示）；一次只能問一題，要等回答完或按「停止」。
 - hw_compute 用 sympy 的 parse_latex，它不認識矩陣：有矩陣的式子走 _matrix_compute（D37），只會求值，
-  矩陣方程（AX=B）還不會解。i 當虛數單位（被量詞綁住時例外）；沒有反斜線的 lim、sin、log 會先補回反斜線。
+  矩陣方程（AX=B）還不會解。聯立微分方程、偏微分方程也不會（D51）。i 當虛數單位（被量詞綁住時例外）；沒有反斜線的 lim、sin、log 會先補回反斜線。
   等號只認大括號外的（\sum_{k=1} 裡的不算），見 hw_compute._top_level_eq。

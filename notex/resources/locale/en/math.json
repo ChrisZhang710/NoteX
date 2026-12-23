@@ -156,5 +156,22 @@
   "SVG 無效：{tex}": "Invalid SVG: {tex}",
   "找不到公式辨識模型：{path}（開發時請執行 tools\\fetch_models.py）": "Formula recognition model not found: {path} (in development, run tools\\fetch_models.py)",
   "，不能同時成立": " — they can't all be true",
-  "第 {n} 條": "equation {n}"
+  "第 {n} 條": "equation {n}",
+  "找不到公式解；式子裡還有其他字母，也沒辦法用數值解": "No closed-form solution, and other letters in the equation rule out a numeric one",
+  "可能還有其他解": "there may be more solutions",
+  "沒有實數解": "No real solution",
+  "沒有公式解，用數值找也沒有找到實數解": "No closed-form solution, and a numeric search found no real one",
+  "這組聯立方程式沒有公式解，用數值找也沒有找到": "This system has no closed-form solution, and a numeric search found none",
+  "0 到 60 的整數裡沒有找到解": "No solution among the integers 0 to 60",
+  "有無限多個解（一整段範圍），請改用不等式分段來看": "Infinitely many solutions (a whole range); split it into cases with inequalities",
+  "這個拉氏轉換算不出來": "Can't compute this Laplace transform",
+  "偏微分方程還不會解": "Partial differential equations aren't supported yet",
+  "一次只能解一條微分方程，而且只能有一個未知函數": "Only one differential equation with one unknown function at a time",
+  "微分方程要有一個等號": "A differential equation needs one equals sign",
+  "這個微分方程找不到公式解": "No closed-form solution for this differential equation",
+  "不知道要微分的是什麼函數；微分方程請寫完整（要有等號）": "Unknown function to differentiate; write the full differential equation, with an equals sign",
+  "極限不存在": "The limit does not exist",
+  "積分發散": "The integral diverges",
+  "沒有定義": "Undefined",
+  "這個積分找不到公式解": "No closed form for this integral"
 }

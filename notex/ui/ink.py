@@ -21,7 +21,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QImage, QLinearGradient
 
 from ..core.annotations import Note, Stroke
 from ..i18n import tr
-from ..mathx.latex import LatexError, render_latex, split_text_math
+from ..mathx.latex import LatexError, render_latex, split_answer, split_text_math
 from . import skin, tint
 
 # 筆：黑、藍、紅、綠、橘、紫、青、灰（前四個是原本的，舊劃記的顏色不變）
@@ -209,6 +209,7 @@ def layout_rich(body: str, px: float, max_width: float, color: str = "#202020", 
     """把「文字 + $公式$ + $$獨立公式$$」排成數行。px = 字的像素大小；max_width = 最大寬度（像素）。
 
     英數字以單字換行、中文以字換行；行內公式當作一個不可拆的字。公式排版失敗時以紅字顯示原始碼。
+    公式比一整行還寬時（一長串答案）從逗號斷開；斷不開就縮小到放得下，不會被切掉。
     typing=True：使用者打的字（文字方塊、便利貼），用設定視窗選的打字字型。
     """
     if typing:
@@ -242,6 +243,18 @@ def layout_rich(body: str, px: float, max_width: float, color: str = "#202020", 
         x += advance
         widest = max(widest, x)
 
+    def formula(tex: str, inline: bool) -> _Item:
+        try:
+            img = render_latex(tex, size=px * (1.0 if inline else 1.15), color=color, inline=inline, scale=dpr)
+            return _Item("math", 0, 0, image=img, w=img.width() / dpr, h=img.height() / dpr)
+        except LatexError:
+            raw = f"${tex}$" if inline else f"$${tex}$$"
+            return _Item("error", 0, 0, raw, w=fm.horizontalAdvance(raw), h=ascent + descent)
+
+    def shrink(item: _Item) -> None:
+        if item.kind == "math" and item.w > max_width:
+            item.w, item.h = max_width, item.h * max_width / item.w
+
     for seg in split_text_math(body):
         if seg.kind == "text":
             for tok in _TOKEN_RE.findall(seg.text):
@@ -251,14 +264,16 @@ def layout_rich(body: str, px: float, max_width: float, color: str = "#202020", 
                 place(_Item("text", 0, 0, tok), fm.horizontalAdvance(tok))
         else:
             inline = seg.kind == "inline"
-            try:
-                img = render_latex(seg.text, size=px * (1.0 if inline else 1.15), color=color, inline=inline,
-                                   scale=dpr)
-                w, h = img.width() / dpr, img.height() / dpr
-                item = _Item("math", 0, 0, image=img, w=w, h=h)
-            except LatexError:
-                raw = f"${seg.text}$" if inline else f"$${seg.text}$$"
-                item = _Item("error", 0, 0, raw, w=fm.horizontalAdvance(raw), h=ascent + descent)
+            item = formula(seg.text, inline)
+            if inline and item.kind == "math" and item.w > max_width:
+                pieces = [formula(part, True) for part in split_answer(seg.text)]
+                if len(pieces) > 1 and all(piece.kind == "math" for piece in pieces):
+                    for piece in pieces:
+                        shrink(piece)
+                        place(piece, piece.w)
+                        x += px * 0.5
+                    continue
+            shrink(item)
             if inline:
                 place(item, item.w)
             else:

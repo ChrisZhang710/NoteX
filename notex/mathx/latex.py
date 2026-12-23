@@ -62,6 +62,23 @@ def split_text_math(source: str) -> list[Segment]:
     return out
 
 
+_BREAK = re.compile(r",\\;|\\quad\s*/\s*\\quad|(?=\\;\\;\()")
+
+
+def split_answer(tex: str) -> list[str]:
+    """太長的公式可以斷行的地方：一串答案的「,\\;」、聯立解的「/」、通解的 (n ∈ ℤ) 前面。大括號裡的不斷。"""
+    out, start = [], 0
+    for m in _BREAK.finditer(tex):
+        head = tex[:m.start()]
+        if head.count("{") != head.count("}") or head.count("\\left") != head.count("\\right") or not head.strip():
+            continue
+        mark = "," if m.group(0).startswith(",") else r"\;/" if "/" in m.group(0) else ""
+        out.append(tex[start:m.start()] + mark)
+        start = m.end()
+    out.append(tex[start:].removeprefix("\\;\\;"))
+    return [p.strip() for p in out if p.strip()]
+
+
 @lru_cache(maxsize=512)
 def latex_to_svg(tex: str, size: float = 20.0, color: str = "#202020", inline: bool = True) -> str:
     """回傳 SVG 原始碼。結果有快取（同一段公式重畫不重算）。"""

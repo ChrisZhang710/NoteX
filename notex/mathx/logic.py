@@ -44,7 +44,7 @@ _UNICODE = {"∀": r"\forall ", "∃": r"\exists ", "∈": r"\in ", "∉": r"\no
             "≥": r"\geq ", "¬": r"\neg ", "∧": r"\land ", "∨": r"\lor ", "⇒": r"\Rightarrow ", "→": r"\to ",
             "⇔": r"\iff ", "↔": r"\iff ", "⊆": r"\subseteq ", "⊂": r"\subset ", "ℝ": r"\mathbb{R}",
             "ℤ": r"\mathbb{Z}", "ℕ": r"\mathbb{N}", "ℚ": r"\mathbb{Q}", "ℂ": r"\mathbb{C}", "×": r"\times ",
-            "·": r"\cdot ", "∅": r"\emptyset "}
+            "·": r"\cdot ", "÷": r"\div ", "π": r"\pi ", "°": r"^{\circ}", "∅": r"\emptyset "}
 
 SAMPLES = 48          # 單一變數抽樣點數
 NESTED_SAMPLES = 14   # 外層量詞（裡面還有量詞）抽樣點數

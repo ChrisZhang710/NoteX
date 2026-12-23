@@ -18,6 +18,7 @@ for pkg in ["ziamath", "ziafont", "latex2mathml", "pint", "ipykernel", "matplotl
     hiddenimports += h
 hiddenimports += ["notex.mathx.kernel_entry", "notex.selftest", "notex.app",
                   "notex.mathx.hw_compute", "notex.mathx.logic",
+                  "notex.mathx.solver", "notex.mathx.reading", "notex.mathx.ode",
                   "notex.mathx.formula_ocr"]  # hw_compute／logic 只在計算核心裡以字串 import
 
 # M6 離線公式辨識：onnxruntime 的 DLL 與內建模型（models\ 不進 git，先跑 tools\fetch_models.py）。
